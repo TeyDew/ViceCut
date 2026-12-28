@@ -1,0 +1,85 @@
+# ViceCut
+
+**Version 0.5.3 beta**. [Download](../../releases)
+
+ViceCut is a film editor that runs inside GTA VI. Record a scene while you play, then change everything afterwards: cameras, weather, time of day, lights, effects, speed and music. When it looks right, export it as a video.
+
+> **ViceCut is still in beta.** Expect bugs, and the game can crash. Back up your save before you install it.
+
+![The ViceCut editor](docs/editor.jpg)
+
+## What you can do
+
+- Record a scene with its characters, vehicles, damage and sound, then replay it from any angle
+- Place as many cameras as you like, with smooth moves, focus and background blur
+- Change the weather and the time after recording: snow, thunderstorm, hurricane, sunset...
+- Turn on headlights and neons, and add studio lights
+- Add 61 effects: smoke, fire, sparks, explosions, water...
+- Apply the photo mode filters
+- Slow down or speed up a shot with speed curves
+- Import your music and snap your cuts to the bass, which ViceCut detects for you
+- Play over an existing scene to add another character or another car
+- Export in up to 4K at 144 fps, in landscape or vertical (TikTok, Shorts), with real motion blur
+- Spawn and customise vehicles from the F11 menu
+
+The interface is available in English, French, Spanish, German, Italian and Brazilian Portuguese. You use it with mouse and keyboard, and the menu also opens from a controller.
+
+| | |
+|---|---|
+| ![Weather](docs/weather.jpg) | ![Cameras](docs/cameras.jpg) |
+| ![Effects](docs/vfx.jpg) | ![Speed curve](docs/speed.jpg) |
+
+## Keys
+
+- F12, or R1 + D-pad left on a controller: ViceCut menu
+- F11, or L1 + R1 + D-pad left: vehicles
+
+## Requirements
+
+- A legal copy of GTA VI, Xbox Series version 1.0.2.1
+- The tequila launcher. ViceCut has only been tested with tequila (0.8.1): I don't know if it works with any other launcher
+- Windows 11, or Windows 10 with Microsoft's "WebView2 Runtime"
+- ViceHook 0.28.1, already included in the zip
+
+## Installation
+
+Download `ViceCut-0.5.3-beta.zip` from the [releases](../../releases) page.
+
+1. Back up your save, then close the game.
+2. Open the tequila folder (the one that holds tequila.exe), then its "mods" folder. Create it if it is missing.
+3. Extract everything from the zip into "mods".
+   If Windows offers to replace ViceHook.dll, keep yours if it is newer than 0.28.1.
+4. Check that you have:
+   - `mods\ViceHook.dll`
+   - `mods\vicecut.dll`
+   - `mods\vicecut\coeur.dll`
+5. Start the game and load in.
+6. Press F12: the ViceCut menu opens. To change the language: F12, then Language.
+
+**Update**: close the game and extract the new zip over the old one. Your clips and projects stay.
+
+**Uninstall**: delete mods\vicecut.dll and the mods\vicecut folder. Careful, it also holds your clips and projects.
+
+**Nothing opens?** Check that the files are directly in "mods", not in a "ViceCut-0.5.3-beta" subfolder. Then check that your antivirus has not blocked a .dll.
+
+## Good to know
+
+- Single player only
+- The .dll files are not signed, so an antivirus may block them
+- The heavier the export (4K, 144 fps, motion blur), the longer it takes
+
+## Disclaimer
+
+ViceCut is free and provided as is, without any warranty. You use it at your own risk: I am not responsible for anything, including crashes, lost saves, damage or account sanctions. The zip contains neither the game nor any way to get it. ViceCut is not made or endorsed by Rockstar Games or Take-Two.
+
+## Found a bug?
+
+Open an issue, with your tequila version, what you were doing, and the file `mods\vicecut\journal.txt`.
+
+## Credits
+
+ViceHook 0.28.1, © 2026 Ethan Aldrich, MIT licence: https://github.com/0x000NULL/vicehook
+
+NativeDB data: CC BY 4.0. Font: Outfit, SIL Open Font License. Third-party licences are in `licences/`.
+
+ViceCut itself: all rights reserved.
