@@ -1,6 +1,8 @@
 # ViceCut
 
-**Version 0.5.3 beta**. [Download](../../releases)
+**Version 0.5.3 beta**. [Download](../../releases). [Watch the video](https://youtu.be/05ISENOLfZY)
+
+[![Watch the ViceCut video on YouTube](docs/video.jpg)](https://youtu.be/05ISENOLfZY)
 
 ViceCut is a film editor that runs inside GTA VI. Record a scene while you play, then change everything afterwards: cameras, weather, time of day, lights, effects, speed and music. When it looks right, export it as a video.
 
@@ -28,6 +30,19 @@ The interface is available in English, French, Spanish, German, Italian and Braz
 |---|---|
 | ![Weather](docs/weather.jpg) | ![Cameras](docs/cameras.jpg) |
 | ![Effects](docs/vfx.jpg) | ![Speed curve](docs/speed.jpg) |
+| ![Photo mode filters](docs/filters.jpg) | ![Export settings](docs/export.jpg) |
+
+The same shot, exported without and with motion blur:
+
+![Motion blur off and on](docs/motion-blur.jpg)
+
+## Shots made with ViceCut
+
+![An explosion in slow motion](docs/shot-explosion.jpg)
+
+| | |
+|---|---|
+| ![Snow in Vice City](docs/shot-snow.jpg) | ![A night drive with neons](docs/shot-night.jpg) |
 
 ## Keys
 
