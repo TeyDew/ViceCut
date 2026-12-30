@@ -1,8 +1,8 @@
 # ViceCut
 
-**Version 0.5.3 beta**. [Download](../../releases). [Watch the video](https://youtu.be/05ISENOLfZY)
+**Version 0.6.0 beta**. [Download](../../releases). [Watch the video](https://youtu.be/YTG0ccD3koA)
 
-[![Watch the ViceCut video on YouTube](docs/video.jpg)](https://youtu.be/05ISENOLfZY)
+[![Watch the ViceCut video on YouTube](docs/video.jpg)](https://youtu.be/YTG0ccD3koA)
 
 ViceCut is a film editor that runs inside GTA VI. Record a scene while you play, then change everything afterwards: cameras, weather, time of day, lights, effects, speed and music. When it looks right, export it as a video.
 
@@ -12,7 +12,7 @@ ViceCut is a film editor that runs inside GTA VI. Record a scene while you play,
 
 ## What you can do
 
-- Record a scene with its characters, vehicles, damage and sound, then replay it from any angle
+- Record a scene with its characters, faces, vehicles, damage and sound, then replay it from any angle
 - Place as many cameras as you like, with smooth moves, focus and background blur
 - Change the weather and the time after recording: snow, thunderstorm, hurricane, sunset...
 - Turn on headlights and neons, and add studio lights
@@ -36,6 +36,21 @@ The same shot, exported without and with motion blur:
 
 ![Motion blur off and on](docs/motion-blur.jpg)
 
+## Live and replay
+
+On the left, the live game while recording. On the right, ViceCut replaying the same moment.
+
+![Lips, live and replay](docs/0.6.0/1-lips.jpg)
+
+| | |
+|---|---|
+| ![Hair, live and replay](docs/0.6.0/2-hair.jpg) | ![Door, live and replay](docs/0.6.0/3-door.jpg) |
+| ![Bush, live and replay](docs/0.6.0/4-bush.jpg) | ![Explosion, live and replay](docs/0.6.0/5-blast.jpg) |
+
+What ViceCut replays today, and what is still missing:
+
+![Done and missing](docs/0.6.0/6-done-and-missing.png)
+
 ## Shots made with ViceCut
 
 ![An explosion in slow motion](docs/shot-explosion.jpg)
@@ -52,13 +67,13 @@ The same shot, exported without and with motion blur:
 ## Requirements
 
 - A legal copy of GTA VI, Xbox Series version 1.0.2.1
-- The tequila launcher. ViceCut has only been tested with tequila (0.8.1): I don't know if it works with any other launcher
+- The tequila launcher. ViceCut has only been tested with tequila (1.0.0): I don't know if it works with any other launcher
 - Windows 11, or Windows 10 with Microsoft's "WebView2 Runtime"
 - ViceHook 0.28.1, already included in the zip
 
 ## Installation
 
-Download `ViceCut-0.5.3-beta.zip` from the [releases](../../releases) page.
+Download `ViceCut-0.6.0-beta.zip` from the [releases](../../releases) page.
 
 1. Back up your save, then close the game.
 2. Open the tequila folder (the one that holds tequila.exe), then its "mods" folder. Create it if it is missing.
@@ -75,7 +90,7 @@ Download `ViceCut-0.5.3-beta.zip` from the [releases](../../releases) page.
 
 **Uninstall**: delete mods\vicecut.dll and the mods\vicecut folder. Careful, it also holds your clips and projects.
 
-**Nothing opens?** Check that the files are directly in "mods", not in a "ViceCut-0.5.3-beta" subfolder. Then check that your antivirus has not blocked a .dll.
+**Nothing opens?** Check that the files are directly in "mods", not in a "ViceCut-0.6.0-beta" subfolder. Then check that your antivirus has not blocked a .dll.
 
 ## Good to know
 
