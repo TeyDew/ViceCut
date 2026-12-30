@@ -1,8 +1,8 @@
 # ViceCut
 
-**Version 0.6.0 beta**. [Download](../../releases). [Watch the video](https://youtu.be/YTG0ccD3koA)
+**Version 0.6.0 beta**. [Download](../../releases). [Watch the video](https://youtu.be/05ISENOLfZY)
 
-[![Watch the ViceCut video on YouTube](docs/video.jpg)](https://youtu.be/YTG0ccD3koA)
+[![Watch the ViceCut video on YouTube](docs/video.jpg)](https://youtu.be/05ISENOLfZY)
 
 ViceCut is a film editor that runs inside GTA VI. Record a scene while you play, then change everything afterwards: cameras, weather, time of day, lights, effects, speed and music. When it looks right, export it as a video.
 
