@@ -263,6 +263,7 @@ void ordres() {
             int n = -1;
             s >> n;
             if (auto f = reinterpret_cast<void (*)(int)>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "fauxServir"))) f(n);
+            else printf("libres> ce faux ViceHook est compilé sans FAUX_RESERVE\n");
         } else if (o == "abimer") {  // abimer <véhicule>
             unsigned long long e = 0;
             s >> e;

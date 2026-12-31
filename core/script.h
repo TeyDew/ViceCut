@@ -1116,8 +1116,8 @@ inline std::string executer(const std::string& l) {
         for (int i = 0; i < n; i++) r += format(" %x", t[i]);
         return r;
     }
-    if (o == "places") return s >> listes::g_simulees, format("places de script libres : %d (dont %d que l'on fait semblant de voir prises) ; vêtements : %d libres, au plus juste %d, attendu %d fois ; en cours %d, à faire %d ; taches perdues %d ; allure %d, vouloir %p, réserve %p, sang %d",
-            listes::placesDeScript(), listes::g_simulees, allure::placesDeVetements(), lecture::g_vetementsAuPlus, lecture::g_nus, lecture::enAttente, int(lecture::aFaire.size()), allure::g_tachesPerdues.load(), allure::g_etat, reinterpret_cast<void*>(allure::g_vouloir), static_cast<const void*>(allure::g_garderobe), int(allure::g_sang));
+    if (o == "places") return s >> listes::g_simulees, format("places de script libres : %d (dont %d que l'on fait semblant de voir prises), %d écartés ; vêtements : %d libres, au plus juste %d, attendu %d fois ; en cours %d, à faire %d ; taches perdues %d ; allure %d, vouloir %p, réserve %p, sang %d",
+            listes::placesDeScript(), listes::g_simulees, int(lecture::g_ecartes.size()), allure::placesDeVetements(), lecture::g_vetementsAuPlus, lecture::g_nus, lecture::enAttente, int(lecture::aFaire.size()), allure::g_tachesPerdues.load(), allure::g_etat, reinterpret_cast<void*>(allure::g_vouloir), static_cast<const void*>(allure::g_garderobe), int(allure::g_sang));
     if (o == "nom") {  // nom [n] : au nom de quels scripts l'éditeur a tourné ; N : comme si le script N avait demandé d'ignorer le joueur
         uint32_t n = 0;
         const Entite j = vh::appel<Entite>(jeu::PLAYER_PED_ID);
@@ -2343,7 +2343,7 @@ inline void principal() {
     prise::demande = false;
     prise::tenir();  // une prise en cours est fermée proprement (rechargement du mod)
     lecture::tenir(false);  // rend le monde avant de le relancer
-    lecture::g_retour.vider();
+    lecture::viderEnPanne();
     pause = false;
     hud::g_cache = false;
     hud::eteindre(false);

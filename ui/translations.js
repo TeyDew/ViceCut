@@ -871,6 +871,7 @@ Choisis parmi ses #0 variantes.|Choose among its #0 variants.|Elige entre sus #0
 {0}. {1} pour le faire apparaître.|{0}. {1} to spawn it.|{0}. {1} para que aparezca.|{0}. {1}, um es zu erzeugen.|{0}. {1} per farlo apparire.|{0}. {1} para fazê-lo aparecer.
 {0} arrive…|{0} is on its way…|{0} está llegando…|{0} kommt…|{0} in arrivo…|{0} está chegando…
 Pas assez de place ici : avance un peu.|Not enough room here: move forward a bit.|No hay sitio aquí: avanza un poco.|Hier ist zu wenig Platz: Geh ein Stück weiter.|Non c’è abbastanza spazio qui: avanza un po’.|Não há espaço aqui: avance um pouco.
+Le jeu a déjà trop de monde à gérer : réessaie dans un moment.|The game already has too much to handle: try again in a moment.|El juego ya tiene demasiado que gestionar: inténtalo de nuevo en un momento.|Das Spiel ist gerade ausgelastet: Versuch es gleich noch einmal.|Il gioco ha già troppo da gestire: riprova tra poco.|O jogo já tem coisa demais para gerenciar: tente de novo daqui a pouco.
 Le jeu n’a pas voulu de ce véhicule ici.|The game refused this vehicle here.|El juego no ha aceptado este vehículo aquí.|Das Spiel hat dieses Fahrzeug hier abgelehnt.|Il gioco non ha accettato questo veicolo qui.|O jogo não aceitou este veículo aqui.
 Aucun véhicule à moins de dix mètres.|No vehicle within ten metres.|Ningún vehículo a menos de diez metros.|Kein Fahrzeug im Umkreis von zehn Metern.|Nessun veicolo entro dieci metri.|Nenhum veículo a menos de dez metros.
 Néons avant|Front neons|Neones delanteros|Neons vorn|Neon anteriori|Neons dianteiros

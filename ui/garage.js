@@ -309,7 +309,7 @@ const Garage = {
     this.attendre('');
     if (quoi === 'x') return annoncer(r.join(' '));
     if (quoi === 'refus') return this.refuser(r);
-    if (quoi === 'cree') { if (r[0] === '1') this.crees++; else { this.suivant = false; annoncer(r[0] === 'place' ? 'Pas assez de place ici : avance un peu.' : 'Le jeu n’a pas voulu de ce véhicule ici.'); } return; }
+    if (quoi === 'cree') { if (r[0] === '1') this.crees++; else { this.suivant = false; annoncer(r[0] === 'place' ? 'Pas assez de place ici : avance un peu.' : r[0] === 'plein' ? 'Le jeu a déjà trop de monde à gérer : réessaie dans un moment.' : 'Le jeu n’a pas voulu de ce véhicule ici.'); } return; }
     if (quoi !== 'cible') return;
     this.cherche = false;
     if (r[0] !== '1') { this.c = null; if (this.suivant) annoncer('Aucun véhicule à moins de dix mètres.'); if (this.pile.some((p) => p.atelier)) { this.fermerAtelier(); this.dessiner(); } this.suivant = false; return; }

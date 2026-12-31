@@ -14,6 +14,7 @@ static Chose monde[N];
 static uint8_t objets[N * 0x110];
 static uint32_t places[N];
 static listes::Entete tenues{};
+static bool oubli = false;  // le jeu oublie qu'elle est de mission dès qu'il la retire
 static int chutes, passe, auMoins = 400, nArgs;
 static uint64_t id, args[16], ret[4];
 static Entite numero(int i) { return {uint64_t(i) | 0x100000000ull, 0x200000001ull}; }
@@ -23,11 +24,11 @@ static int libres() { return int(tenues.places - tenues.occupees); }
 static uint64_t* appeler() {
     memset(ret, 0, sizeof ret);
     if (id == jeu::DELETE_ENTITY) {
-        if (const int k = qui(reinterpret_cast<Entite*>(args[0])->a); k >= 0 && monde[k].mission && !monde[k].part) monde[k].part = passe + 2;
+        if (const int k = qui(reinterpret_cast<Entite*>(args[0])->a); k >= 0 && monde[k].mission && !monde[k].part) monde[k].part = passe + 2, oubli && (tenues.occupees--, monde[k].mission = false);
         return ret;
     }
     if (id == jeu::SET_VEHICLE_AS_NO_LONGER_NEEDED || id == jeu::SET_PED_AS_NO_LONGER_NEEDED || id == jeu::SET_OBJECT_AS_NO_LONGER_NEEDED) {
-        if (const int k = qui(reinterpret_cast<Entite*>(args[0])->a); k >= 0 && monde[k].mission) monde[k].mission = false, tenues.occupees--;
+        if (const int k = qui(reinterpret_cast<Entite*>(args[0])->a); k >= 0 && monde[k].mission) monde[k].mission = monde[k].fige = false, tenues.occupees--;  // et il la dégèle
         return ret;
     }
     const int i = qui(args[0]);
@@ -150,20 +151,35 @@ int main() {
     verifier(monde[6].leve && !monde[6].visible && monde[6].fige && g_ecartes.size() == 1, "un passager écarté quitte son siège");
     poser(7, 3, -1), monde[7].visible = false;
     population::g_ou = 0xF0, population::mettre(numero(6), population::Passant), population::mettre(numero(7), population::Passant);
-    g_retour.restes.swap(l.enTrop), g_retour.fin = GetTickCount64() + 30000, g_fantomes.ouvrir();
+    for (const Entite& e : l.enTrop) g_retour.ajouter(e);
+    l.enTrop.clear(), g_fantomes.ouvrir();
     for (int k = 0; k < 16; k++) Sleep(100), avancer(), g_fantomes.tic(), g_retour.tic();
     verifier(monde[7].visible && !monde[6].visible && monde[6].la && g_retour.restes.size() == 1, "les passants reviennent, l'écarté reste caché");
-    g_retour.fin = GetTickCount64() - 1, g_retour.limite = g_retour.fin + 60000;
+    monde[6].visible = true;
     for (int k = 0; k < 3; k++) Sleep(210), avancer(), g_retour.tic();
-    verifier(g_retour.restes.size() == 1 && !chutes, "passé le délai, on attend encore ses places");
+    verifier(g_retour.restes.size() == 1 && !monde[6].visible && !chutes, "remontré par le jeu, il est caché de nouveau");
+    g_retour.restes[0].fin = GetTickCount64() + 100;
+    for (int k = 0; k < 3; k++) Sleep(210), avancer(), g_retour.tic();
+    verifier(g_retour.restes.size() == 1, "tant que ses places manquent, le délai recule");
     tenues.occupees = 300;
     for (int k = 0; k < 14 && !g_retour.restes.empty(); k++) Sleep(210), avancer(), g_retour.tic();
     verifier(!monde[6].la && g_retour.restes.empty() && g_ecartes.empty() && tenues.occupees == 300, "la place revenue, il part et rien ne reste pris");
     population::g_ou = 0;
 
     // Abandonné pour de bon : sa place revient au jeu.
-    poser(8, 2, -1), monde[8].mission = true, tenues.occupees = 301, rendrePlace(numero(8));
-    verifier(tenues.occupees == 300 && !monde[8].mission, "abandonné, il rend sa place");
+    poser(8, 2, -1, true), monde[8].mission = true, tenues.occupees = 301, rendrePlace(numero(8));
+    verifier(tenues.occupees == 300 && !monde[8].mission && monde[8].fige, "abandonné, il rend sa place et ne tombe pas");
+    tenues.occupees = 400, poser(11, 2, -1), g_retour.ajouter(numero(11)), g_retour.restes[0].limite = g_retour.restes[0].fin = GetTickCount64() + 500;
+    for (int k = 0; k < 5; k++) Sleep(210), avancer(), g_retour.tic();
+    verifier(g_retour.restes.empty() && !chutes, "mais pas pour toujours : à la limite, on renonce");
+
+    // Même si le jeu oublie aussitôt qu'elle était à nous.
+    oubli = true, tenues.occupees = 100, poser(12, 2, -1), acteur(12, -1, false), l.occupes.assign(12, 0);
+    l.oter(int(l.acteurs.size()) - 1);
+    verifier(monde[12].part && monde[12].solide && !monde[12].fige && g_ecartes.empty(), "et rien de ce qui part n'est touché, de mission ou plus");
+    for (int k = 0; k < 4; k++) passage(l);
+    verifier(!monde[12].la && l.enTrop.empty(), "il part aussi");
+    oubli = false;
 
     // Ce qui presse va plus loin, mais pas jusqu'au bout.
     tenues.occupees = 370, poser(9, 2, -1), poser(10, 2, -1);
