@@ -1885,7 +1885,7 @@ inline std::string executer(const std::string& l) {
     if (o == "panneaux")  // panneaux : les panneaux publicitaires surveillés
         return format("  crochet %d, ", panneaux::g_crochet) + std::to_string(panneaux::g_passes) + " changements d'image, " + std::to_string(panneaux::g_total) + " images mortes évitées";
     if (o == "comptes")  // comptes : les morceaux de véhicules surveillés
-        return format("  crochet %d, %ld passages, %ld nombres impossibles évités, au plus %d pièces ; parties sans forme : crochet %d, %ld passages, %ld évitées ; tenues vides : crochet %d, %ld passages, %ld évitées ; morceaux ajoutés : état %d, crochet %d, au plus %u places prises", comptes::g_crochet, comptes::g_passes.load(), comptes::g_total.load(), comptes::g_plus.load(), vides::g_crochet, vides::g_passes.load(), vides::g_vides.load(), creuses::g_crochet, creuses::g_passes.load(), creuses::g_vides.load(), reserves::g_etat, reserves::g_crochet, reserves::g_pic);
+        return format("  crochet %d, %ld passages, %ld nombres impossibles évités, au plus %d pièces ; morceaux sans forme : crochets %d %d, %ld évités, dernier %llx ; parties sans forme : crochet %d, %ld passages, %ld évitées ; tenues vides : crochet %d, %ld passages, %ld évitées ; morceaux ajoutés : état %d, crochet %d, au plus %u places prises", comptes::g_crochet, comptes::g_passes.load(), comptes::g_total.load(), comptes::g_plus.load(), comptes::g_crochet, comptes::g_crochetSuite, comptes::g_sansFormeTotal.load(), static_cast<unsigned long long>(comptes::g_modele.load()), vides::g_crochet, vides::g_passes.load(), vides::g_vides.load(), creuses::g_crochet, creuses::g_passes.load(), creuses::g_vides.load(), reserves::g_etat, reserves::g_crochet, reserves::g_pic);
     if (o == "foyer") {  // foyer [0|1] : d'où le jeu charge la ville ; 0 : autour du joueur, comme avant la 1.38.0
         if (int v; s >> v) foyer::g_non = !v;
         return format("tenu %d en %.1f %.1f %.1f, dit %ld fois, se charge %d, dernier sol en %llu ms, retenu %d (%ld fois)", int(foyer::g_tient), double(foyer::g_la.x), double(foyer::g_la.y), double(foyer::g_la.z), foyer::g_dits,
@@ -2305,6 +2305,7 @@ inline void prendreLeRythme() {
     if (!vides::accrocher(lecture::module_)) journal(L"parties sans forme pas surveillées : fonction du jeu introuvable");
     if (!reserves::accrocher(lecture::module_)) journal(reserves::g_etat < 1 ? L"réserve des morceaux ajoutés pas agrandie : fonction du jeu introuvable" : L"fermeture du jeu pas surveillée : fonction introuvable");
     if (!comptes::accrocher(lecture::module_)) journal(L"morceaux des véhicules pas surveillés : fonction du jeu introuvable");
+    else if (comptes::g_crochetSuite <= 0) journal(L"seconde liste des morceaux de véhicules pas surveillée");
     if (!greffe::accrocher(lecture::module_)) journal(L"effets accrochés aux pièces pas surveillés : fonction du jeu introuvable");
     if (!voixmoteur::accrocher(lecture::module_)) journal(L"son du moteur des motos pas modifiable : fonction du jeu introuvable");
     if (!pieces::accrocher(lecture::module_)) journal(L"pièces des véhicules pas surveillées : fonction du jeu introuvable");

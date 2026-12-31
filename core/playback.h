@@ -10750,6 +10750,11 @@ struct Lecteur {
         if (const long n = pieces::g_perdues.exchange(0); n && journal) journal(L"véhicules dont les pièces étaient déchargées, pas dessinés cette fois et refaits : " + std::to_wstring(n));
         if (const uint32_t n = std::exchange(reserves::g_pic, 0u); n >= 100 && journal) journal(L"morceaux ajoutés en même temps : " + std::to_wstring(n) + L" au plus (le jeu n'en acceptait que 150)");
         if (const long n = comptes::g_faux.exchange(0); n && journal) journal(L"morceaux de véhicules pas prêts, qui auraient fait tomber le jeu : " + std::to_wstring(n));
+        if (const long n = comptes::g_sansForme.exchange(0); n && journal) {
+            wchar_t m[20];
+            swprintf(m, 20, L"%llx", static_cast<unsigned long long>(comptes::g_modele.load()));
+            journal(L"morceaux de véhicules sans forme, laissés pour cette fois : " + std::to_wstring(n) + L" (le dernier : " + m + L")");
+        }
         if (const long n = panneaux::g_mortes.exchange(0), v = panneaux::g_vides.exchange(0); (n || v) && journal)
             journal(L"panneaux publicitaires : " + std::to_wstring(n) + L" images pas chargées évitées, " + std::to_wstring(v) + L" fois aucune de prête");
         if (const long n = tirs::g_retenus; n && journal) journal(L"coups de feu étrangers au clip retenus : " + std::to_wstring(n));
