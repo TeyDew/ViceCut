@@ -1235,26 +1235,67 @@ inline void reparer(const Prise& P, Piste& p) {
 }
 inline void (*journal)(const std::wstring&);
 /// La douille et la flamme d'un coup de feu. Le jeu ne les fait pas pour un tir demandé par un script, et la relecture tire ainsi : une prise les garde donc
-/// comme les autres effets (douilles depuis la 0.5.4, flammes depuis la 0.6.1). Celles qui manquent sont posées ici, aux places relevées sur de vrais tirs : la
-/// flamme au départ de la balle, la douille un peu derrière. Le jeu n'éjecte pas non plus celles d'un tireur loin de l'image. Pas de douille pour un
-/// revolver, qui garde les siennes, ni pour un fusil à pompe, qui ne les rend qu'une fois réarmé.
-struct Douille { uint32_t arme, effet; float recul, montee; uint32_t flamme; };
+/// comme les autres effets (douilles depuis la 0.5.4, flammes depuis la 0.6.1). Celles qui manquent sont posées ici, comme le jeu : la flamme au bout du canon,
+/// la douille RECUL derrière, toutes deux dans l'axe de l'arme, toujours au même point d'elle. Pas au départ de la balle, que le jeu met parfois à quarante
+/// centimètres de là. Le jeu n'éjecte pas non plus celles d'un tireur loin de l'image. Pas de douille pour un revolver, qui garde les siennes, ni pour un
+/// fusil à pompe, qui ne les rend qu'une fois réarmé.
+struct Douille { uint32_t arme, effet; float recul, montee; uint32_t flamme; float bout = 0, haut = 0; };  // BOUT, HAUT : celui du canon dans l'arme, 0 : pas relevé
 inline const Douille* douilleDe(uint32_t arme) {
     using vfx::joaat;
     static constexpr uint32_t P9 = joaat("weap_eject_pistol_9"), P45 = joaat("weap_eject_pistol_45"), P50 = joaat("weap_eject_pistol_50"), M9 = joaat("weap_eject_smg_9"), M57 = joaat("weap_eject_smg_570"),
         A556 = joaat("weap_eject_rifle_556"), AK = joaat("weap_eject_rifle_762x39_ak"), NATO = joaat("weap_eject_rifle_762x51_nato"), R22 = joaat("weap_eject_rifle_22"), L556 = joaat("weap_eject_mg_556"), C12 = joaat("weap_eject_shotgun"),
         FP = joaat("weap_muz_handgun"), FM = joaat("weap_muz_handgun_alt"), FF = joaat("weap_muz_rifle"), FC = joaat("weap_muz_mg_compensator_2"), F12 = joaat("weap_muz_shotgun");
     static constexpr Douille L[]{
-        {0x63701876, P45, .18f, .68f, FP}, {0x29EB8AE0, P50, .2f, .68f, FP}, {0x362C337E, P9, .18f, .68f, FP}, {0x58A6DAA2, P9, .18f, .68f, FP}, {0x5875B5DC, P9, .18f, .68f, FP}, {0x7F0243FE, P9, .18f, .68f, FP},
-        {0x9FCAD864, P9, .18f, .68f, FP}, {0xB46F4EFE, P9, .18f, .68f, FP}, {0xB0942FB7, 0, 0, 0, FP},
+        {0x63701876, P45, .18f, .68f, FP}, {0x29EB8AE0, P50, .2f, .68f, FP}, {0x362C337E, P9, .18f, .68f, FP}, {0x58A6DAA2, P9, .18f, .68f, FP}, {0x5875B5DC, P9, .158f, .68f, FP, .1f, .047f}, {0x7F0243FE, P9, .18f, .68f, FP},
+        {0x9FCAD864, P9, .18f, .68f, FP}, {0xB46F4EFE, P9, .18f, .68f, FP}, {0xB0942FB7, 0, 0, 0, FP, .098f, .033f},
         {0x78F78BAD, M57, .25f, .49f, FM}, {0x5EA6E528, M9, .15f, .49f, FM}, {0x3B209582, M9, .2f, .49f, FM}, {0x42A2194A, M9, .2f, .49f, FM}, {0x9B877501, M9, .2f, .49f, FM}, {0xEDDA1BF8, M9, .15f, .49f, FM},
-        {0x241C85A2, M9, .15f, .49f, FM}, {0x817F229B, M9, .2f, .49f, FM},
-        {0xD20C3144, A556, .35f, .17f, FF}, {0xA13BCF8E, A556, .35f, .17f, FF}, {0x298D4E30, A556, .35f, .17f, FC}, {0x1CDD313E, A556, .35f, .17f, FF}, {0xB371B958, A556, .35f, .17f, FF},
-        {0x01B42DD9, AK, .45f, .84f, FF}, {0x5DD5E66D, AK, .45f, .84f, FF},
+        {0x241C85A2, M9, .202f, .49f, FM, .17f, .039f}, {0x817F229B, M9, .2f, .49f, FM},
+        {0xD20C3144, A556, .35f, .17f, FF}, {0xA13BCF8E, A556, .35f, .17f, FF}, {0x298D4E30, A556, .35f, .17f, FC, .374f, .062f}, {0x1CDD313E, A556, .35f, .17f, FF}, {0xB371B958, A556, .35f, .17f, FF},
+        {0x01B42DD9, AK, .45f, .84f, FF}, {0x5DD5E66D, AK, .468f, .84f, FF, .435f, .075f},
         {0xACBF3E81, NATO, .45f, .17f, FF}, {0xCF339C0D, NATO, .45f, .17f, FF}, {0x77080F3E, NATO, .45f, .17f, FF}, {0x2F824957, NATO, .45f, .17f, FF}, {0x5694B416, R22, .4f, .17f, FF},
-        {0xD1882243, L556, .45f, .17f, FF}, {0xF2FB85F4, L556, .45f, .17f, FF}, {0x62315124, C12, .4f, .17f, F12}, {0xA4C51AAE, C12, .4f, .17f, F12}};
+        {0xD1882243, L556, .45f, .17f, FF}, {0xF2FB85F4, L556, .45f, .17f, FF}, {0x62315124, C12, .4f, .17f, F12}, {0xA4C51AAE, C12, .4f, .17f, F12, .58f, .014f}};
     for (const Douille& d : L) if (d.arme == arme) return &d;
     return nullptr;
+}
+/// L'arme que le tireur B avait en main à cet instant, ou -1.
+inline int armeDuTir(const Prise& P, const tirs::BlocTir& b, float quand) {
+    const auto qui = P.parId.find(b.id);
+    const int i = qui == P.parId.end() ? -1 : tenue(P, P.pistes[size_t(qui->second)], quand);
+    if (i < 0) return -1;
+    const Piste& p = P.pistes[size_t(i)];
+    if (p.cles.empty() || (p.arme != b.arme && std::none_of(p.nomsArme.begin(), p.nomsArme.end(), [&](const auto& n) { return n.second == b.arme; }))) return -1;
+    Vec o, r;
+    placeEn(p, quand, o, r);
+    return decor::carre(&o.x, b.a) < 1.5f * 1.5f ? i : -1;
+}
+/// Le bout du canon de chaque arme qui a tiré, dans son repère : d'après ses balles parties droit devant elle. Une même arme en a de plusieurs longueurs ; à trois
+/// centimètres près, c'est celle qu'on connaît.
+inline std::unordered_map<int, std::pair<float, float>> canons(const Prise& P) {
+    std::unordered_map<int, std::pair<std::vector<float>, std::vector<float>>> l;
+    std::unordered_map<int, std::pair<float, float>> r;
+    for (const auto& [quand, b] : P.tirs) {
+        const Douille* const q = b.genre == tirs::BALLE ? douilleDe(b.arme) : nullptr;
+        const int i = q ? armeDuTir(P, b, quand) : -1;
+        if (i < 0) continue;
+        if (q->bout > 0) r.try_emplace(i, q->bout, q->haut);
+        Vec o, t;
+        placeEn(P.pistes[size_t(i)], quand, o, t);
+        const vfx::Repere m = vfx::repere(o, t);
+        float a[3]{}, v[3]{}, n = 0;
+        for (int k = 0; k < 3; k++) {
+            for (int j = 0; j < 3; j++) a[k] += (b.a[j] - m.m[12 + j]) * m.m[k * 4 + j], v[k] += (b.b[j] - b.a[j]) * m.m[k * 4 + j];
+            n += v[k] * v[k];
+        }
+        if (v[0] > 0.96f * std::sqrt(n) && a[0] > 0 && std::fabs(a[1]) < 0.04f && std::fabs(a[2]) < 0.12f) l[i].first.push_back(a[0]), l[i].second.push_back(a[2]);
+    }
+    for (auto& [i, x] : l) {
+        if (x.first.size() < 3) continue;
+        for (auto* v : {&x.first, &x.second}) std::nth_element(v->begin(), v->begin() + std::ptrdiff_t(v->size() / 2), v->end());
+        const float bout = x.first[x.first.size() / 2], haut = x.second[x.second.size() / 2];
+        if (const auto c = r.find(i); c == r.end()) r[i] = {bout, haut};
+        else if (std::fabs(c->second.first - bout) > 0.05f) c->second.first = bout;
+    }
+    return r;
 }
 /// Rend combien de douilles, puis combien de flammes, manquaient.
 inline std::pair<int, int> ejecter(Prise& P) {
@@ -1268,6 +1309,8 @@ inline std::pair<int, int> ejecter(Prise& P) {
     }
     std::vector<vfx::Effet> neuves;
     std::vector<char> prises(siennes.size(), 0);
+    manier(P);  // qui tient quoi : l'ouverture ne le dit que plus tard, une fois les pistes ajoutées
+    const auto bouts = canons(P);
     int douilles = 0, flammes = 0;
     for (const auto& [quand, b] : P.tirs) {
         const Douille* const q = b.genre == tirs::BALLE ? douilleDe(b.arme) : nullptr;
@@ -1290,9 +1333,21 @@ inline std::pair<int, int> ejecter(Prise& P) {
         for (float& x : d) x /= l;
         const float h = plat / l, droite[3]{d[1] / h, -d[0] / h, 0}, haut[3]{-d[2] * d[0] / h, -d[2] * d[1] / h, h};
         // Son premier axe suit le canon ; le deuxième va vers la droite, relevé de MONTEE (la douille), ou vers la gauche (la flamme).
+        const int arme = armeDuTir(P, b, quand);
+        const auto bout = bouts.find(arme);
         const auto poser = [&](uint32_t effet, float quand_, float recul, float cote, float montee) {
             vfx::Repere m;
-            for (int k = 0; k < 3; k++) {
+            if (bout != bouts.end()) {
+                Vec o, t;
+                placeEn(P.pistes[size_t(arme)], quand_, o, t);
+                const vfx::Repere w = vfx::repere(o, t);
+                const float x = recul > 0 ? (q->bout > 0 ? q->bout : bout->second.first) - recul : bout->second.first;
+                if (recul > 0) montee = montee > 0.6f ? 0.707f : 0, cote = montee > 0 ? 0.707f : 1.f; else montee = 0, cote = -1;  // les pistolets et les AK les jettent en biais, les autres à plat
+                for (int k = 0; k < 3; k++) {
+                    m.m[k] = w.m[k], m.m[4 + k] = montee * w.m[8 + k] - cote * w.m[4 + k], m.m[8 + k] = -cote * w.m[8 + k] - montee * w.m[4 + k];
+                    m.m[12 + k] = w.m[12 + k] + x * w.m[k] + bout->second.second * w.m[8 + k];
+                }
+            } else for (int k = 0; k < 3; k++) {
                 m.m[k] = d[k], m.m[4 + k] = cote * droite[k] + montee * haut[k], m.m[8 + k] = montee * droite[k] - cote * haut[k];
                 m.m[12 + k] = b.a[k] - d[k] * recul;
             }
