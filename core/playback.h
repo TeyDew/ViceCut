@@ -2503,6 +2503,7 @@ inline bool supprimer(Entite e) {
     return !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e);
 }
 inline void cacherTireur(const Entite& e, int m) {
+    vh::appel(jeu::STOP_ENTITY_FIRE, e, true, true);
     vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), vh::appel(jeu::SET_ENTITY_COLLISION, e, false, false, false), vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true);
     g_tireurs.push_back({e, m});
 }
@@ -2516,12 +2517,13 @@ inline void laisserTireurs(bool tous = false) {
             x.second = m;
             if (journal) journal(L"tireur caché devenu incomplet, supprimé tout de suite");
         }
+        vh::appel(jeu::SET_ENTITY_VISIBLE, x.first, false);  // le jeu remontre parfois ce qu'on cache
         return (tous || m >= x.second) && (supprimer(x.first) || m > x.second + 30000);
     });
 }
-inline void laisserTireursEnPanne() {
+inline void laisserTireursEnPanne(bool tous = false) {
     __try {
-        laisserTireurs();
+        laisserTireurs(tous);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_tireurs.clear();
     }
@@ -4890,7 +4892,7 @@ struct Lecteur {
             for (Acteur& b : acteurs)
                 if (b.auto_ == int(v)) {
                     if (b.garde && b.e) lever(b);  // son véhicule part, pas lui
-                    b.auto_ = -2;                  // à rasseoir dans la suivante
+                    else b.auto_ = -2;             // à rasseoir dans la suivante
                 }
             oter(int(v)), refaits++;
             if (!attente) attente = GetTickCount64(), ticsSaut = tics;

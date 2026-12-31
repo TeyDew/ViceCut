@@ -2349,7 +2349,7 @@ inline void principal() {
     tenirPause();
     const ULONGLONG fin = GetTickCount64() + 2000;
     while ((lecture::fibres > 0 || (foyer::tic(), bool(foyer::g_retenu.e)) || (lecture::rasseoir() | lecture::g_moi.tic()) || (lecture::laisserTireursEnPanne(), !lecture::g_tireurs.empty())) && GetTickCount64() < fin) vh::scriptWait(0);  // les apparitions se terminent
-    lecture::laisserTireurs(true);
+    lecture::laisserTireursEnPanne(true);
     foyer::relacher();
     lecture::g_moi.finirSuite();
     allure::leguerTenues();

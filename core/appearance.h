@@ -167,7 +167,7 @@ inline bool entier(const Entite& e) {
 /// Et de quoi tirer (fiche 0x25) : le jeu la lit chez l'auteur d'un coup de feu sans vérifier qu'elle est là, et tombe (game+0x4EDB736).
 inline bool complet(const Entite& e) {
     if (!pret()) return !vh::pedEntier || vh::pedEntier(&e.a);
-    __try { const uint8_t* o = corps(e); return o && composant(lireA<uint32_t>(o + 0x9C), 0x32, 0x320) && composant(lireA<uint32_t>(o + 0x9C), 0x25, 0x250); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __try { const uint8_t* o = corps(e); return o && composant(lireA<uint32_t>(o + 0x9C), 0x25, 0x250); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 inline uint8_t* crasseDe(const uint8_t* o) { return composant(lireA<uint32_t>(o + 0x9C), 0x22, 0x220); }
 
