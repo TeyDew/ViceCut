@@ -19,7 +19,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
 [assembly: System.Reflection.AssemblyTitle("ViceCut")]
-[assembly: System.Reflection.AssemblyVersion("1.40.2.0")]
+[assembly: System.Reflection.AssemblyVersion("0.6.2.0")]
 
 static class Programme
 {
@@ -645,7 +645,7 @@ sealed class Hote
     void DireEtat()
     {
         int l = Math.Max(1, zone.r - zone.l), h = Math.Max(1, zone.b - zone.t);
-        VersPage(json.Serialize(new Dictionary<string, object> { { "t", "etat" }, { "version", "0.6.1 beta" }, { "l", l }, { "h", h }, { "neuf", neuf } }));
+        VersPage(json.Serialize(new Dictionary<string, object> { { "t", "etat" }, { "version", typeof(Programme).Assembly.GetName().Version.ToString(3) + " beta" }, { "l", l }, { "h", h }, { "neuf", neuf } }));
     }
 
     void Recevoir(string texte)

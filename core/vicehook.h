@@ -10,7 +10,7 @@
 /// La version de ViceCut. Chaque prise garde celle qui l'a faite (bloc Auteur), pour qu'une correction sache à quelles prises elle s'adresse.
 constexpr int versionDe(int a, int b, int c) { return a * 1000000 + b * 1000 + c; }
 constexpr int VERSION_VICECUT = versionDe(0, 5, 4);
-constexpr char VERSION_TEXTE[] = "0.6.1";
+constexpr char VERSION_TEXTE[] = "0.6.2";
 
 /// Une entité du jeu : deux cellules, comme les fonctions du jeu les prennent.
 struct Entite {

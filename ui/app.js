@@ -11,7 +11,7 @@ S.onglets = { camera: 'objectif', lumiere: 'lumiere', vfx: 'aspect', ...S.onglet
 for (const c of ['format', 'ips']) if (S[c]) { FILM[c] = S[c]; delete S[c]; }  // ils étaient à l'éditeur avant d'être à chaque film (1.15)
 S.t = S.t || FILM.t || 0;
 S.tailles = { gauche: 320, droite: 330, bas: 326, fiche: 34, son: 62, objet: 56, morceau: 73, camera: 73, ...S.tailles };
-let etat = { version: '0.6.1', l: 16, h: 9, neuf: false };
+let etat = { version: '0.6.2', l: 16, h: 9, neuf: false };
 let rec = null;      // l'enregistrement en cours : { nom, debut }
 let PRISES = [];     // les résumés des prises enregistrées, les plus récentes d'abord
 
