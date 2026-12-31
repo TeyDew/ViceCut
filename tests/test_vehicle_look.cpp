@@ -41,6 +41,39 @@ struct Blocs {
 };
 Pieces g_vraie;
 int main(int argc, char** argv) {
+    {   // plaques de police et de taxi lues en jeu : le jeu tire leurs cinq derniers chiffres de la graine du véhicule
+        const auto redit = [](const char* p) { graine::Tirage t{graine::de(p)}; int n = 0; while (n < 5 && t.chiffre() == p[3 + n] - '0') n++; return n; };
+        int justes = 0, chiffres = 0;
+        for (const char* p : {"23708032", "23714394", "23714629", "23717952", "23740448", "23740979", "23759730", "23759806", "27532513", "27542309", "27556668", "27596382", "53715647", "53734707", "53786872", "53796964", "74503696", "74543695", "74563961", "74589108"})
+            justes += redit(p) == 5, chiffres += redit(p) >= 3;
+        verifier(justes == 19 && chiffres == 20, "numéro de service : la graine le redonne, au moins ses trois chiffres du pare-chocs");
+        int tous = 0;
+        for (uint32_t g = 0; g < 0x10000; g += 37) {
+            graine::Tirage t{uint16_t(g)};
+            char p[9] = "237";
+            for (int i = 3; i < 8; i++) p[i] = char('0' + t.chiffre());
+            tous += redit(p) == 5;
+        }
+        verifier(tous == 0x10000 / 37 + 1, "aller et retour, pour toute graine");
+        verifier(graine::de("JN0  52C") == graine::de("JN0  52C") && graine::de("JN0  52C") != graine::de("OS6  43J"), "une autre plaque : une graine à elle, toujours la même");
+        static uint8_t entite[0x200], code[]{0x80, 0x7F, 0x30, 2, 0x75, 7, 0x0F, 0xB7, 0x9F, 0xF8, 0, 0, 0};
+        static int trouves;
+        trouves = 0, vh::patternFind = [](const char*, int* n) -> void* { return *n = trouves, trouves ? code : nullptr; };
+        const auto resoudre = place::g_resoudre;
+        place::g_resoudre = [](const Entite*) -> uint8_t* { return entite; };
+        entite[0x30] = 2;
+        uint16_t lue = 0;
+        verifier(!graine::poser({}, "23708032") && !memcmp(entite + 0xF8, &lue, 2), "code du jeu pas reconnu : rien d'écrit");
+        trouves = 1, graine::g_ou = -1;
+        const bool pose = graine::poser({}, "23708032");
+        memcpy(&lue, entite + 0xF8, 2);
+        verifier(pose && lue == graine::de("23708032") && !entite[0xF7] && !entite[0xFA], "la graine est à sa place, et rien d'autre ne bouge");
+        entite[0x30] = 3;
+        verifier(!graine::poser({}, "23714394"), "pas un véhicule : rien d'écrit");
+        place::g_resoudre = nullptr;
+        verifier(!graine::poser({}, "23714394"), "entité introuvable : rien d'écrit");
+        place::g_resoudre = resoudre, vh::patternFind = nullptr, graine::g_ou = -1;
+    }
     SetConsoleOutputCP(65001);
     const char vide[16] = "        ", texte[16] = "AB1  23C", autre[16] = "CD4  56E", nul[16] = "";
     for (uint32_t x = 100; x < 1000; x++) if (x / 100 != 9) aspect::g_places[x] = uint16_t(x / 100);  // la 900 : jamais vue montée

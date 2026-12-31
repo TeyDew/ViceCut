@@ -54,6 +54,7 @@
 #include "ride_height.h"
 #include "bodywork.h"
 #include "overlay.h"
+#include "plate_seed.h"
 #include "pristine.h"
 #include "idle_camera.h"
 #include "vfx.h"
@@ -3088,7 +3089,10 @@ inline void habiller(Entite e, const Demande& d) {
         if (d.plaque.empty() || d.plaqueInventee) listes::plaque(d.comme, plaque);
     }
     const std::string texte = aspect::lisible(plaque) ? plaque : d.plaque;
-    if (aspect::lisible(texte.c_str()) && vh::vehiclePlateSet) vh::vehiclePlateSet(e, texte.c_str());
+    if (aspect::lisible(texte.c_str())) {
+        graine::poser(e, texte.c_str());
+        if (vh::vehiclePlateSet) vh::vehiclePlateSet(e, texte.c_str());
+    }
     std::erase_if(veut, suspectes::est);
     if (veut.empty() || !vh::getVehicleParts || !vh::addVehiclePart || !vh::removeVehiclePart) return;
     auto a = [&](uint32_t x) { return std::find(veut.begin(), veut.end(), x) != veut.end(); };
