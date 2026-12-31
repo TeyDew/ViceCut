@@ -161,7 +161,9 @@ struct Piste {
     int memeArme = -1;          // ramassée ou lâchée : la piste de cette arme chez son premier porteur
     uint64_t chez = 0;          // le modèle de ce premier porteur : le jeu choisit les pièces d'une arme selon celui à qui il la donne
     float canon = 0;            // jusqu'où va son canon d'après ses balles, 0 : elles ne le disent pas (provenances)
-    std::vector<monture::Piece> monture;  // ses pièces, quand la prise les dit (weapon_parts.h)
+    std::vector<monture::Piece> monture;  // ses pièces, quand la prise les dit (weapon_parts.h) ; pour un personnage, celles de l'arme qu'il reçoit
+    int monteeA = -1, montureFausse = 0;  // l'acteur chez qui on a vérifié qu'elle les a, et combien de fois elle ne les avait pas
+    ULONGLONG montureA = 0;
     std::vector<std::pair<uint32_t, std::vector<monture::Piece>>> montures;  // telles que la prise les donne, par nom d'arme
     uint32_t lancee = 0;        // un objet qui se lance (seLance) : rejoué comme un objet, plus comme une arme
     int armeDe = -1, essaisArme = 0;  // l'acteur à qui on l'a demandée, et combien de fois en vain
@@ -1422,6 +1424,7 @@ inline void provenances(Prise& P) {
         if (qui >= 0 && P.pistes[size_t(qui)].genre == prise::Ped) p.chez = P.pistes[size_t(qui)].modele;
         if (const auto v = l.find(k); v != l.end() && v->second.size() >= 3) p.canon = milieu(v->second);
         for (const int j : {k, int(i)}) for (const auto& [arme, l_] : P.pistes[size_t(j)].montures) if (arme == nom(int(i))) p.monture = l_;
+        if (Piste* q = p.porteurArme >= 0 ? &P.pistes[size_t(p.porteurArme)] : nullptr; q && q->genre == prise::Ped && q->arme == p.arme && !p.lancee) q->monture = p.monture;
     }
 }
 /// Rend combien de douilles, puis combien de flammes, manquaient.
@@ -2710,7 +2713,7 @@ inline void ordre(const std::string& l) {
 struct Demande { int session, piste; uint64_t modele; uint8_t genre; Vec p; float cap; uint32_t tenue; bool doublure = false, epave = false; Entite comme{}; std::vector<uint32_t> pieces{}; std::string plaque{};
                  Entite deja{}; bool neuf = false; uint32_t version = 0, arme = 0; bool chargeur = false; bool rangee = false, enScene = false; std::vector<allure::Piece> porte{};
                  std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; bool sansTete = false;
-                 uint64_t chez = 0; float canon = 0;  // une arme : le modèle à qui la donner, et le canon voulu (voir Piste)
+                 uint64_t chez = 0; float canon = 0; std::vector<monture::Piece> monture{};  // une arme : le modèle à qui la donner, le canon et les pièces voulus (voir Piste)
                  std::vector<allure::Piece> aPart{}; };  // sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
                  // deja : il est là, à habiller ; neuf : le lecteur ne le connaît pas encore
 struct Livree { int session, piste; Entite e; bool ok; uint64_t modele; uint8_t genre; bool doublure, modeleLa, neuf, complet = false; int manque = 0; bool epave = false; std::vector<allure::Piece> aPart{}; };  // complet : refusé tout de suite, le script tient déjà trop d'acteurs
@@ -2975,6 +2978,19 @@ inline std::wstring ossature(const Entite& e) {
     for (int i = 0; i < n; i++) os += o[i].os;
     return std::to_wstring(n) + L"/" + std::to_wstring(n ? o[0].os : 0) + L"/" + std::to_wstring(os);
 }
+inline int g_montees = 0, g_mauvaises = 0;
+inline std::set<std::pair<uint32_t, std::vector<monture::Piece>>> g_pasMontables;  // le jeu n'a pas voulu de toutes ces pièces sur cette arme
+/// Met à l'arme que Q vient de recevoir les pièces de la prise, puis la range : elle ne les montre qu'une fois ressortie. Faux : elle ne les a pas toutes.
+inline bool monter(const Demande& d, const Entite& q) {
+    const auto passer = [&] { vh::scriptWait(0); return d.session == session && !*g_arret && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, q); };
+    vh::appel(jeu::SET_CURRENT_PED_WEAPON, q, d.arme, true, 0, false, false);
+    const int refusees = monture::monter(q, d.arme, d.monture, passer);
+    if (refusees > 0) g_pasMontables.insert({d.arme, d.monture});
+    (refusees ? g_mauvaises : g_montees)++;
+    vh::appel(jeu::SET_CURRENT_PED_WEAPON, q, MAINS_NUES, true, 0, false, false);
+    for (int i = 0; i < 60 && vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, q, 0); i++) if (!passer()) break;
+    return !refusees;
+}
 inline void habiller(Entite e, const Demande& d) {
     uint32_t t[256];
     std::vector<uint32_t> veut = d.pieces;
@@ -3090,8 +3106,10 @@ inline int preparer(Entite e, Demande& d) {  // rend combien de ses vêtements n
         manque = std::max(0, h.manque), g_piecesUn++, g_piecesManque += manque, g_piecesTrop += h.trop, g_piecesVoulues += int(d.porte.size()), g_piecesMs += int(GetTickCount64() - h.commence);
     }
     if (d.arme && vh::giveWeapon) {
-        vh::giveWeapon(e, d.arme);
-        if (d.rangee) vh::appel(jeu::SET_CURRENT_PED_WEAPON, e, MAINS_NUES, true, 0, false, false);
+        const bool donnee = vh::giveWeapon(e, d.arme);
+        if (donnee && !d.monture.empty() && !g_pasMontables.count({d.arme, d.monture})) {
+            if (monter(d, e); !d.rangee) vh::appel(jeu::SET_CURRENT_PED_WEAPON, e, d.arme, true, 0, false, false);
+        } else if (d.rangee) vh::appel(jeu::SET_CURRENT_PED_WEAPON, e, MAINS_NUES, true, 0, false, false);
     }
     return pasChargees_;
 }
@@ -3147,7 +3165,7 @@ inline std::unordered_map<uint32_t, int> g_sansChargeur;  // par arme, échecs d
 inline bool sansChargeur(const Demande& d) { const auto i = g_sansChargeur.find(d.arme); return d.chargeur && i != g_sansChargeur.end() && i->second >= 3; }
 /// Le chargeur d'une arme est une de ses pièces, que le jeu appelle AAP_Mag.
 inline int osChargeur(const Entite& e) { return squelette::piece(e, vfx::joaat("aap_mag")); }
-inline bool forgerChez(const Demande& d, uint64_t chez, Entite& e) {
+inline bool forgerChez(const Demande& d, uint64_t chez, Entite& e, bool* montee = nullptr) {
     if (!vh::spawnPed || !vh::giveWeapon || sansChargeur(d)) return false;
     const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
     Entite q{};
@@ -3156,6 +3174,7 @@ inline bool forgerChez(const Demande& d, uint64_t chez, Entite& e) {
     // Sous le sol, mais visible : née dans la main de quelqu'un d'invisible, elle le restait pour toujours.
     vh::appel(jeu::FREEZE_ENTITY_POSITION, q, true), vh::appel(jeu::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, q, true);
     const bool donnee = vh::giveWeapon(q, d.arme);
+    if (const bool oui = donnee && !d.monture.empty() && !d.chargeur && monter(d, q); montee) *montee = oui;
     std::string suite;  // pour le journal, si elle ne vient pas
     uint64_t vu = ~0ull;
     for (int i = 0; i < 120 && !e && d.session == session && !*g_arret; i++) {
@@ -3200,9 +3219,10 @@ inline bool canonJuste(const float* bout, float canon) { return std::fabs(bout[0
 inline bool forger(const Demande& d, Entite& e) {
     const auto cle = cleCanon(d.arme, d.chez, d.canon);
     const auto fini = [&] { return d.session != session || *g_arret; };
-    const auto aDefaut = [&] { return !fini() && !serre(LIBRES) && forgerChez(d, 0, e); };
-    if (!forgerChez(d, d.chez, e) && !(d.chez && aDefaut())) return false;
-    if (d.canon <= 0 || d.chargeur || g_sansCanon.count(cle)) return true;
+    bool montee = false;
+    const auto aDefaut = [&] { return !fini() && !serre(LIBRES) && forgerChez(d, 0, e, &montee); };
+    if (!forgerChez(d, d.chez, e, &montee) && !(d.chez && aDefaut())) return false;
+    if (montee || d.canon <= 0 || d.chargeur || g_sansCanon.count(cle)) return true;
     uint64_t chez = d.chez;
     float avant = -1;
     for (int n = 0, pareils = 0;; n++) {
@@ -6083,7 +6103,7 @@ struct Lecteur {
                 if (q.entiere) posesA = -1;
                 if (!habille || q.habits == i) { p.acteur = libre; continue; }
                 Demande x{session, i, modele, p.genre, q.p, 0, tenue};
-                x.pieces = p.pieces, x.plaque = p.plaque, x.deja = q.e, x.arme = arme, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+                x.pieces = p.pieces, x.plaque = p.plaque, x.deja = q.e, x.arme = arme, x.monture = p.monture, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
                 q.loge = true, q.habits = i, p.demandee = true, p.enScene = false, p.nu = !tenue && x.porte.empty() && habillable(p), attendus++, attendusPres += d < PRES * PRES, attendusVus += vu_;
                 aFaire.push_back(std::move(x));
                 continue;
@@ -6109,7 +6129,7 @@ struct Lecteur {
                 x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0 || p.decoiffes > 2;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
-            x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.chez = p.chez, x.canon = p.canon, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+            x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.chez = p.chez, x.canon = p.canon, x.monture = p.monture, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
             aFaire.push_back(std::move(x));
         }
         chronoTic(45, ed);
@@ -10363,6 +10383,12 @@ struct Lecteur {
                 continue;
             }
             p.essaisArme = 0;
+            // Pas les pièces de la vraie : celle du joueur est comme il l'a réglée aujourd'hui, et on n'y touche pas.
+            if (!p.monture.empty() && p.monteeA != o && m >= p.montureA && !g_pasMontables.count({p.arme, p.monture})) {
+                p.montureA = m + 500;
+                if (const auto l = monture::lire(a.e, p.arme); l == p.monture) p.monteeA = o;
+                else if (!l.empty() && ++p.montureFausse >= 3) { refaire(); continue; }
+            }
             lier(e);
         }
     }

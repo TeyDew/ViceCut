@@ -252,11 +252,13 @@ int main() {
         tirs::BlocTir b{};
         b.id = 2, b.genre = tirs::BALLE, b.arme = SUITE, b.a[2] = 0.062f, b.b[0] = 50, b.b[2] = 0.062f;
         for (const float x : {0.36f, 0.374f, 0.40f}) b.a[0] = 1 + x, Q.tirs.push_back({8 + x, b});
+        Q.pistes[0].arme = M4, Q.pistes[1].arme = 0x77;
         provenances(Q);
         const Piste &un = Q.pistes[2], &deux = Q.pistes.back();
         if (!autreNom) verifier(un.chez == 100 && deux.chez == 100 && std::fabs(un.canon - 0.374f) < 0.002f && un.canon == deux.canon, "une arme ramassee garde ses pieces : celles de son premier porteur");
         else verifier(un.chez == 100 && un.canon == 0 && deux.chez == 101 && std::fabs(deux.canon - 0.374f) < 0.002f, "un autre nom : ce n'est plus la meme arme");
         verifier(un.monture.size() == 2 && deux.monture.size() == (autreNom ? 1u : 2u) && un.monture[0].quoi == 11, "chaque arme a les pieces dites a son nom");
+        verifier(Q.pistes[0].monture == un.monture && Q.pistes[1].monture.empty(), "et celui qui la recoit a sa naissance les connait");
     }
     // Les chargeurs : né contre l'arme de celui qui la tient, oui ; loin d'elle, ou contre une arme que personne ne tient, non.
     {
