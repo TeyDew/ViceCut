@@ -4,8 +4,8 @@
 // caméras (cameras.js), des lumières (lights.js) et des VFX (vfx.js) ; `couches` : les pistes ajoutées à ses clips (tracks.js) ; `feux` : les phares et les néons réglés, dans le film ou dans un morceau (headlights.js) ; `sons` et `voix` : les musiques et le volume des clips (music.js) ; `appui` : de combien les traces de pneus sont appuyées, de 0 (celles du jeu) à 100.
 /** Avant la 1.29, 1 % éclairait déjà beaucoup trop : les intensités d'avant deviennent celles qui donnent la même lumière. */
 const dosageAncien = (f) => ({ ...f, dosage: 2, ...(f.dosage || !f.lumieres ? {} : { lumieres: f.lumieres.map((c) => ({ ...c, points: c.points.map((p) => (p.force > 0 && p.force < 30 ? { ...p, force: Math.round((3 + p.force * 0.07) / 0.17) } : p)) })) }) });
-/** Jusqu'au 31/12/2026, les traces de pneus étaient renforcées sans qu'on le demande (`traces: 60`) : elles redeviennent celles du jeu. Une force choisie garde
- * le même aspect, jusqu'au nouveau maximum. */
+/** Jusqu'au 31/12/2026, les traces de pneus étaient renforcées sans qu'on le demande (`traces: 60`) : elles redeviennent celles du jeu. Une force choisie donne
+ * la même noirceur ou un peu moins, jusqu'au nouveau maximum. */
 const tracesAnciennes = ({ traces, ...f }) => ({ ...f, appui: f.appui ?? (traces == null || traces === 60 ? 0 : Math.min(100, 5 * Math.round(150 * (traces / 100) ** 2))) });
 /** Avant la 1.24, un flash était un éclair posé sur une image : il reste allumé tout le long du plan de sa caméra, à la même force. */
 const filmAncien = (f) => dosageAncien({ ...tracesAnciennes(f), ...(f.cameras ? { cameras: f.cameras.map(({ eclairs, ...c }) => { const l = (eclairs || []).filter((x) => x.t > -0.05 && x.t < c.d); return l.length && c.flash == null ? { ...c, flash: Math.max(...l.map((x) => x.force)) } : c; }) } : {}) });
