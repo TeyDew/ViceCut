@@ -9,7 +9,7 @@ static int rates;
 static void verifier(bool oui, const char* quoi) { printf("%s %s\n", oui ? "bien " : "ECHEC", quoi), rates += !oui; }
 
 constexpr int N = 1000;
-struct Chose { bool la = false, visible = true, fige = false, solide = true, mission = false; int sur = -1, part = 0; };
+struct Chose { bool la = false, visible = true, fige = false, solide = true, mission = false, leve = false; int sur = -1, part = 0; };
 static Chose monde[N];
 static uint8_t objets[N * 0x110];
 static uint32_t places[N];
@@ -26,6 +26,10 @@ static uint64_t* appeler() {
         if (const int k = qui(reinterpret_cast<Entite*>(args[0])->a); k >= 0 && monde[k].mission && !monde[k].part) monde[k].part = passe + 2;
         return ret;
     }
+    if (id == jeu::SET_VEHICLE_AS_NO_LONGER_NEEDED || id == jeu::SET_PED_AS_NO_LONGER_NEEDED || id == jeu::SET_OBJECT_AS_NO_LONGER_NEEDED) {
+        if (const int k = qui(reinterpret_cast<Entite*>(args[0])->a); k >= 0 && monde[k].mission) monde[k].mission = false, tenues.occupees--;
+        return ret;
+    }
     const int i = qui(args[0]);
     if (i < 0) return ret;
     Chose& c = monde[i];
@@ -38,6 +42,9 @@ static uint64_t* appeler() {
     else if (id == jeu::GET_ENTITY_ATTACHED_TO && c.sur >= 0) { const Entite q = numero(c.sur); memcpy(ret, &q, 16); }
     else if (id == jeu::IS_ENTITY_FROZEN) ret[0] = c.fige;
     else if (id == jeu::IS_ENTITY_A_MISSION_ENTITY) ret[0] = c.mission;
+    else if (id == jeu::IS_ENTITY_A_VEHICLE) ret[0] = fiche(i)[0x30] == 2;
+    else if (id == jeu::IS_ENTITY_A_PED) ret[0] = fiche(i)[0x30] == 3;
+    else if (id == jeu::CLEAR_PED_TASKS_IMMEDIATELY) c.leve = true;
     else if (id == jeu::SET_ENTITY_AS_MISSION_ENTITY && !c.mission) {
         if (libres()) c.mission = true, tenues.occupees++, auMoins = std::min(auMoins, libres());
         else chutes++;
@@ -96,7 +103,7 @@ int main() {
     for (int i = 100; i < 190; i++) poser(i, 4, 0);
     tenues.occupees = 340;
     for (int k = 0; k < 40; k++) passage(l);
-    printf("      presque pleine : au plus juste %d libres, %d objets encore là, %d visibles, %d remis à plus tard\n", auMoins, chargements(100, 190), visibles(100, 190), g_freinees);
+    printf("      presque pleine : au plus juste %d libres, %d objets encore là, %d visibles, %d remis à plus tard\n", auMoins, chargements(100, 190), visibles(100, 190), int(g_freinees.size()));
     verifier(!chutes && auMoins >= MENAGE - 1, "les places du jeu ne sont jamais entamées");
     verifier(!visibles(100, 190), "ce qui n'est pas encore retiré est caché");
     for (int k = 0; k < 150 && chargements(100, 190); k++) Sleep(100), passage(l);
@@ -129,8 +136,44 @@ int main() {
     verifier(l.enTrop.empty() && !monde[2].la && !chargements(200, 230), "celui qui attendait et les objets sont retirés");
     verifier(tenues.occupees == 301, "il ne reste de pris que l'acteur repris");
 
+    // Des places à volonté : ce qui part normalement n'est que caché, comme avant.
+    poser(5, 2, -1), acteur(5, -1, false), l.occupes.assign(4, 0);
+    l.oter(int(l.acteurs.size()) - 1);
+    verifier(monde[5].part && !monde[5].visible && monde[5].solide && !monde[5].fige && l.enTrop.size() == 1, "ce que le jeu est en train de retirer n'est plus touché");
+    for (int k = 0; k < 4; k++) passage(l);
+    verifier(!monde[5].la && l.enTrop.empty(), "et il part");
+
+    // Un passager ôté pendant que la réserve est pleine quitte son siège ; à la sortie du clip, il n'est pas remontré avec les passants.
+    tenues.occupees = 400;
+    poser(6, 3, -1), acteur(6, -1, true), l.acteurs.back().genre = prise::Ped, l.acteurs.back().auto_ = 0, l.occupes.assign(8, 0);
+    l.oter(int(l.acteurs.size()) - 1);
+    verifier(monde[6].leve && !monde[6].visible && monde[6].fige && g_ecartes.size() == 1, "un passager écarté quitte son siège");
+    poser(7, 3, -1), monde[7].visible = false;
+    population::g_ou = 0xF0, population::mettre(numero(6), population::Passant), population::mettre(numero(7), population::Passant);
+    g_retour.restes.swap(l.enTrop), g_retour.fin = GetTickCount64() + 30000, g_fantomes.ouvrir();
+    for (int k = 0; k < 16; k++) Sleep(100), avancer(), g_fantomes.tic(), g_retour.tic();
+    verifier(monde[7].visible && !monde[6].visible && monde[6].la && g_retour.restes.size() == 1, "les passants reviennent, l'écarté reste caché");
+    g_retour.fin = GetTickCount64() - 1, g_retour.limite = g_retour.fin + 60000;
+    for (int k = 0; k < 3; k++) Sleep(210), avancer(), g_retour.tic();
+    verifier(g_retour.restes.size() == 1 && !chutes, "passé le délai, on attend encore ses places");
+    tenues.occupees = 300;
+    for (int k = 0; k < 14 && !g_retour.restes.empty(); k++) Sleep(210), avancer(), g_retour.tic();
+    verifier(!monde[6].la && g_retour.restes.empty() && g_ecartes.empty() && tenues.occupees == 300, "la place revenue, il part et rien ne reste pris");
+    population::g_ou = 0;
+
+    // Abandonné pour de bon : sa place revient au jeu.
+    poser(8, 2, -1), monde[8].mission = true, tenues.occupees = 301, rendrePlace(numero(8));
+    verifier(tenues.occupees == 300 && !monde[8].mission, "abandonné, il rend sa place");
+
+    // Ce qui presse va plus loin, mais pas jusqu'au bout.
+    tenues.occupees = 370, poser(9, 2, -1), poser(10, 2, -1);
+    verifier(!prendre(numero(9), L"essai") && prendre(numero(9), L"essai", true), "à 30 places, seul ce qui presse passe");
+    tenues.occupees = 385;
+    verifier(!prendre(numero(10), L"essai", true) && !chutes, "à 15, plus rien");
+
     // Le modèle voit bien une place de trop.
-    tenues.occupees = 400, poser(3, 2, -1), prendre(numero(3), L"essai", true);
+    tenues.occupees = 400, poser(3, 2, -1);
+    { Entite x = numero(3); vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, x, true, true); }
     verifier(chutes == 1, "sans le frein, la réserve pleine ferait tomber le jeu");
     listes::g_tenues = nullptr, poser(4, 2, -1), tenues.occupees = 0;
     verifier(!aLEtroit() && prendre(numero(4), L"essai"), "réserve illisible : comme avant");

@@ -2343,6 +2343,7 @@ inline void principal() {
     prise::demande = false;
     prise::tenir();  // une prise en cours est fermée proprement (rechargement du mod)
     lecture::tenir(false);  // rend le monde avant de le relancer
+    lecture::g_retour.vider();
     pause = false;
     hud::g_cache = false;
     hud::eteindre(false);

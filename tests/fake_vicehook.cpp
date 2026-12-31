@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
@@ -30,6 +31,17 @@ std::map<uint64_t, Posee> g_posees;
 std::map<uint64_t, uint64_t> g_crees;      // créées : entité -> modèle
 std::map<uint64_t, int> g_genre;
 std::set<uint64_t> g_tenues;                // celles que le script tient
+#ifdef FAUX_RESERVE  // les 400 places de script, dont FAUX_RESERVE tenues par le jeu : le vrai s'arrête net s'il en manque une
+struct Reserve { uint8_t* entites = nullptr; uint32_t pas = 120, places = 400, occupees = 0, vide = 0; uint64_t reste[4]{}; } g_reserve, *g_ouReserve = &g_reserve;
+int g_debordees = 0, g_auMoins = 400;
+int g_auJeu = [] { wchar_t t[16]{}; return GetEnvironmentVariableW(L"FAUX_RESERVE", t, 16) ? _wtoi(t) : 60; }();
+void compterPlaces() {
+    const int n = g_auJeu + int(g_tenues.size());
+    g_debordees += n > 400, g_auMoins = std::min(g_auMoins, 400 - n), g_reserve.occupees = uint32_t(std::min(n, 400));
+}
+#else
+void compterPlaces() {}
+#endif
 int g_permis = [] { wchar_t t[16]{}; return GetEnvironmentVariableW(L"FAUX_PLAFOND", t, 16) ? _wtoi(t) : 120; }();
 int g_laches;
 std::set<uint64_t> g_partis, g_caches, g_sansChoc, g_figes;
@@ -131,7 +143,7 @@ __declspec(dllexport) uint64_t* nativeCall() {
     switch (g_id) {
     case 0x53E25C7ADC65CCAE: { Posee& q = g_posees[e]; lireV(2, q.p); q.place = true; break; }     // SET_ENTITY_COORDS_NO_OFFSET
     case 0x0121BBE16337CEB2: { Posee& q = g_posees[e]; lireV(2, q.r); q.tourne = true; break; }    // SET_ENTITY_ROTATION
-    case 0xC9AB631CDA6A22BD: case 0xBE729DC69D64058B: { uint64_t* x = reinterpret_cast<uint64_t*>(e); g_laches += int(g_tenues.erase(*x)); if (g_allege && g_crees.count(*x) && g_genre[*x] == 0) g_entierA[*x] = 0, g_alleges++; *x = 0; break; }  // rendu au jeu
+    case 0xC9AB631CDA6A22BD: case 0xBE729DC69D64058B: case 0xA45A5C19C51DD214: { uint64_t* x = reinterpret_cast<uint64_t*>(e); g_laches += int(g_tenues.erase(*x)); if (g_allege && g_crees.count(*x) && g_genre[*x] == 0) g_entierA[*x] = 0, g_alleges++; *x = 0; break; }  // rendu au jeu
     case 0xF7D1A79123E63D77: if (g_crees.count(e)) { g_tenues.insert(e); if (auto it = g_entierA.find(e); it != g_entierA.end() && !it->second && g_allege > 0) it->second = GetTickCount64() + ULONGLONG(g_allege), g_rappeles++; } break;                     // repris
     case 0xB24B442EEC7E6F09: g_ret[0] = g_tenues.count(e); break;
     case 0xEC63BA54940423B9: g_ret[0] = 1; break;  // HAS_COLLISION_LOADED_AROUND_POSITION
@@ -217,6 +229,7 @@ __declspec(dllexport) uint64_t* nativeCall() {
         if (auto p = reinterpret_cast<float*>(a(2))) *p = 0.25f;
         break;
     }
+    compterPlaces();
     return g_ret;
 }
 __declspec(dllexport) BOOL giveWeapon(const uint64_t* e, uint32_t arme) { g_mains[e[0]] = 0; g_donnees += arme != 0; return TRUE; }
@@ -243,11 +256,32 @@ static BOOL creer(int genre, uint64_t m, uint64_t* o) {
     if (!vraies && (m >> 32) != 0x5A5A) return FALSE;  // une clé de 32 bits ne suffit pas
     if (genre < 2 && tenues(genre) >= g_permis) return FALSE;  // comme le vrai : un script n'en tient pas plus
     g_tenues.insert(g_prochain), o[0] = g_prochain++, o[1] = 0, g_crees[o[0]] = m, g_genre[o[0]] = genre, g_cree++;
+    compterPlaces();
     return TRUE;
 }
 __declspec(dllexport) BOOL spawnPed(uint64_t m, const float*, float, uint64_t* o) { return creer(0, m, o); }
 __declspec(dllexport) BOOL spawnVehicle(uint64_t m, const float*, float, uint64_t* o) { return creer(1, m, o); }
 __declspec(dllexport) BOOL spawnObject(uint64_t m, const float*, uint64_t* o) { return creer(2, m, o); }
+#ifdef FAUX_RESERVE
+__declspec(dllexport) void* gameFn(const char*) { return nullptr; }
+__declspec(dllexport) void* patternFind(const char* motif, int* n) {
+    static uint8_t code[7]{0x48, 0x8B, 0x0D};
+    if (strncmp(motif, "48 8B 0D ? ? ? ? 40 8A AC 24 98", 31)) return *n = 0, nullptr;
+    const int32_t d = int32_t(reinterpret_cast<uint8_t*>(&g_ouReserve) - (code + 7));
+    memcpy(code + 3, &d, 4), compterPlaces();
+    return *n = 1, code;
+}
+/// Les missions du jeu en prennent d'un coup : autant qu'il en faut pour qu'il n'en reste que LIBRES (-1 : elles rendent tout).
+__declspec(dllexport) void fauxServir(int libres) {
+    std::lock_guard<std::mutex> l(g_verrou);
+    g_auJeu = libres < 0 ? 60 : std::max(0, 400 - libres - int(g_tenues.size())), compterPlaces();
+}
+__declspec(dllexport) const char* fauxReserve() {
+    static char t[80];
+    snprintf(t, sizeof t, "places : %d libres au plus juste, %d prises de trop, %zu à nous", g_auMoins, g_debordees, g_tenues.size());
+    return t;
+}
+#endif
 /// Pour le faux jeu : fait partir des entités, comme quand on s'éloigne ; et dit l'état du monde.
 __declspec(dllexport) void fauxPartir(uint64_t de, uint64_t a) { std::lock_guard<std::mutex> l(g_verrou); for (; de <= a; de++) g_partis.insert(de); }
 __declspec(dllexport) void fauxAbimer(uint64_t e) { std::lock_guard<std::mutex> l(g_verrou); g_sante[e] = 0.6f; }

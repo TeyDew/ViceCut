@@ -2676,14 +2676,16 @@ inline std::unordered_map<uint64_t, ULONGLONG> g_refuses;
 inline std::deque<Entite> g_nees;  // nos dernières créations
 inline int g_refus = 0, g_deSuite = 0;
 // Les places de script (listes::placesDeScript) : sans aucune de libre, le jeu s'arrête net, et il en prend aussi pour lui, sur ses propres fils. Avec 32
-// visées, il n'en est resté que 27, puis 16, puis zéro : on en vise le double, on ne crée plus rien sous la moitié, et on ne reprend plus rien au jeu sous
-// 40. Moins que ce qu'on vise : ce qui attend d'être retiré finit ainsi par l'être.
-constexpr int LIBRES = 32, AISE = 64, MENAGE = 40;
-inline int g_freinees = 0, g_prises = 0, g_auPlusJuste = 1 << 20;
-inline bool aLEtroit() {
+// visées, il n'en est resté que 27, puis 16, puis zéro : on en vise le double, on ne crée plus rien sous 48, et on ne reprend plus rien au jeu sous 40 :
+// retirer passe ainsi avant créer. Ce qui ne peut pas attendre a droit aux suivantes, jusqu'à 16.
+constexpr int LIBRES = 48, AISE = 64, MENAGE = 40, PRESSE = 16;
+inline int g_prises = 0, g_auPlusJuste = 1 << 20;
+inline std::unordered_set<uint64_t> g_freinees;
+inline std::unordered_set<uint64_t> g_ecartes;  // ceux que le jeu ne nous a pas encore laissés, cachés exprès : à ne pas remontrer
+inline bool aLEtroit(int mini = MENAGE) {
     const int f = listes::placesDeScript();
     if (f >= 0) g_auPlusJuste = std::min(g_auPlusJuste, f);
-    return f >= 0 && f - enAttente < MENAGE;
+    return f >= 0 && f - enAttente < mini;
 }
 /// Ceux qui venaient de tirer quand le clip s'est fermé : cachés, ils partent à cette heure du jeu (Lecteur::garderTireurs).
 inline std::vector<std::pair<Entite, int>> g_tireurs;
@@ -2700,8 +2702,8 @@ inline bool rompre(const Entite& sauf) {
 }
 inline bool prendre(const Entite& e, const wchar_t* qui, bool presse = false) {
     if (vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) return true;
-    if (!presse && aLEtroit()) return g_freinees++, false;
     const uint64_t c = prise::Enregistreur::cle(e);
+    if (aLEtroit(presse ? PRESSE : MENAGE)) return g_freinees.insert(c), false;
     if (const auto it = g_refuses.find(c); it != g_refuses.end() && GetTickCount64() < it->second) return false;
     if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e) || (g_deSuite >= 2 && !rompre(e))) return false;
     vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, e, true, true);
@@ -2713,7 +2715,7 @@ inline bool prendre(const Entite& e, const wchar_t* qui, bool presse = false) {
 }
 /// Le jeu ne supprime que ce que le script tient : un acteur rendu au jeu est repris d'abord. Vrai s'il est bien parti.
 inline bool supprimer(Entite e) {
-    if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) return true;
+    if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) return g_ecartes.erase(prise::Enregistreur::cle(e)), true;
     if (population::lire(e) == population::Rediffusion) population::mettre(e, population::Passant);
     if (squelette::sansCorps(e)) return false;  // le jeu le retirera lui-même
     if (!prendre(e, L"suppression")) return !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e);
@@ -2722,10 +2724,22 @@ inline bool supprimer(Entite e) {
     vh::appel(jeu::DELETE_ENTITY, &x);
     return !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e);
 }
+/// Pas retiré parce que le jeu ne nous l'a pas laissé. Les autres sont en train de partir, ou n'ont plus de corps : on n'y touche plus.
+inline bool refuse(const Entite& e) {
+    return vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e) && !squelette::sansCorps(e) && !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e);
+}
 /// En attendant que le jeu nous laisse le retirer : ni vu, ni touché, et il ne tombe pas.
 inline void ecarter(const Entite& e, int genre) {
     vh::appel(jeu::SET_ENTITY_VISIBLE, e, false);
+    if (!refuse(e)) return;
+    g_ecartes.insert(prise::Enregistreur::cle(e));
     if (genre < 2) vh::appel(jeu::SET_ENTITY_COLLISION, e, false, false, false), vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true);
+}
+/// On renonce à le retirer : que sa place revienne au moins au jeu.
+inline void rendrePlace(Entite e) {
+    g_ecartes.erase(prise::Enregistreur::cle(e));
+    if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e) || squelette::sansCorps(e) || !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) return;
+    vh::appel(vh::appel<bool>(jeu::IS_ENTITY_A_VEHICLE, e) ? jeu::SET_VEHICLE_AS_NO_LONGER_NEEDED : vh::appel<bool>(jeu::IS_ENTITY_A_PED, e) ? jeu::SET_PED_AS_NO_LONGER_NEEDED : jeu::SET_OBJECT_AS_NO_LONGER_NEEDED, &e);
 }
 inline void cacherTireur(const Entite& e, int m) {
     vh::appel(jeu::STOP_ENTITY_FIRE, e, true, true);
@@ -2743,7 +2757,8 @@ inline void laisserTireurs(bool tous = false) {
             if (journal) journal(L"tireur caché devenu incomplet, supprimé tout de suite");
         }
         vh::appel(jeu::SET_ENTITY_VISIBLE, x.first, false);  // le jeu remontre parfois ce qu'on cache
-        return (tous || m >= x.second) && (supprimer(x.first) || m > x.second + 30000);
+        if (m > x.second + 30000 && !refuse(x.first)) return rendrePlace(x.first), true;
+        return (tous || m >= x.second) && supprimer(x.first);
     });
 }
 inline void laisserTireursEnPanne(bool tous = false) {
@@ -3004,7 +3019,7 @@ inline void livrer(const Demande& d, Entite e, bool ok, bool neuf, int manque = 
     else if (e && neuf) supprimer(e);
 }
 inline uint64_t cleDe(const Entite& e) { return prise::Enregistreur::cle(e); }
-constexpr int NUMEROS = 160;  // des numéros d'entités laissés au jeu, en plus : sa rue en redemande pendant qu'un clip se charge
+constexpr int NUMEROS = 128;  // des numéros d'entités laissés au jeu, en plus : sa rue en redemande pendant qu'un clip se charge
 /// Une fois arrivées toutes les créations en cours, restera-t-il moins de MINI places ?
 inline bool serre(int mini) {
     const int f = listes::placesDeScript(), n = listes::numerosLibres();
@@ -3261,7 +3276,10 @@ struct Oublies {
                 const Entite e = t[size_t(i)];
                 if (population::lire(e) != population::Mission) continue;
                 const uint64_t k = cleDe(e);
-                if (const auto x = tetus.find(k); x != tetus.end() && x->second >= 3) continue;
+                if (const auto x = tetus.find(k); x != tetus.end() && x->second >= 3) {
+                    if (x->second++ == 3) rendrePlace(e);
+                    continue;
+                }
                 if (connu(k) || adoptes.count(k) || g_duMenu.count(k) || g_enPreparation.count(k)) continue;
                 const uint64_t modele = vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, e);
                 if (!g_modelesDemandes.count(modele) || !g_scripts.count(vh::appel<uint64_t>(A_QUEL_SCRIPT, e)) || vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, e)) continue;
@@ -3290,8 +3308,8 @@ inline Oublies g_oublies;
 struct Places {
     ULONGLONG a = 0;
     void ouvrir() {
-        g_freinees = g_prises = 0, g_auPlusJuste = 1 << 20;
-        compter(L"à l'ouverture"), a = 0;
+        g_freinees.clear(), g_prises = 0, g_auPlusJuste = 1 << 20;
+        compter(a ? L"à l'ouverture, juste après un autre clip" : L"à l'ouverture"), a = 0;
     }
     void fermer() { a = GetTickCount64() + 3000; }
     void tic() { if (a && GetTickCount64() >= a) a = 0, compter(L"trois secondes après la fermeture"); }
@@ -3306,8 +3324,8 @@ struct Places {
                 if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e) || !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e) || !g_scripts.count(vh::appel<uint64_t>(A_QUEL_SCRIPT, e))) continue;
                 (g_duMenu.count(cleDe(e)) ? menu : n[g])++;
             }
-        wchar_t t[260];
-        swprintf(t, 260, L"places de script %ls : %d libres, %d prises, dont par nous %d personnages, %d véhicules, %d objets et %d véhicules du menu", quand, f, listes::placesPrises(), n[0], n[1], n[2], menu);
+        wchar_t t[300];
+        swprintf(t, 300, L"places de script %ls : %d libres, %d prises, dont par ViceHook %d personnages (%d tireurs qui attendent), %d véhicules, %d objets et %d véhicules du menu ; %d écartés", quand, f, listes::placesPrises(), n[0], int(g_tireurs.size()), n[1], n[2], menu, int(g_ecartes.size()));
         journal(t);
     }
 };
@@ -3497,7 +3515,7 @@ struct Fantomes {
         }
         caches([&](const Entite& e) {
             const uint64_t k = prise::Enregistreur::cle(e);
-            if (avant.count(k) || vh::appel<Entite>(jeu::GET_VEHICLE_PED_IS_USING, e, false)) return;
+            if (avant.count(k) || g_ecartes.count(k) || vh::appel<Entite>(jeu::GET_VEHICLE_PED_IS_USING, e, false)) return;
             if (const auto [i, neuf] = depuis.try_emplace(k, m); neuf || m - i->second < 700) return;  // il finit peut-être d'apparaître
             vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), vh::appel(jeu::SET_ENTITY_VISIBLE, e, true), depuis[k] = m, montres++;
         });
@@ -6148,11 +6166,11 @@ struct Lecteur {
         garderFige(a);
         a.rendu = true, rendus++, gardes += population::mettre(a.e, population::Rediffusion);  // sinon le jeu le retire bientôt
     }
-    bool reprendre(Acteur& a) {
+    bool reprendre(Acteur& a, bool presse = false) {
         if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, a.e) || squelette::sansCorps(a.e)) return false;  // perdus() s'en occupe
         population::mettre(a.e, population::Passant);
         g_passees.insert(cle(a.e));
-        if (prendre(a.e, L"reprise")) return garderFige(a), rappeles++, a.rendu = false, true;
+        if (prendre(a.e, L"reprise", presse)) return garderFige(a), rappeles++, a.rendu = false, true;
         population::mettre(a.e, population::Rediffusion);
         return false;
     }
@@ -6227,12 +6245,16 @@ struct Lecteur {
         return v >= 0;
     }
     std::vector<Entite> enTrop;  // ôtés, mais le jeu ne nous les a pas encore laissés
+    void mettreDeCote(Acteur& a) {
+        if (a.genre == prise::Ped && refuse(a.e)) lever(a);
+        ecarter(a.e, a.genre);
+    }
     void oter(int v) {
         Acteur& a = acteurs[size_t(v)];
         for (Piste& p : P->pistes) if (p.acteur == v) p.acteur = -1;
         parEntite.erase(cle(a.e));
         if (a.garde && a.genre == prise::Ped) lever(a), cacherTireur(a.e, a.tireA + REACTION);  // un autre joue son rôle, lui attend caché (garderTireurs)
-        else if (!supprimer(a.e)) ecarter(a.e, a.genre), enTrop.push_back(a.e);
+        else if (!supprimer(a.e)) mettreDeCote(a), enTrop.push_back(a.e);
         a.e = {}, a.cree = a.garde = false, a.tireA = -1, occupes[size_t(v)] = 1;
         crees[a.genre]--, departs++, g_otes++;
     }
@@ -6849,7 +6871,7 @@ struct Lecteur {
                 if (g == 1 && GetTickCount64() - ouvert < 1000 &&
                     std::any_of(acteurs.begin(), acteurs.end(), [&](const Acteur& a) { return a.place0 >= -1 && a.voiture0 == tampon[i]; }))
                     continue;
-                if (!vus.insert(k).second) continue;
+                if (g_ecartes.count(k) || !vus.insert(k).second) continue;
                 if (!seVoit(tampon[i])) {
                     if ((g != 1 && !P->tournage) || !ambiante(tampon[i])) {
                         if (P->tournage && g == 1 && g_passees.count(k)) tenirInvisible(tampon[i], g, false);  // une copie du clip rendue au jeu
@@ -9773,8 +9795,9 @@ struct Lecteur {
         const int n = q == P->parId.end() ? -1 : P->pistes[size_t(q->second)].joue;
         if (n < 0 || !acteurs[size_t(n)].e) return;
         Acteur& a = acteurs[size_t(n)];
-        if ((a.cree && a.rendu && !reprendre(a)) || !allure::complet(a.e)) {  // rendu au jeu, ou simple passant loin de tout, il a pu perdre de quoi tirer
-            if (tirsRetenus++ < 20 && journal) journal(L"tir retenu, son tireur est incomplet : piste " + std::to_wstring(P->pistes[size_t(q->second)].id));
+        const bool ailleurs_ = a.cree && a.rendu && !reprendre(a, true);
+        if (ailleurs_ || !allure::complet(a.e)) {  // rendu au jeu, ou simple passant loin de tout, il a pu perdre de quoi tirer
+            if (tirsRetenus++ < 20 && journal) journal((ailleurs_ ? L"tir retenu, le jeu garde son tireur : piste " : L"tir retenu, son tireur est incomplet : piste ") + std::to_wstring(P->pistes[size_t(q->second)].id));
             return;
         }
         // Une arme refaite à part n'est pas dans sa main : sans elle, les trous venaient de la prise mais ni les étincelles, ni la poussière. La balle part seule.
@@ -10522,7 +10545,7 @@ struct Lecteur {
     void nouerFils() {
         if (!filsCherches && charge) chercherFils();
         for (laisse::Fil& f : fils) {
-            if (f.la || !laisse::g_oui || tics < f.essaye || serre(LIBRES) || place::g_etat != 1) continue;
+            if (f.la || !laisse::g_oui || tics < f.essaye || serre(LIBRES + laisse::BOUTS) || place::g_etat != 1) continue;
             const Acteur *p = tenant(f.poignee), *c = tenant(f.chien);
             if (!p || !c || d2(c->p, regard) > 90 * 90) continue;
             f.essaye = tics + 20;
@@ -10896,13 +10919,15 @@ struct Lecteur {
         // d'un coup débordaient la réserve : l'erreur, rattrapée, laissait un verrou du jeu fermé pour toujours, et il se figeait.
         int restes = 0, reprises = 0, details = 0, detailsMax_ = 0;
         std::vector<Entite> aRetirer, aReposer;
+        bool bouchee = false;  // la réserve ne se vide pas, d'autres que nous la tiennent : on ne l'attend qu'une fois
         auto souffler = [&] {
             const bool su = allege::details(details, detailsMax_);
-            if (reprises < (su ? std::max(4, detailsMax_ - 100 - details) : 40) && !aLEtroit()) return;
+            if (reprises < (su ? std::max(4, detailsMax_ - 100 - details) : 40) && (bouchee || !aLEtroit())) return;
             for (int i = 0; i < 12; i++) {
                 vh::appel(jeu::SET_TIME_SCALE, 0.001f), vh::scriptWait(0), attentes++;
-                if (!aLEtroit() && (!su || (allege::details(details, detailsMax_) && details < detailsMax_ - 140))) break;
+                if ((bouchee || !aLEtroit()) && (!su || (allege::details(details, detailsMax_) && details < detailsMax_ - 140))) break;
             }
+            bouchee = bouchee || aLEtroit();
             reprises = 0;
         };
         for (const Entite& e : enTrop) {
@@ -10922,7 +10947,7 @@ struct Lecteur {
                 if (a.cree && a.e && a.rendu == bool(tour_ & 1) && (a.genre == prise::Ped) == (tour_ < 2)) {
                     if (temoin && a.e == temoin) { a.e = {}, supprimes++; continue; }
                     if (a.rendu) souffler(), reprises++;
-                    if (!supprimer(a.e)) restes++, ecarter(a.e, a.genre), aRetirer.push_back(a.e);
+                    if (!supprimer(a.e)) restes++, mettreDeCote(a), aRetirer.push_back(a.e);
                     a.e = {}, supprimes++;
                 }
         for (Acteur& a : acteurs)
@@ -11014,7 +11039,7 @@ struct Lecteur {
                                          std::to_wstring(choisi.pire).substr(0, 5) + L", " + std::to_wstring(silhouette::g_fautes) + L" fautes"
                                    : std::wstring()));
         if (journal && serreAuPlus < 1 << 20)
-            journal(L"places de script : " + std::to_wstring(std::min(serreAuPlus, g_auPlusJuste)) + L" libres au plus juste ; " + quiEnPrend + L" ; " + std::to_wstring(g_prises) + L" prises au jeu, " + std::to_wstring(g_freinees) + L" remises à plus tard");
+            journal(L"places de script : " + std::to_wstring(std::min(serreAuPlus, g_auPlusJuste)) + L" libres au plus juste ; " + quiEnPrend + L" ; " + std::to_wstring(g_prises) + L" prises au jeu, " + std::to_wstring(g_freinees.size()) + L" remises à plus tard");
         g_places.fermer();
         if (annoncer && !P->tournage) annoncer("lecture 0 " + std::to_string(P->numero));
     }
@@ -11136,7 +11161,7 @@ inline bool Lecteur::revenir() { return bool(int(rasseoir()) | int(g_moi.tic()))
 /// sa place avant que le sol soit là, restait en l'air.)
 struct Retour {
     std::atomic<bool> actif{false};
-    ULONGLONG de = 0, vu = 0, fin = 0;
+    ULONGLONG de = 0, vu = 0, fin = 0, limite = 0;
     std::vector<Entite> restes;                       // copies que le jeu a refusé de supprimer sur le coup
     struct Auto { Entite e; ULONGLONG reveil = 0; int essais = 0; };
     std::vector<Auto> autos;                          // véhicules remis à leur place : à reposer si rien ne les y retient
@@ -11181,7 +11206,12 @@ struct Retour {
             vu = t, reposer();
             const Vec c = vh::appel<Vec>(jeu::GET_FINAL_RENDERED_CAM_COORD);
             calme = std::exchange(camera, c), derive = d2(c, calme);
-            std::erase_if(restes, [&](const Entite& e) { return supprimer(e) || t > fin; });
+            std::erase_if(restes, [&](const Entite& e) {
+                const bool attend = refuse(e);
+                if (t > fin && (!attend || t > limite)) return rendrePlace(e), true;
+                if (attend) fin = std::max(fin, t + 5000);  // une fois pris, il lui faut encore le temps de partir
+                return supprimer(e);
+            });
             if (temoin && restes.empty()) supprimer(std::exchange(temoin, {}));
         }
         if (!actif || t - de < 1200) return;
@@ -11192,6 +11222,13 @@ struct Retour {
         if (journal) journal(L"retour dans la partie en " + std::to_wstring(t - de) + L" ms" + (plein ? L", rue repeuplée" : L"") + (pose ? L"" : L", sans tout attendre"));
         if (annoncer) annoncer("lecture retour");
     }
+    /// Le mod s'en va, personne ne reviendra les retirer : une demi-seconde, puis leurs places sont rendues.
+    void vider() {
+        for (int i = 0; i < 30 && !restes.empty(); i++) std::erase_if(restes, [](const Entite& e) { return supprimer(e); }), vh::scriptWait(0);
+        for (const Entite& e : restes) rendrePlace(e);
+        restes.clear();
+        if (temoin) supprimer(std::exchange(temoin, {}));
+    }
     Entite temoin{};  // une des nôtres, gardée cachée tant qu'il reste à retirer : voir prendre
     bool dit = false;
     Vec camera{}, calme{};
@@ -11199,7 +11236,7 @@ struct Retour {
 };
 inline Retour g_retour;
 inline void confier(std::vector<Entite>& restes, std::vector<Entite>& autos, const Entite& temoin) {
-    g_retour.fin = GetTickCount64() + 30000;
+    g_retour.fin = GetTickCount64() + 30000, g_retour.limite = g_retour.fin + 300000;
     for (const Entite& e : restes) g_retour.restes.push_back(e);
     if (temoin) {
         if (g_retour.temoin) g_retour.restes.push_back(g_retour.temoin);
@@ -11275,6 +11312,7 @@ inline void tenirSansGarde(bool ouvert) {
         g_veilleuse.lacher();  // dans le même passage : la caméra du clip prend la suite sans une image du jeu
         g_l = new Lecteur;
         g_l->P = std::move(neuve);
+        g_l->enTrop.swap(g_retour.restes);  // hors d'un clip seulement, il s'en occupe
         g_l->commencer();
     }
     if (ouvert || g_l || g_retour.actif) nom::noter();

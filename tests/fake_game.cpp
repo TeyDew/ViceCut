@@ -258,6 +258,11 @@ void ordres() {
         } else if (o == "monde") {
             if (HMODULE v = GetModuleHandleW(L"ViceHook.dll")) printf("monde> %s\n", reinterpret_cast<const char* (*)()>(GetProcAddress(v, "fauxMonde"))());
             if (HMODULE v = GetModuleHandleW(L"ViceHook.dll")) printf("monde> %s\n", reinterpret_cast<const char* (*)()>(GetProcAddress(v, "fauxGens"))());
+            if (HMODULE v = GetModuleHandleW(L"ViceHook.dll")) if (auto f = reinterpret_cast<const char* (*)()>(GetProcAddress(v, "fauxReserve"))) printf("monde> %s\n", f());
+        } else if (o == "libres") {  // libres <n> : le jeu prend des places de script jusqu'à n'en laisser que n ; -1, il les rend
+            int n = -1;
+            s >> n;
+            if (auto f = reinterpret_cast<void (*)(int)>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "fauxServir"))) f(n);
         } else if (o == "abimer") {  // abimer <véhicule>
             unsigned long long e = 0;
             s >> e;

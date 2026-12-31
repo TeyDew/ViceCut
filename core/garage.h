@@ -83,7 +83,7 @@ inline bool placer(uint64_t modele, Vec& p, float& cap) {
 }
 /// Le détour qui choisit la version, comme pour une prise.
 inline Entite creer(uint64_t modele, uint32_t version, const Vec& p, float cap) {
-    if (!vh::spawnVehicle || epingles::serre(0)) return {};
+    if (!vh::spawnVehicle || epingles::serre(0) || lecture::aLEtroit()) return {};
     const bool choisir = version && version::accrocher(lecture::module_);
     for (int k = 0; k < 12; k++) {
         const uint32_t lot = choisir ? version::lotPour(modele, version) : 0;
