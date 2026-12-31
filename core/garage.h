@@ -246,7 +246,7 @@ inline void executer(const std::string& l) {
     } else if (o == "plaque") {  // plaque <texte, _ pour une espace>
         std::string x;
         s >> x;
-        if (vh::vehiclePlateSet) vh::vehiclePlateSet(g_cible, texteDe(x).c_str());
+        if (const std::string t = texteDe(x); !listes::replaquer(g_cible, t.c_str()) && vh::vehiclePlateSet) vh::vehiclePlateSet(g_cible, t.c_str());
     } else if (o == "tenue") {  // tenue <pièces> : exactement celles-là
         std::vector<uint32_t> p;
         for (std::string x; s >> x;) p.push_back(uint32_t(strtoul(x.c_str(), nullptr, 16)));
