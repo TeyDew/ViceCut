@@ -6190,6 +6190,11 @@ struct Lecteur {
             Piste& p = P->pistes[i];
             if (p.ecartee || (p.orpheline && p.acteur < 0) || (p.attendArme && p.acteur < 0) || ((g_essai & 1) && !p.genre && !p.joueur) || ((g_essai & 2) && p.genre == 2)) continue;
             const bool ici = vivante(p, t);
+            if (deguise(p, int(i), ici || (p.debut > t && p.debut < t + davance(p)))) {
+                const int k = p.acteur;
+                if (ici) for (Piste& q : P->pistes) if (q.acteur == k && !q.joueur && !vivante(q, t)) q.acteur = -1, q.retenter = std::max<ULONGLONG>(q.retenter, maintenant + 300);  // un rôle à venir la retiendrait
+                p.acteur = -1, p.essais = 0, p.retenter = 0, p.oublie = false, deguises++;
+            }
             if (p.acteur >= 0) {
                 if (ici) la++;
                 if (p.demandee) { enHabillage += p.enScene; continue; }
@@ -6318,6 +6323,29 @@ struct Lecteur {
     /// redemande un.
     std::vector<int> proprietaires;
     int partages = 0;
+    /// Revenu à ce rôle après en avoir joué un autre, il en a gardé la tenue ou les pièces : après un saut, une voiture de police avait l'équipement et la plaque d'une
+    /// autre, et l'un de ses morceaux arrachés se changeait en fusil sur la route. Le rôle en redemande un, et celui-là, s'il est libre, se rhabille.
+    int deguises = 0;
+    bool deguise(Piste& p, int i, bool bientot_) {
+        if (!bientot_ || p.acteur < 0 || size_t(p.acteur) >= acteurs.size() || p.joueur || p.demandee || p.nu || p.genre == prise::Objet) return false;
+        Acteur& a = acteurs[size_t(p.acteur)];
+        if (!a.cree || !a.e || a.loge || a.doublure || a.habits < 0 || a.habits == i || size_t(a.habits) >= P->pistes.size() || inutile(p, t)) return false;
+        const Piste& q = P->pistes[size_t(a.habits)];
+        const int joueur_ = proprietaires[size_t(p.acteur)];
+        const bool autre = joueur_ >= 0 && joueur_ != i;  // à venir, et un autre rôle la joue en ce moment : elle garde son nom
+        if (p.genre == prise::Voiture) {
+            if (p.pieces.empty()) return !autre && (plaquer(a.e, p.plaqueA(t)), a.habits = i, false);  // la prise ne dit rien d'autre de lui
+            const bool change = a.aspect >= 0 && size_t(a.aspect) < q.aspects.size();
+            if (p.piecesA(t) != (change ? q.aspects[size_t(a.aspect)].pieces : q.pieces) || memcmp(p.plaqueA(t), change ? q.aspects[size_t(a.aspect)].plaque : q.plaque, 8)) return true;
+            if (!autre) a.habits = i, a.vetir(aspect::etape(p.aspects, t));  // le double d'un morceau et sa voiture : la même
+            return false;
+        }
+        if (P->memeJeu && p.tenue) return p.tenue != q.tenue;
+        Vec o, r;
+        placeA(p, o, r);
+        if (!habillable(p) || (habillable(q) && p.tenues.front().second == q.tenues.front().second)) return false;
+        return !porte(p, d2(o, regard)).empty() || (p.nu = vivante(p, t), false);  // trop loin pour l'habiller : il le sera en approchant, sans disparaître
+    }
     void departager() {
         proprietaires.assign(acteurs.size(), -1);
         for (size_t i = 0; i < P->pistes.size(); i++) {
