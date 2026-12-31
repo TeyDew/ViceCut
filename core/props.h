@@ -49,7 +49,7 @@ inline bool regarder(uint8_t* e, Vu& v, bool accroches = false) {
     if (e[0x30] != 4 || (!accroches && (e[0x31] & 4)) || defait(e)) return false;
     memcpy(&v.identifiant, e + 0xA8, 8);
     v.endormi = !(e[0xB0] & 0x10), v.peut = e[0x32] & 0x20, v.entame = v.identifiant && e[0xB0] & 2;
-    if (v.endormi && !v.identifiant) return false;
+    if (v.endormi && !v.identifiant && !(e[0x31] & 4)) return false;  // caché dans un coffre, il n'a ni forme ni identifiant
     float m[4];
     int16_t carre[2];
     memcpy(m, e + 0x70, 16), memcpy(carre, m + 3, 4);

@@ -4701,7 +4701,8 @@ struct Lecteur {
             if (!e || !place::lire(e, p, u)) continue;  // parti
             if (i >= acteurs.size()) { vh::appel(jeu::SET_ENTITY_VISIBLE, e, false); continue; }
             const Acteur& a = acteurs[i];
-            if (aNous(a)) vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, a.montre);
+            // Redire à un débris de se montrer remontre aussi ce que le jeu a mis dans sa benne.
+            if (aNous(a) && !(a.montre && unDebris(a) && vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, a.e))) vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, a.montre);
         }
         for (size_t i = 0; i < caches.size();) {
             if (!place::lire(caches[i], o, w) && place::g_etat == 1) { caches[i] = caches.back(), caches.pop_back(); continue; }  // parti
@@ -4755,18 +4756,57 @@ struct Lecteur {
     /// derrière Jason, alors que la prise n'en a aucun. On retient donc ce que portent nos copies, et ce qui s'en
     /// détache s'en va. Ce que la prise a vu tomber a sa piste à lui. Et un débris, lui, n'a pas de coffre : ce que le jeu y met est retiré, car
     /// caché, il revenait à chaque image d'un export.
-    bool debris(const Entite& q) const {
+    bool unDebris(const Acteur& a) const {
+        return a.cree && a.genre == prise::Voiture && a.piste >= 0 && size_t(a.piste) < P->pistes.size() && (P->pistes[size_t(a.piste)].seul || P->pistes[size_t(a.piste)].morceau);
+    }
+    std::unordered_set<uint64_t> modelesDebris;
+    size_t modelesLus = 0;
+    bool debris(const Entite& q) {
         const auto it = parEntite.find(cle(q));
         if (it == parEntite.end()) return false;
         const Acteur& a = acteurs[size_t(it->second)];
         if (!a.cree || a.genre != prise::Voiture) return false;
-        if (a.piste >= 0 && size_t(a.piste) < P->pistes.size()) return P->pistes[size_t(a.piste)].seul || P->pistes[size_t(a.piste)].morceau;
+        if (a.piste >= 0 && size_t(a.piste) < P->pistes.size()) return unDebris(a);
         // Celle qui attend son tour en sera peut-être un : vidée seulement à ce moment-là, la tente du coffre traversait tout un export.
-        return std::any_of(P->pistes.begin(), P->pistes.end(), [&](const Piste& p) { return p.genre == prise::Voiture && (p.seul || p.morceau) && p.modele == a.modele; });
+        if (modelesLus != P->pistes.size()) {
+            modelesLus = P->pistes.size(), modelesDebris.clear();
+            for (const Piste& p : P->pistes) if (p.genre == prise::Voiture && (p.seul || p.morceau)) modelesDebris.insert(p.modele);
+        }
+        return modelesDebris.count(a.modele) != 0;
     }
     std::vector<Entite> coffres;
     int coffresCaches = 0;
     std::set<decltype(cle(Entite{}))> vus_;  // les objets de coffre déjà cachés
+    std::vector<Entite> dansDebris;                          // ceux que portent nos débris, tant qu'ils existent
+    std::unordered_map<uint64_t, ULONGLONG> retraits;        // quand réessayer de les retirer
+    /// Parti, ou à moitié défait par le jeu : donné à une de ses fonctions, il la ferait tomber en faute.
+    static bool defait(const Entite& e) {
+        decor::Vu v{};
+        return !e || !(place::g_etat == 1 ? decor::fiche(e, v) : vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e));
+    }
+    void noterDebris(const Entite& e) {
+        if (std::none_of(dansDebris.begin(), dansDebris.end(), [&](const Entite& x) { return x == e; })) dansDebris.push_back(e);
+        if (vus_.insert(cle(e)).second) cacherPourDeBon(e), coffresCaches++;
+    }
+    /// En dernier : montrer un débris, plus tôt dans le même passage, a pu montrer ce qu'il porte.
+    void tenirDebris() {
+        const ULONGLONG m = GetTickCount64();
+        std::erase_if(retraits, [&](const auto& x) { return m > x.second + 10000; });
+        std::erase_if(dansDebris, [&](const Entite& e) {
+            if (parEntite.count(cle(e)) || defait(e)) return true;
+            const Entite q = vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, e) ? vh::appel<Entite>(jeu::GET_ENTITY_ATTACHED_TO, e) : Entite{};
+            if (q && parEntite.count(cle(q)) && !debris(q)) {  // la copie joue maintenant un véhicule entier : son coffre se reverra avec elle
+                vh::appel(jeu::SET_ENTITY_VISIBLE, e, false);
+                if (vus_.erase(cle(e)) && std::none_of(seuls.begin(), seuls.end(), [&](const Entite& x) { return x == e; })) seuls.push_back(e);
+                return true;
+            }
+            if (vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, e)) cacherPourDeBon(e), coffresCaches++;
+            // Retiré d'un véhicule qui n'est pas figé, il fait planter le jeu ; et il existe encore un instant après son retrait.
+            if (q && (!debris(q) || !unDebris(acteurs[size_t(parEntite[cle(q)])]) || !vh::appel<bool>(jeu::IS_ENTITY_FROZEN, q))) return false;
+            if (ULONGLONG& quand = retraits[cle(e)]; m >= quand) quand = m + 2000, supprimer(e);
+            return false;
+        });
+    }
     /// Ce que le jeu met dans le coffre d'un débris n'a pas de numéro : les scripts ne le voient pas, et la tente, le réchaud et les gobelets d'une voiture
     /// restaient en l'air au milieu de l'explosion. On va donc les prendre dans la réserve du jeu, autour de chaque débris, et on les retire.
     std::unordered_map<uint64_t, int> debrisVus;             // depuis combien de passages chacun se voit
@@ -4778,7 +4818,7 @@ struct Lecteur {
             if (!a.e || !a.cree || a.genre != prise::Voiture || a.piste < 0 || !debris(a.e) || d2(a.p, regard) > 250 * 250) continue;
             la.push_back(&a);
             int& n = debrisVus[cle(a.e)];
-            tout |= n < 60, n++;
+            tout |= n < 60 || GetTickCount64() - a.montreA < 1000, n++;
         }
         if (la.empty()) { debrisVus.clear(); return; }
         if (!tout && tics % 16) return;
@@ -4797,25 +4837,24 @@ struct Lecteur {
             if (!e) continue;
             const Entite q = vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, e) ? vh::appel<Entite>(jeu::GET_ENTITY_ATTACHED_TO, e) : Entite{};
             if (direDebris.size() < 3000) snprintf(dit, sizeof dit, " | %llx bits %x/%x accroché %d débris %d clip %d", (unsigned long long)vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, e), v.e[0x31], v.e[0xB0], int(bool(q)), int(q && debris(q)), int(parEntite.count(cle(e)))), direDebris += dit;
-            if (!q || parEntite.count(cle(e)) || !debris(q)) continue;
-            cacherPourDeBon(e), supprimer(e), coffresCaches++;
+            if (q && !parEntite.count(cle(e)) && debris(q)) noterDebris(e);
         }
     }
     void suivreChargements() {
         auto visible = [](const Entite& e) { return vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, e); };
         auto porteur = [](const Entite& e) { return vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, e) ? vh::appel<Entite>(jeu::GET_ENTITY_ATTACHED_TO, e) : Entite{}; };
         std::erase_if(seuls, [&](const Entite& e) {
-            if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) return true;
+            if (defait(e)) return true;
             const Entite q = porteur(e);
             if (!q || !visible(q) || deTrop(q)) {
                 // Redire au jeu qu'une voiture se voit remontre tout ce qu'elle porte : la bouée d'un pickup clignotait jusqu'au tour suivant.
                 if (q && visible(e)) vh::appel(jeu::SET_ENTITY_VISIBLE, e, false);
                 return false;
             }
-            return vh::appel(jeu::SET_ENTITY_VISIBLE, e, true), true;
+            return remontrer(e), true;  // caché d'abord : le jeu le croit parfois déjà visible
         });
         std::erase_if(coffres, [&](const Entite& e) {
-            if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) return true;
+            if (defait(e)) return true;
             if (!porteur(e)) return cacherPourDeBon(e), supprimer(e), coffresCaches++, true;
             return false;
         });
@@ -4826,14 +4865,17 @@ struct Lecteur {
         for (int k = 0; k < 120 && chargement < chargements.size(); k++) {
             const Entite e = chargements[chargement++];
             Vec o, w;
-            if (!place::lire(e, o, w) || d2(o, regard) > 200 * 200 || parEntite.count(cle(e))) continue;
+            if (defait(e)) continue;
+            const auto la = parEntite.find(cle(e));
+            if (la != parEntite.end() && !acteurs[size_t(la->second)].horsPrise) continue;
             const Entite q = porteur(e);
+            // Sans regarder où il est : sa place n'est pas toujours celle du débris qui le porte.
             if (q && debris(q)) {
-                // Retiré, le jeu en remet un autre aussitôt ; « cache-le » tout court est ignoré quand il le croit déjà caché. Une fois pour de bon, puis on veille.
-                const bool neuf = vus_.insert(cle(e)).second;
-                if (neuf || visible(e)) cacherPourDeBon(e), coffresCaches++;
+                if (la == parEntite.end()) noterDebris(e);
+                else if (acteurs[size_t(la->second)].montre = false; visible(e)) cacherPourDeBon(e);
                 continue;
             }
+            if (la != parEntite.end() || !place::lire(e, o, w) || d2(o, regard) > 200 * 200) continue;
             if (q && coffres.size() < 400)
                 if (const auto it = parEntite.find(cle(q)); it != parEntite.end() && acteurs[size_t(it->second)].cree && acteurs[size_t(it->second)].genre == prise::Voiture &&
                     std::none_of(coffres.begin(), coffres.end(), [&](const Entite& x) { return x == e; })) coffres.push_back(e);
@@ -10232,7 +10274,7 @@ struct Lecteur {
         else if (!defauts.empty()) direDefauts();
         decors(), chronoTic(17, et);
         if (tics % 4 == 0) assagir();
-        redire(), revoirJoueur(), recacherVoitures(), suivreChargements(), suivreBagages(), viderDebris(), chronoTic(18, et);
+        redire(), revoirJoueur(), recacherVoitures(), suivreChargements(), suivreBagages(), viderDebris(), tenirDebris(), chronoTic(18, et);
         monde(), vent::mettre(P->vent, tv), neiger(), chronoTic(19, et);
         const double pas = ecartDeFilm(tv, tv + 0.01f);  // au ralenti, le même rien du film est plus court dans la prise
         effets.appliquer(tv, pas > 0 ? float(cameras::BORD * 0.01 / pas) : cameras::BORD);
@@ -10818,7 +10860,7 @@ struct Lecteur {
         if (!film::g_ouvert) neuronal::rendre(), natif::rendre();
         for (const Entite& e : intouchables) if (vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) vh::appel(jeu::SET_ENTITY_INVINCIBLE, e, false);
         if (protege) vh::appel(jeu::SET_ENTITY_INVINCIBLE, vh::appel<Entite>(jeu::PLAYER_PED_ID), false);
-        for (const Entite& e : seuls) if (vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) vh::appel(jeu::SET_ENTITY_VISIBLE, e, true);
+        for (const Entite& e : seuls) if (!defait(e)) vh::appel(jeu::SET_ENTITY_VISIBLE, e, true);
         seuls.clear();
         for (Entite e : caches) if (vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) remontrer(e), remontres.insert(cle(e)), revoir_.push_back({e, false});
         for (const auto& [k, e] : passagers) if (vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) remontrer(e), remontres.insert(k), revoir_.push_back({e, false});
