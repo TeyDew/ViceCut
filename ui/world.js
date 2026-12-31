@@ -83,7 +83,7 @@ const Monde = {
       <input type="range" id="m-jour" min="0" max="1439" value="${h * 60 + min}" aria-label="Heure de la journée">
       ${bascule('Figer l’heure', 'figer', w.fige)}
       <p class="aide">${w.fige ? 'Le soleil ne bouge pas pendant le morceau.' : 'L’heure avance avec le clip : une demi-minute dans le jeu par seconde.'}</p>
-      <label class="reglage"><span>Traces de pneus${info('Pour tout le film. Le jeu les dessine si pâles qu’on ne les voit pas toujours. À 0 % elles sont comme dans le jeu, à 100 % presque noires.')}</span><output id="m-traces-dit">${FILM.traces} %</output><input type="range" id="m-traces" min="0" max="100" step="5" value="${FILM.traces}" aria-label="Force des traces de pneus"></label>
+      <label class="reglage"><span>Traces de pneus${info('Pour tout le film. Tout à gauche, ce sont celles du jeu. Vers la droite, la gomme laissée sur la route est plus foncée ; dans l’herbe et la terre, rien ne change.')}</span><output id="m-traces-dit">${this.appui()}</output><input type="range" id="m-traces" min="0" max="100" step="5" value="${FILM.appui}" aria-label="Force des traces de pneus"></label>
       <h3>Météo</h3>
       <div class="puces">${[['', 'De l’enregistrement'], ...METEOS, ['neige', 'Neige']].map(([id, nom]) => { const oui = (w.flocons ? 'neige' : w.meteo || '') === id; return `<button class="puce ${oui ? 'actif' : ''}" aria-pressed="${oui}" data-act="meteo" data-valeur="${id}">${nom}</button>`; }).join('')}</div>
       ${w.flocons ? this.reglette('flocons', 'Flocons', w.flocons) : ''}
@@ -92,6 +92,7 @@ const Monde = {
       <div class="actions">${n > 1 ? '<button class="bt large" data-act="mondePartout">Appliquer à tous les morceaux</button>' : ''}
       <button class="bt large" data-act="mondeOrigine" ${m.monde ? '' : 'disabled'}>${icone('annuler')}Revenir à l’enregistrement</button></div>`];
   },
+  appui: () => (FILM.appui ? `+${FILM.appui} %` : 'comme dans le jeu'),
   reglette: (cle, nom, v) => `<label class="reglage"><span>${nom}</span><output id="m-${cle}-dit">${v} %</output><input type="range" id="m-${cle}" min="5" max="100" step="5" value="${v}" aria-label="${nom}"></label>`,
   brancher() {
     let geste = null;
@@ -105,9 +106,9 @@ const Monde = {
     addEventListener('input', (ev) => {
       const id = ev.target.id;
       if (id === 'm-traces') {
-        const faire = () => { FILM.traces = +ev.target.value; };
+        const faire = () => { FILM.appui = +ev.target.value; };
         if (geste === ev.target) { faire(); garderFilm(); } else { modifier(faire); majAnnuler(); }
-        geste = ev.target; this.tenu = true; remplir(ev.target); $('#m-traces-dit').textContent = `${FILM.traces} %`;
+        geste = ev.target; this.tenu = true; remplir(ev.target); $('#m-traces-dit').textContent = this.appui();
         return Lecture.regler();
       }
       if (id === 'm-sol' || id === 'm-flocons') {

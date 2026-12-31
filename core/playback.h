@@ -8916,7 +8916,11 @@ struct Lecteur {
     }
     /// Les caméras du film, là où elles sont à cet instant, et leur chemin.
     void tracerCameras() {
-        if (!aTracer || !cameras::g_montrer) return;
+        if (!aTracer) return;
+        if (!cameras::g_montrer) {  // cachées : il ne reste que les poignées de celle que l'on déplace
+            if (planLa == -3 && planFilm >= 0 && planFilm == cameras::g_choisie && cameras::g_vol.plan < 0 && !joue) gizmo::tracer(dessin, CLE_FLECHE, vueFilm.p, vueFilm.r, true, false, page / dessin.pixels());
+            return;
+        }
         const float format = float(trace::g_large) / float(std::max(1, int(trace::g_haut)));
         auto chemin = [&](size_t k, uint32_t c, float a) {
             if (k >= chemins.size() || chemins[k].empty()) return;
@@ -8954,7 +8958,7 @@ struct Lecteur {
             char angle[16];
             snprintf(angle, sizeof angle, "%d°", int(std::lround(v.champ)));
             nommerCamera("c" + std::to_string(i), v.p, choisie && planLa == -3, teinte == BLANC ? SOMBRE : teinte, 100 + uint32_t(i), angle);
-            if (choisie && filme && planLa == -3) gizmo::tracer(dessin, CLE_FLECHE, v.p, v.r, true, false, page / dessin.pixels());
+            if (choisie && filme && planLa == -3 && !joue) gizmo::tracer(dessin, CLE_FLECHE, v.p, v.r, true, false, page / dessin.pixels());
             if (v.la && c.genre != 'l') dessin.ligne({v.p.x, v.p.y, v.p.z}, {v.vise.x, v.vise.y, v.vise.z}, trace::couleur(teinte, 0.5f), 1.5f), dessin.point({v.vise.x, v.vise.y, v.vise.z}, trace::couleur(teinte, 1), 7);
         }
     }

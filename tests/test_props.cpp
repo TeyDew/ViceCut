@@ -127,8 +127,17 @@ int main() {
         V(std::all_of(c.end() - 390, c.end(), [](bool x) { return x; })); V(c[0] && !c[2] && c[3998]); V(std::count(c.begin(), c.end(), true) == nb);
         const auto peu = pneus::choisir(s, q, 5000, 0); V(peu.size() == 5000 && std::all_of(peu.begin(), peu.end(), [](bool x) { return x; }));
         V(pneus::cleTrace(3, 1) != pneus::cleTrace(3, 2) && pneus::cleTrace(3, 1) != pneus::cleTrace(0x5403, 1));
-        V(pneus::renforcer(0x20FFFFFF, 0) == 0x20FFFFFF); V((pneus::renforcer(0x20FFFFFF, 1) >> 24) > 200 && (pneus::renforcer(0x20FFFFFF, 1) & 0xFFFFFF) == 0xFFFFFF); V(pneus::renforcer(0x00FFFFFF, 1) >> 24 == 0);
-        V(pneus::renforcer(0x2009582D, 1) == 0x2009582D);  // l'herbe, la boue, le sang sous la roue : comme dans le jeu, seule la gomme est renforcée
+        V(pneus::renforcer(0x20FFFFFF, 0) == 0x20FFFFFF); V((pneus::renforcer(0x20FFFFFF, 1) >> 24) == 0x54 && (pneus::renforcer(0x20FFFFFF, 1) & 0xFFFFFF) == 0xFFFFFF); V(pneus::g_force == 0);
+        for (uint32_t a = 0; a < 256; a++) V(pneus::renforcer(a << 24 | 0xFFFFFF, 0) == (a << 24 | 0xFFFFFF) && pneus::renforcer(a << 24 | 0xFFFFFF, 1) >> 24 <= 3 * a && pneus::renforcer(a << 24 | 0xFFFFFF, 0.5f) >> 24 >= a);
+        {  // ce que le jeu reçoit : force 0, ou pas la gomme d'une roue : tel quel
+            static uint8_t recu[0x200]; const auto vraie = pneus::g_vraies[pneus::TRACE]; const int e = pneus::g_etat; pneus::g_etat = 1;
+            pneus::g_vraies[pneus::TRACE] = [](void* a, void*, void*, void*) -> uint64_t { memcpy(recu, a, sizeof recu); return 0; };
+            const auto donne = [&](uint32_t c, uint8_t genre, float matiere, float force) { uint8_t o[pneus::DESSIN]{}; o[0xC] = genre, memcpy(o + 0xB8, &matiere, 4); pneus::BlocTrace b{}; b.couleur = c, b.largeur = 0.3f; V(pneus::retracer(b, o, 1, force)); uint32_t r; float m, l; memcpy(&r, recu + 0x48, 4), memcpy(&m, recu + 0xB8, 4), memcpy(&l, recu + 0x40, 4); V(l == 0.3f); return std::pair{r, m}; };
+            V((donne(0x20FFFFFF, 1, 0.47f, 0) == std::pair{0x20FFFFFFu, 0.47f})); V((donne(0x20FFFFFF, 0, 0.f, 1) == std::pair{0x20FFFFFFu, 0.f})); V((donne(0x20101D2E, 2, 0.6f, 1) == std::pair{0x20101D2Eu, 0.6f}));
+            const auto [c1, m1] = donne(0x20FFFFFF, 2, 0.47f, 1); V(c1 >> 24 == 0x54 && std::fabs(m1 - 0.75f) < 1e-5f); V(donne(0x20FFFFFF, 1, 1.f, 1).second == 1.f);
+            pneus::g_vraies[pneus::TRACE] = vraie, pneus::g_etat = e;
+        }
+        V(pneus::gomme(0x20FFFFFF, 1) && pneus::gomme(0x20FFFFFF, 2) && !pneus::gomme(0xFFFFFFFF, 0) && !pneus::gomme(0x2009582D, 1)); V(pneus::renforcer(0x00FFFFFF, 1) >> 24 == 0);  // l'herbe, la boue, le sang sous la roue : comme dans le jeu, seule la gomme est appuyée
     }
     // les rayures : une demande du jeu devient des numéros, et redevient une demande pour une autre voiture, placée et tournée autrement
     {

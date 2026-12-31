@@ -24,7 +24,7 @@ const Gizmo = {
     const c = Cameras.choisie();
     if (c) {
       const f = Cameras.film;
-      if (!Cameras.libre || Cameras.pilote || !Cameras.voit() || !f || Cameras.antenne() !== c || f.plan !== Cameras.envoyes.indexOf(c.id)) return null;
+      if (!Cameras.libre || Cameras.pilote || !f || Cameras.antenne() !== c || f.plan !== Cameras.envoyes.indexOf(c.id)) return null;
       const v0 = { ...f, p: [...f.p], r: [...f.r] }, suit = v0.sujet && (c.type === 'r' || c.type === 'o' || c.vise != null || Cameras.dirige(c, S.t - c.t)?.n != null);
       return { c, p: v0.p, r: v0.r, tourne: true, ecrire(p, r) {
         const q = [...r];
