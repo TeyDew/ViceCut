@@ -23,8 +23,8 @@ static int __fastcall poser(void* o, const void*, uint32_t, const void*) {
 }
 /// Le tri du jeu avant de calculer les ombres (game+0x54C1C20).
 static bool aSonOmbre(const Recue& r) { return r.numero && (r.drapeaux & 0x180); }
-/// Ceux que le jeu donne à la lumière d'une explosion (game+0x1180340).
-constexpr uint32_t COMME_LE_JEU = 0x1D0;
+/// Ceux que le jeu donne à la lumière d’une explosion (game+0x1180340), plus 0x400 : les arbres.
+constexpr uint32_t COMME_LE_JEU = 0x5D0;
 static std::vector<Recue> image(const char* genres, const char* ombres) {
     const float v[lumieres::VALEURS]{1, 1, 1, 2, 20, 20, 60, 0.5f, 1};
     std::vector<lampe::Lampe> l;

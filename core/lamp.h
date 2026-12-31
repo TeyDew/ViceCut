@@ -19,7 +19,7 @@
 
 namespace lampe {
 enum Genre : uint32_t { Ampoule = 1, Projecteur = 2, Tube = 4, Panneau = 0x20 };
-constexpr uint32_t AVEC_OMBRE = 0x1C0;  // du décor et de ce qui bouge, comme les lumières du jeu
+constexpr uint32_t AVEC_OMBRE = 0x5C0;  // du décor, de ce qui bouge, et 0x400 des arbres
 constexpr uint64_t NUMEROS = 0x5643ull << 48;  // loin de ceux du jeu : des adresses, ou un rang et une entité
 struct Lampe {
     uint32_t genre = Ampoule, drapeaux = 0x10;
