@@ -8963,7 +8963,7 @@ struct Lecteur {
             Vec p, r;
             cameras::Point s;
             lumieres::placer(l, F, tv, sujets, p, r, s);
-            if (k > 0) lumieres::lampes(l.genre, l.ombre, p, r, s.v, k, allumees);
+            if (k > 0) lumieres::lampes(l.genre, l.ombre ? uint32_t(i) + 1 : 0, p, r, s.v, k, allumees);
             snprintf(t_, sizeof t_, "%s%d,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%d", i ? ";" : "", int(i), double(p.x), double(p.y), double(p.z), double(r.x), double(r.y), double(r.z), int(k > 0));
             m += t_;
             if (const bool choisie = int(i) == lumieres::g_choisie; aTracer && lumieres::g_montrer && seDessine(l, F, k > 0, choisie)) {
@@ -8992,7 +8992,7 @@ struct Lecteur {
         // Le flash est dosé sur la lumière de l'heure : l'œil du jeu ne rattrape qu'un peu plus d'un diaphragme et demi par seconde (mesuré).
         if (eclair > 0.002f) {  // le flash : blanc, large, collé à l'objectif de la caméra du film ; ses ombres seraient cachées derrière les choses
             const float v[lumieres::VALEURS]{1, 0.97f, 0.92f, g_flash[0] + g_flash[1] * eclair - exposition() * 0.301f, 35, 35, 70, 0.1f, 1};
-            lumieres::lampes('p', false, vueFilm.p, vueFilm.r, v, 1, allumees);
+            lumieres::lampes('p', 0, vueFilm.p, vueFilm.r, v, 1, allumees);
         }
         for (const auto& l : allumees) lampe::poser(l);
         if (const int c = lumieres::g_choisie; aTracer && lumieres::g_montrer && c >= 0 && size_t(c) < eclairage.l.size() && seDessine(eclairage.l[size_t(c)], F, lumieres::fondu(eclairage.l[size_t(c)], F) > 0, true))

@@ -92,8 +92,8 @@ inline float fondu(const Lumiere& l, float F) {
     k = std::clamp(k, 0.f, 1.f);
     return k * k * (3 - 2 * k);
 }
-/// Les lampes du jeu qui font cette lumière.
-inline void lampes(char genre, bool ombre, const Vec& p, const Vec& r, const float* v, float k, std::vector<lampe::Lampe>& vers) {
+/// Les lampes du jeu qui font cette lumière. Ombre : son numéro à partir de 1, 0 : sans ombre.
+inline void lampes(char genre, uint32_t ombre, const Vec& p, const Vec& r, const float* v, float k, std::vector<lampe::Lampe>& vers) {
     const lecture::Axes a = lecture::axes(r);
     if (v[Force] < -1.999f) return;
     lampe::Lampe l;
@@ -101,19 +101,20 @@ inline void lampes(char genre, bool ombre, const Vec& p, const Vec& r, const flo
     l.r = std::clamp(v[Rouge], 0.f, 1.f), l.v = std::clamp(v[Vert], 0.f, 1.f), l.b = std::clamp(v[Bleu], 0.f, 1.f);
     l.force = std::pow(10.f, std::clamp(v[Force], -2.f, 8.f)) * k, l.portee = std::clamp(v[Portee], 0.1f, 500.f);
     l.dedans = v[Dedans], l.dehors = v[Dehors], l.doux = v[Doux], l.large = l.haut = std::clamp(v[Taille], 0.02f, 20.f);
-    l.drapeaux = ombre ? 0x190 : 0x10;
+    if (ombre) l.drapeaux |= lampe::AVEC_OMBRE, l.numero = ombre * 8;
     if (genre == 'a') return l.genre = lampe::Ampoule, vers.push_back(l);
     if (genre == 'p' || genre == 'f') return l.genre = lampe::Projecteur, vers.push_back(l);
     l.genre = lampe::Panneau;
     if (genre != 'n') return vers.push_back(l);
     // L'anneau : huit petits panneaux en cercle.
-    constexpr int N = 8;
+    constexpr int N = 8;  // pas plus : les numéros d'ombre vont de 8 en 8
     const float rayon = l.large / 2;
     l.force /= N, l.large = l.haut = std::max(0.03f, rayon * 0.5f);
     for (int i = 0; i < N; i++) {
         const float t = 2 * place::PI * float(i) / N, c = std::cos(t) * rayon, s = std::sin(t) * rayon;
         l.p = {p.x + a.m[0][0] * c + a.m[0][2] * s, p.y + a.m[1][0] * c + a.m[1][2] * s, p.z + a.m[2][0] * c + a.m[2][2] * s, 0};
         vers.push_back(l);
+        if (ombre) l.numero++;
     }
 }
 }  // namespace lumieres

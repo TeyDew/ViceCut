@@ -1962,7 +1962,7 @@ inline std::string executer(const std::string& l) {
         if (!(s >> g)) return g_lampes.clear(), "éteintes";
         if (g == "etat") return format("%s ; %d allumées, %ld posées, %ld fautes", (lampe::pret(), lampe::g_pourquoi), int(g_lampes.size()), lampe::g_posees, lampe::g_fautes);
         s >> d >> l.p.x >> l.p.y >> l.p.z >> l.vers.x >> l.vers.y >> l.vers.z >> l.r >> l.v >> l.b >> l.force >> l.portee >> l.dedans >> l.dehors >> l.doux >> l.large >> l.haut;
-        l.genre = strtoul(g.c_str(), nullptr, 16), l.drapeaux = strtoul(d.c_str(), nullptr, 16);
+        l.genre = strtoul(g.c_str(), nullptr, 16), l.drapeaux = strtoul(d.c_str(), nullptr, 16), l.numero = 0x10000 + uint32_t(g_lampes.size());
         if (std::fabs(l.vers.z) > 0.99f) l.travers = {1, 0, 0, 0}; else l.travers = {0, 0, 1, 0};
         return g_lampes.push_back(l), format("%d allumées", int(g_lampes.size()));
     }

@@ -6,7 +6,11 @@
 //
 //   lampe : +0 place, +10 couleur, +20 direction, +30 travers, +40 portée, +44 intensité, +50/54 cosinus du cône (dedans, dehors), +58/5C ses
 //   degrés, +60/64 rayon et longueur du cône, +68 adoucissement (0 à 1), +6C/70 largeur et hauteur, +7C drapeaux, +84 genre,
+//   +340 numéro d'ombre, +354 sa place parmi les ombres en cours,
 //   +3A4 et +3AC les volets d'un panneau (pente et départ, en largeur puis en hauteur), +3B4/3B8 leurs angles
+//
+// Une ombre se garde d'une image à l'autre sous le numéro de sa lampe : le jeu saute celles qui n'en ont pas, même si leurs drapeaux
+// demandent une ombre. L'ampoule du script prend celui du script en cours, donc aucun ici, hors des scripts. On donne le nôtre.
 #pragma once
 #include "frame_tick.h"
 
@@ -15,8 +19,11 @@
 
 namespace lampe {
 enum Genre : uint32_t { Ampoule = 1, Projecteur = 2, Tube = 4, Panneau = 0x20 };
+constexpr uint32_t AVEC_OMBRE = 0x1C0;  // du décor et de ce qui bouge, comme les lumières du jeu
+constexpr uint64_t NUMEROS = 0x5643ull << 48;  // loin de ceux du jeu : des adresses, ou un rang et une entité
 struct Lampe {
     uint32_t genre = Ampoule, drapeaux = 0x10;
+    uint32_t numero = 0;  // avec AVEC_OMBRE : le même d'une image à l'autre, et à elle seule
     Vec p{}, vers{0, 0, -1, 0}, travers{1, 0, 0, 0};
     float r = 1, v = 1, b = 1, force = 10, portee = 10;
     float dedans = 20, dehors = 40, doux = 1;  // le cône, en degrés depuis son milieu
@@ -26,9 +33,7 @@ struct Lampe {
 inline void*(__fastcall* g_creer)(void*, uint32_t, const Vec*, const Vec*, float);
 inline void(__fastcall* g_tourner)(void*, const Vec*, const Vec*);
 inline void(__fastcall* g_portee)(void*, float);
-inline void(__fastcall* g_lieu)(uint32_t*);
-inline uint64_t(__fastcall* g_lieuDe)(uint32_t);
-inline void(__fastcall* g_situer)(void*, uint64_t);
+inline void(__fastcall* g_numeroter)(void*, uint64_t);
 inline int(__fastcall* g_poser)(void*, const void*, uint32_t, const void*);
 inline void(__fastcall* g_finir)(void*);
 inline int g_etat = -1;  // 1 : toutes les fonctions sont là ; 0 : l'ampoule du script seulement
@@ -69,7 +74,7 @@ inline bool pret() {
         return g_pourquoi = "la fabrique de lampes est différente", false;
     auto a = [&](size_t o) { return appelle(f + o); };
     g_creer = reinterpret_cast<decltype(g_creer)>(a(0x75)), g_tourner = reinterpret_cast<decltype(g_tourner)>(a(0xA0)), g_portee = reinterpret_cast<decltype(g_portee)>(a(0xAC));
-    g_lieu = reinterpret_cast<decltype(g_lieu)>(a(0xB9)), g_lieuDe = reinterpret_cast<decltype(g_lieuDe)>(a(0xC0)), g_situer = reinterpret_cast<decltype(g_situer)>(a(0xCB));
+    g_numeroter = reinterpret_cast<decltype(g_numeroter)>(a(0xCB));
     g_poser = reinterpret_cast<decltype(g_poser)>(a(0xDB)), g_finir = reinterpret_cast<decltype(g_finir)>(a(0xE8));
     g_etat = 1, g_pourquoi = "prêt";
     return true;
@@ -96,9 +101,7 @@ inline bool poserGarde(const Lampe& l) {
             for (const size_t k : {size_t(0), size_t(8)}) met(0x3A4 + k, 0.5f / d_), met(0x3A8 + k, (0.5f - a) / d_);
             met(0x3B4, e), met(0x3B8, e), met(0x6C, l.large), met(0x70, l.haut);
         }
-        uint32_t lieu = 0;
-        g_lieu(&lieu);
-        g_situer(o, g_lieuDe(lieu));
+        g_numeroter(o, (l.drapeaux & AVEC_OMBRE) && l.numero ? NUMEROS | l.numero : 0);
         g_poser(o, nullptr, 0, nullptr);
         g_finir(o + 0x2C0);
         return true;
