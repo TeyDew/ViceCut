@@ -2705,8 +2705,15 @@ inline int preparer(Entite e, Demande& d) {  // rend combien de ses vêtements n
             const std::vector<allure::Piece> avant = allure::pieces(e);
             perdues = 0;
             if (h.couvrir(copie || d.porte.size() >= size_t(allure::LISTE))) {
+                // Le jeu ôte la sangle un instant après avoir posé le bloc : une copie du joueur doit donc rester entière un moment, et ce qui part ensuite ne revient pas.
                 const ULONGLONG de = GetTickCount64();
-                while (d.session == session && (perdues = allure::Habilleur::absentes(avant, allure::pieces(e))) && GetTickCount64() - de < 1500) vh::scriptWait(0);
+                for (ULONGLONG m = de, entiere = 0, partie = 0; d.session == session && m - de < 1500; m = GetTickCount64()) {
+                    perdues = allure::Habilleur::absentes(avant, allure::pieces(e));
+                    if (!perdues && !entiere) entiere = m;
+                    partie = !perdues ? 0 : partie ? partie : m;
+                    if (!perdues ? !copie || m - entiere > 150 : entiere && m - partie > 400) break;
+                    vh::scriptWait(0);
+                }
                 if (perdues && d.session == session) {  // ce qui s'est perdu en route est remis, pièce par pièce
                     const std::vector<allure::Piece> sorties = allure::Habilleur::manquent(avant, allure::pieces(e));
                     allure::g_perdues += perdues, h.lancer(e, d.porte);
