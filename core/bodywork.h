@@ -178,14 +178,15 @@ inline void retablir(const Entite& e, const std::vector<Envole>& os) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { g_fautes++; }
 }
 /// Cet os n'est-il plus sur ce véhicule ? Se lit aussi quand sa physique dort (une voiture figée : F+0x144 y vaut 0). Sous garde.
-inline bool parti(const Entite& e, int os) {
+/// SAUF : pas s'il porte aussi l'un de ces drapeaux.
+inline bool parti(const Entite& e, int os, uint16_t sauf = 0) {
     __try {
         uint8_t* p = pret() && os >= 0 ? place::g_resoudre(&e) : nullptr;
         uint8_t* x = p && p[0x30] == 2 ? g_versX(p) : nullptr;
         uint8_t* f = x ? *reinterpret_cast<uint8_t**>(x + 0x170) : nullptr;
         const uint16_t* d = f ? *reinterpret_cast<uint16_t**>(f + 0x1C8) : nullptr;
         const int n = d ? *reinterpret_cast<int*>(f + 0x1C4) : 0;
-        return os < n && n <= MAX_OS && d[os * 3 + 2] & Parti;
+        return os < n && n <= MAX_OS && d[os * 3 + 2] & Parti && !(d[os * 3 + 2] & sauf);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 /// Labo : pose ou ôte des drapeaux sur un os.

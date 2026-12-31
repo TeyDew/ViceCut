@@ -1348,6 +1348,18 @@ inline void portieresCrues(const Prise& P, Piste& p) {
         v.portes = prise::portesCrues(v.portes, v.vitres, tole);
     }
 }
+/// Un instant avant de retirer une voiture, le jeu lui ôte sa tôle déformée, comme à une voiture réparée : une épave redevenait neuve juste avant de disparaître.
+/// Son état, relu à ce moment-là, dit une caisse intacte et toutes les vitres absentes, même celles que son modèle n'a pas.
+inline bool toleVidee(const Prise& P, Piste& p) {
+    const auto vide = [](const EtatVoiture& v) { return v.carrosserie >= 0.995f && v.moteur >= 0.995f && !v.pneus && v.vitres == 0xFF && (v.hautes & 0x0F) == 0x0F; };
+    while (p.voitures.size() > 1 && p.fin >= p.voitures.back().first && p.fin <= p.voitures.back().first + 0.6f && vide(p.voitures.back().second)) p.voitures.pop_back();
+    const size_t n = p.toles.size();
+    const auto points = [&](const RefPose& c) { uint16_t x = 0; if (c.ou) memcpy(&x, P.o.data() + c.ou + 4, 2); return x; };
+    if (n < 2 || points(p.toles[n - 1]) || !points(p.toles[n - 2]) || p.fin < p.toles[n - 1].t || p.fin > p.toles[n - 1].t + 0.6f) return false;
+    for (size_t i = 1; i < p.voitures.size(); i++) if (p.voitures[i].first >= p.toles[n - 2].t && repare(p.voitures[i - 1].second, p.voitures[i].second)) return false;
+    p.toles.pop_back();
+    return true;
+}
 /// Jusqu'à la 1.10.0, une prise ne disait pas qu'une voiture réparée n'avait plus ses bosses : la remontée de sa carrosserie le dit.
 inline void reparer(const Prise& P, Piste& p) {
     for (size_t i = 1; i < p.voitures.size() && !p.toles.empty(); i++) {
@@ -1965,6 +1977,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
         p.ecartee = true;
         if (journal) journal(L"un personnage suspendu en l'air, tenu en réserve par le jeu, est écarté du clip");
     }
+    for (Piste& p : P->pistes) if (p.genre == prise::Voiture) portieresCrues(*P, p), toleVidee(*P, p);
     detacher(*P);
     descendre(*P);
     for (Piste& p : P->pistes) saigner(p);
@@ -5505,6 +5518,13 @@ struct Lecteur {
     /// sans bruit ni flammes (celles de la prise suffisent), et bien au-dessus de la scène : sa vraie voiture, cachée au même endroit, n'y est pour rien.
     /// Redescendue, elle brûle encore un peu : c'est là que la suie gagne le toit et les côtés. Après un saut, le temps du jeu, arrêté, reprend juste pour ça.
     static constexpr float EN_LAIR = 220.f;
+    /// Une épave ne se casse plus d'elle-même : seulement le temps de lui ôter ce que la prise lui ôte.
+    struct Cassable {
+        const Acteur& a;
+        const bool epave;
+        explicit Cassable(const Acteur& a_) : a(a_), epave(a_.cuite >= 2 && !(g_essai & 0x200000)) { if (epave) vh::appel(jeu::SET_VEHICLE_CAN_BREAK, a.e, true); }
+        ~Cassable() { if (epave) vh::appel(jeu::SET_VEHICLE_CAN_BREAK, a.e, false); }
+    };
     static bool carcasse(const EtatVoiture& v) { return v.moteur <= 0 && v.reservoir <= 0 && v.carrosserie < 0.6f; }  // noyée, elle garde son essence
     void cuire(Acteur& a, const Piste& p) {
         if (!a.cree || a.cuite == 4 || a.pisteAbimee < 0 || p.voitures.empty() || (a.repasses == 3 && tics < a.repasser)) return;
@@ -5536,7 +5556,7 @@ struct Lecteur {
         const uint8_t creves = uint8_t(v.pneus & ~rouesParties(a, p));
         for (int k = 0; k < 8; k++)
             if (!(creves >> k & 1) && vh::appel<bool>(jeu::IS_VEHICLE_TYRE_BURST, a.e, k, false)) vh::appel(jeu::SET_VEHICLE_TYRE_FIXED, a.e, k);
-        vh::appel(jeu::SET_VEHICLE_CAN_BREAK, a.e, true);
+        if (g_essai & 0x200000) vh::appel(jeu::SET_VEHICLE_CAN_BREAK, a.e, true);  // labo : comme avant, elle perd des pièces d'elle-même
         a.cuite = 3, a.cuiteApres = a.epaveDe >= 0 || tv > a.cuiteDe + 0.5f || !avance() ? tics + g_cuisson : 0, a.repasses = 2, a.repasser = tics + 2;
     }
     /// Quelqu'un qui brûle noircit peu à peu, et le jeu ne sait le faire qu'en y mettant le feu. La copie prend donc feu pour de bon, au moment de la prise et
@@ -5611,7 +5631,7 @@ struct Lecteur {
         const uint16_t oter = uint16_t((v.absentes & ~la.absentes) | (a.essaisVitres >= 4 ? manquent : 0));
         for (uint32_t k = 0; k < ::vitres::NOMBRE; k++) {
             if (autres >> k & 1) ::vitres::baisser(a.e, k, v.baissees >> k & 1, !avance() || !a.essaisVitres), vitresGlissees++;
-            if (oter >> k & 1) vh::appel(jeu::REMOVE_VEHICLE_WINDOW, a.e, int(k)), vitresOtees++;
+            if (oter >> k & 1) { const Cassable la_(a); vh::appel(jeu::REMOVE_VEHICLE_WINDOW, a.e, int(k)), vitresOtees++; }
         }
         a.chocsApres = tics + 6 * (a.essaisVitres + 1);
         a.essaisVitres = autres || oter || manquent ? a.essaisVitres + 1 : 5;
@@ -5629,6 +5649,7 @@ struct Lecteur {
     /// ENTIERS : ses roues qui volent (la prise les dit crevées) ; la copie les montre, avec leur pneu.
     void casser(Acteur& a, const EtatVoiture& v, const EtatVoiture& deja, bool portieres, bool vitres, uint8_t entiers = 0) {
         vh::appel(jeu::SET_VEHICLE_BODY_HEALTH, a.e, v.carrosserie), vh::appel(jeu::SET_VEHICLE_ENGINE_HEALTH, a.e, moteurAEcrire(v.moteur));
+        const Cassable permis(a);
         for (int k = 0; k < 8; k++) {
             // Crevé, un pneu reste sur sa roue, à plat ; roulé ainsi, il finit par s'en aller et laisse la jante. Le jeu a un mot pour chacun, et la relecture disait
             // toujours le second : la moindre balle dans un pneu le faisait disparaître. Une prise d'avant ne dit que « crevé » : à plat.

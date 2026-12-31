@@ -494,7 +494,19 @@ inline std::string executer(const std::string& l) {
     }
     if (o == "cuire") {  // combien de passages une épave brûle après un saut, et combien ont été noircies
         if (int k; s >> k) lecture::g_cuisson = k;
-        return format("%d passages ; %ld noircies", lecture::g_cuisson, lecture::g_l ? lecture::g_l->cuites : 0L);
+        std::string r = format("%d passages ; %ld noircies", lecture::g_cuisson, lecture::g_l ? lecture::g_l->cuites : 0L);
+        if (lecture::g_l && lecture::g_l->P)
+            for (const lecture::Piste& p : lecture::g_l->P->pistes) {  // les os que la copie a perdus d'elle-même, sauf le verre
+                if (p.genre != prise::Voiture || p.joue < 0) continue;
+                const lecture::Acteur& a = lecture::g_l->acteurs[size_t(p.joue)];
+                if (a.cuite < 2) continue;
+                const auto& t = p.etatPlus && p.plusDe == p.etatTole ? p.etatPlus : p.etatTole;
+                if (!t) { r += format("\nid %u, état %d, sans tôle", p.id, a.cuite); continue; }
+                r += format("\nid %u, état %d, perdus :", p.id, a.cuite);
+                for (size_t k = 0; k < t->partis.size(); k++)
+                    if (t->partis[k] != 1 && tole::parti(a.e, int(k), tole::Eclatee | tole::Optique)) r += format(t->partis[k] ? " %zu!" : " %zu", k);  // ! : un morceau tombé, qu'elle montre au loin
+            }
+        return r;
     }
     if (o == "vitres") {  // vitres [<a> <b>] [baisser|lever <n>] : ses vitres baissées, touchées, absentes (un bit chacune), ses coups ; sinon les compteurs
         Entite e{};
