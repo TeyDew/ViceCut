@@ -1268,8 +1268,8 @@ inline int armeDuTir(const Prise& P, const tirs::BlocTir& b, float quand) {
     placeEn(p, quand, o, r);
     return decor::carre(&o.x, b.a) < 1.5f * 1.5f ? i : -1;
 }
-/// Le bout du canon de chaque arme qui a tiré, dans son repère : d'après ses balles parties droit devant elle. Une même arme en a de plusieurs longueurs ; à trois
-/// centimètres près, c'est celle qu'on connaît.
+/// Le bout du canon de chaque arme qui a tiré, dans son repère. Certaines en ont un plus long que celui qu'on connaît : leurs balles parties droit devant le disent,
+/// quand l'arme ne bouge pas. La balle est notée un peu après son départ, et l'arme d'une voiture lancée a déjà avancé.
 inline std::unordered_map<int, std::pair<float, float>> canons(const Prise& P) {
     std::unordered_map<int, std::pair<std::vector<float>, std::vector<float>>> l;
     std::unordered_map<int, std::pair<float, float>> r;
@@ -1278,8 +1278,9 @@ inline std::unordered_map<int, std::pair<float, float>> canons(const Prise& P) {
         const int i = q ? armeDuTir(P, b, quand) : -1;
         if (i < 0) continue;
         if (q->bout > 0) r.try_emplace(i, q->bout, q->haut);
-        Vec o, t;
-        placeEn(P.pistes[size_t(i)], quand, o, t);
+        Vec avant, o, t;
+        placeEn(P.pistes[size_t(i)], quand - 0.05f, avant, t), placeEn(P.pistes[size_t(i)], quand, o, t);
+        if (decor::carre(&avant.x, &o.x) > 0.05f * 0.05f) continue;
         const vfx::Repere m = vfx::repere(o, t);
         float a[3]{}, v[3]{}, n = 0;
         for (int k = 0; k < 3; k++) {
@@ -1293,7 +1294,7 @@ inline std::unordered_map<int, std::pair<float, float>> canons(const Prise& P) {
         for (auto* v : {&x.first, &x.second}) std::nth_element(v->begin(), v->begin() + std::ptrdiff_t(v->size() / 2), v->end());
         const float bout = x.first[x.first.size() / 2], haut = x.second[x.second.size() / 2];
         if (const auto c = r.find(i); c == r.end()) r[i] = {bout, haut};
-        else if (std::fabs(c->second.first - bout) > 0.05f) c->second.first = bout;
+        else if (bout > c->second.first + 0.05f) c->second.first = bout;
     }
     return r;
 }

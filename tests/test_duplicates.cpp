@@ -122,7 +122,9 @@ int main() {
         verifier(d3_ == 0 && f3_ == 0, "la prise a deja les deux");
     }
     // La balle part parfois à côté de l'arme, pas la flamme ni la douille : elles restent au bout du canon et dans son axe, même quand il est plus long que d'habitude.
-    for (const float long_ : {0.374f, 0.47f}) {
+    // Une balle notée en retard depuis une voiture lancée ne rallonge ni ne raccourcit le canon.
+    struct { float long_, vite, retard; } const CANONS[]{{0.374f, 0, 0}, {0.47f, 0, 0}, {0.374f, 15, 0.24f}, {0.374f, -15, -0.24f}};
+    for (const auto& [long_, vite, retard] : CANONS) {
         Prise Q;
         Q.duree = 5, Q.avecEffets = true;
         Piste q;
@@ -130,18 +132,22 @@ int main() {
         Q.parId[1] = 0, Q.pistes.push_back(q);
         Piste w;
         w.genre = prise::Objet, w.fin = 5, w.id = 2, w.arme = 0x298D4E30, w.porteurArme = 0, w.nomsArme.push_back({0, w.arme});
-        w.cles.push_back(Cle{0, {4, 7, 1}, {0, 0, 0}});
+        w.cles.push_back(Cle{0, {4, 7, 1}, {0, 0, 0}}), w.cles.push_back(Cle{5, {4 + 5 * vite, 7, 1}, {0, 0, 0}});
         Q.pistes.push_back(w);
         tirs::BlocTir b{};
         b.id = 1, b.genre = tirs::BALLE, b.arme = w.arme, b.a[0] = 4 + long_, b.a[1] = 7, b.a[2] = 1.062f, b.b[0] = 50, b.b[1] = 7, b.b[2] = 1.062f;
-        for (int k = 0; k < 4; k++) Q.tirs.push_back({1 + 0.1f * float(k), b});
+        for (int k = 0; k < 4; k++) {
+            const float t = 1 + 0.1f * float(k);
+            b.a[0] = 4 + long_ - retard + vite * t, b.b[0] = b.a[0] + 46, Q.tirs.push_back({t, b});
+        }
+        b.a[0] += vite * 0.7f, b.b[0] += vite * 0.7f;
         b.a[1] -= 0.4f, b.a[2] -= 0.2f, Q.tirs.push_back({2, b});
         ejecter(Q);
         bool bon = Q.particules.size() == 10;
         for (const vfx::Effet& x : Q.particules) {
             const auto& r = x.ou.front().v;
             const bool flamme = x.effet == vfx::joaat("weap_muz_mg_compensator_2");
-            bon &= std::fabs(r.p[0] - 4 - (flamme ? long_ : 0.024f)) < 0.002f && std::fabs(r.p[1] - 7) < 0.002f && std::fabs(r.p[2] - 1.062f) < 0.002f && r.a[0] > 32000 && (flamme ? r.a[4] > 32000 : r.a[4] < -32000);
+            bon &= std::fabs(r.p[0] - 4 - vite * x.nait - (flamme ? long_ : 0.024f)) < 0.002f && std::fabs(r.p[1] - 7) < 0.002f && std::fabs(r.p[2] - 1.062f) < 0.002f && r.a[0] > 32000 && (flamme ? r.a[4] > 32000 : r.a[4] < -32000);
         }
         verifier(bon, "la flamme et la douille sortent de l'arme, pas du depart de la balle");
     }
