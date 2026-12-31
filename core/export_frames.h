@@ -279,6 +279,9 @@ inline void perdre() {
 inline bool reposer() {
     const int c = REPRISE - g_repose;
     g_vif = c <= ECLAT + 1;
+    // Déjà décalée comme l'image à refaire : les bords se posent à leur place.
+    if (!g_r.sous && int(g_i) >= g_passage->chauffe)
+        if (const int x = std::min(g_s, images(g_i) - 1) - (morceaux(g_i) - 1 + g_r.pose + g_coupe); x >= 0) decalage(std::min(x / std::max(1, g_r.repos), g_r.cote * g_r.cote - 1));
     if (c == 2 && !charge(3)) return g_charge = true, g_attentes++, versLe(finesse()), true;
     if (g_repose > 1) return g_repose--, versLe(c >= 2 && c + 1 <= ECLAT ? 1.0f / 60 : finesse()), true;
     if ((g_pasDit > finesse() * RAMPE || g_pasDit < finesse() / RAMPE) && g_patience++ < 200) return versLe(finesse()), true;
@@ -501,7 +504,7 @@ inline void ramasser(ID3D12GraphicsCommandList* l, ID3D12Resource* i, ID3D12Comm
     {
         std::lock_guard<std::mutex> g(g_verrou);
         t = g_tics[size_t(rang) % NT];
-        if (rang > g_rangPris) g_rangPris = rang, g_tropTot += t.rang == rang && t.garde && rang >= g_rangDonne;
+        if (rang > g_rangPris && t.rang == rang) g_rangPris = rang, g_tropTot += t.garde && rang >= g_rangDonne;
         if (g_rangVu >= 0 && rang != g_rangVu + 1) g_trous++;
         // Une image du jeu qui n'a pas été affichée : son contenu est le même que celle-ci tant que le temps est arrêté.
         if (g_rangVu >= 0 && rang > g_rangVu + 1 && rang < g_rangVu + NT / 2)

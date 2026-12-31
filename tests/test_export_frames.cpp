@@ -214,8 +214,8 @@ int main() {
         printf("-- une autre caméra prend l'image%s\n", sous ? ", avec le flou" : "");
         static ULONGLONG heure;
         film::g_montre = [] { return heure; };
-        struct Fin { std::vector<std::tuple<long, int, double, float, float, long>> l; bool finie = false; double recul = 0; long tours = 0, autres = 0; int vif = 0; };
-        const auto jouer = [&](auto&& prise, int coupeA, int ms) {
+        struct Fin { std::vector<std::tuple<long, int, double, float, float, long>> l; bool finie = false; double recul = 0; long tours = 0, autres = 0; int poses = 1 << 30; };
+        const auto jouer = [&](auto&& prise, int coupeA, int ms, bool tot = false) {
             Fin r;
             film::g_r = {}, film::g_r.ips = 60, film::g_r.cote = 2;
             if (sous) film::g_r.sous = sous, film::g_r.expo = 20, film::g_r.ouvert = 1;
@@ -236,13 +236,20 @@ int main() {
                     if (!film::g_tourne || film::g_rate) break;
                     if (coupeA >= 0 && film::g_tic.image == coupeA && film::g_s == (sous ? 3 : 1) && !film::g_coupe) film::couper();
                     film::retenir(rang), montres[rang % 2] = double(x);
-                    r.vif += film::g_vif, r.recul = std::max(r.recul, avant - double(x)), avant = double(x), r.tours++;
-                    if (const film::Tic& q = film::g_tics[size_t(rang + film::NT - 1) % film::NT]; q.rang == rang - 1 && rang) {
+                    // sans flou : depuis combien d'images la vue était déjà décalée comme celle que l'on garde
+                    static float mx, my;
+                    static int depuis;
+                    depuis = !autre && film::g_tic.m[0] == mx && film::g_tic.m[1] == my ? depuis + 1 : 0, mx = film::g_tic.m[0], my = film::g_tic.m[1];
+                    if (!sous && film::g_tic.garde) r.poses = std::min(r.poses, depuis);
+                    r.recul = std::max(r.recul, avant - double(x)), avant = double(x), r.tours++;
+                    if (tot) autre = prise(rang, x);  // l'affichage la prend avant que le jeu ait pu vérifier
+                    const long prend = rang - !tot;
+                    if (const film::Tic& q = film::g_tics[size_t(prend + film::NT) % film::NT]; prend >= 0 && q.rang == prend) {
                         film::g_rangPris = q.rang;
-                        if (q.garde) r.l.push_back({q.image, q.age, montres[(rang + 1) % 2], q.m[0], q.m[1], sous ? q.plan - plan0 : 0}), r.autres += autre;
+                        if (q.garde) r.l.push_back({q.image, q.age, montres[size_t(prend) % 2], q.m[0], q.m[1], sous ? q.plan - plan0 : 0}), r.autres += autre && !tot;
                         if (q.dernier) film::g_ecrites = q.image + 1;
                     }
-                    autre = prise(rang, x);
+                    if (!tot) autre = prise(rang, x);
                 }
             }
             return r.finie = !film::g_tourne && !film::g_rate, r;
@@ -250,18 +257,27 @@ int main() {
         for (const int coupe : {-1, 5}) {
             const Fin juste = jouer([](long, float) { return false; }, coupe, 16);
             voir(coupe < 0 ? "sans elle, rien n'attend" : "pareil avec un changement de plan", juste.finie && !film::g_reprises, "%.0f images du jeu", double(juste.tours));
+            int poses = 1 << 30;
             long faux = 0, pareils = 0, autres = 0, essais = 0, plus = 0;
             double recul = 0;
             for (long a = 0; a < juste.tours; a++)
                 for (const int n : {1, 2, 9}) {
                     const Fin f = jouer([&](long r, float) { return r >= a && r < a + n; }, coupe, 16);
-                    essais++, faux += !f.finie, pareils += f.l == juste.l, autres += f.autres, recul = std::max(recul, f.recul), plus = std::max(plus, f.tours - juste.tours);
+                    essais++, faux += !f.finie, pareils += f.l == juste.l, autres += f.autres, poses = std::min(poses, f.poses), recul = std::max(recul, f.recul), plus = std::max(plus, f.tours - juste.tours);
                 }
             voir("à n'importe quelle image, la vidéo est la même", pareils == essais && !faux, "%.0f essais, %.0f pareils", double(essais), double(pareils));
             voir("aucune image de l'autre caméra", !autres, "%.0f", double(autres));
             voir("le temps ne recule jamais", recul < 1e-5, "au pire %.7f s", recul);
+            if (!sous) voir("la vue se pose aussi longtemps avant chaque prise", poses >= juste.poses, "%.0f images, %.0f sans elle", double(poses), double(juste.poses));
             voir("et l'attente reste courte", plus < 300, "au pire %.0f images du jeu", double(plus));
         }
+        long silences = 0, arrets = 0;
+        const Fin entiere = jouer([](long, float) { return false; }, -1, 16, true);
+        for (long a = 0; a < entiere.tours; a++) {
+            const Fin f = jouer([&](long r, float) { return r == a; }, -1, 16, true);
+            arrets += film::g_rate, silences += !film::g_rate && f.l != entiere.l;
+        }
+        voir("ramassée avant la vérification : l'export s'arrête, jamais en silence", entiere.finie && arrets && !silences, "%.0f arrêts, %.0f en silence", double(arrets), double(silences));
         const Fin jamais = jouer([](long r, float) { return r > 150; }, -1, 16);
         voir("elle ne revient pas : l'export s'arrête", film::g_rate && film::g_erreur == film::PRISE && !jamais.finie && !jamais.autres, "après %.0f images du jeu", double(jamais.tours - 151));
         const Fin lente = jouer([](long r, float) { return r > 150; }, -1, 150);

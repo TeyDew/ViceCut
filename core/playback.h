@@ -10528,13 +10528,15 @@ struct Lecteur {
     void garderCamera() {
         const ULONGLONG m = GetTickCount64();
         if (!perdues) { if (m > reprendreA + 3000) reprises = 0; return; }
-        if (!cam || perdues < 3 || m - perdueDe < 100 || m < reprendreA || reprises >= 12) return;
+        if (!cam || perdues < 3 || m - perdueDe < 100 || m < reprendreA) return;
+        const bool joueur = vh::appel<bool>(jeu::IS_GAMEPLAY_CAM_RENDERING);
+        if (reprises >= (joueur || film::g_ouvert ? 12 : 3)) return;
         reprendreA = m + 400;
         if (!reprises++ && reprisesDites++ < 5 && journal) {
             const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
             wchar_t l[400];
             swprintf_s(l, L"une autre caméra a pris l'image à %.2f s, à %.1f m de la nôtre (%.1f %.1f %.1f) : du joueur %d, cinématique %d, la nôtre active %d ; arrestation %d, mort %d, changement de personnage %d, écran noir %d, étoiles %d",
-                       double(tv), double(std::sqrt(d2(camVue, camDonnees[0]))), double(camVue.x), double(camVue.y), double(camVue.z), int(vh::appel<bool>(jeu::IS_GAMEPLAY_CAM_RENDERING)),
+                       double(tv), double(std::sqrt(d2(camVue, camDonnees[0]))), double(camVue.x), double(camVue.y), double(camVue.z), int(joueur),
                        int(vh::appel<bool>(jeu::IS_CINEMATIC_CAM_RENDERING)), int(vh::appel<bool>(jeu::IS_CAM_RENDERING, optiqueMise.flou && camFloue ? camFloue : cam)),
                        int(vh::appel<bool>(jeu::IS_PED_BEING_ARRESTED, moi)), int(vh::appel<bool>(jeu::IS_PED_DEAD_OR_DYING, moi, true)), int(vh::appel<bool>(jeu::IS_PLAYER_SWITCH_IN_PROGRESS)),
                        int(vh::appel<bool>(jeu::IS_SCREEN_FADED_OUT)), vh::appel<int>(jeu::GET_PLAYER_WANTED_LEVEL, moi));

@@ -23,7 +23,7 @@ std::mutex g_verrou;
 std::vector<Script*> g_scripts;
 void* g_tic;
 Script* g_courant;
-uint64_t g_id, g_ret[16];
+uint64_t g_id, g_ret[16], g_vueMise[3];
 std::vector<uint64_t> g_args;
 std::atomic<long> g_appels{0}, g_echelle{-1};
 // Ce que la relecture a fait au faux monde.
@@ -255,7 +255,11 @@ __declspec(dllexport) uint64_t* nativeCall() {
     case 0xEA19D1F9563AA0E3: g_ret[0] = 3; break;                                            // GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS
     case 0x8F49AC9944BF22DD: if (int32_t(a(2)) == -1) { for (auto& [q, v] : g_assis) if (v && v == e) g_ret[0] = q; if (e == 1100 && !g_assis.count(1000)) g_ret[0] = 1000; if (e == 1104 && !g_assis.count(1004)) g_ret[0] = 1004; } break;  // GET_PED_IN_VEHICLE_SEAT
     case 0xC1FA4ED3F186EF59: g_ret[0] = 1; break;                                            // IS_VEHICLE_WINDOW_INTACT
-    case 0x13D4BE90ACAD1FDA: vec(1, 2, 33); break;                                           // GET_FINAL_RENDERED_CAM_COORD
+    case 0x611B6219061182BE: g_vueMise[0] = a(1), g_vueMise[1] = a(2), g_vueMise[2] = 1; break;  // SET_CAM_COORD
+    case 0x2802AEBAB1981F49: g_vueMise[2] = 0; break;                                         // DESTROY_CAM
+    case 0x13D4BE90ACAD1FDA:                                                                 // GET_FINAL_RENDERED_CAM_COORD
+        if (g_vueMise[2]) g_ret[0] = g_vueMise[0], g_ret[1] = g_vueMise[1]; else vec(1, 2, 33);
+        break;
     case 0xE1AF7095FB508868: flottant(50.f); break;                                          // GET_FINAL_RENDERED_CAM_FOV
     case 0xCBD0EB0DF539864D:                                                                 // GET_CURR_WEATHER_STATE
         if (auto p = reinterpret_cast<uint32_t*>(a(0))) *p = 0x36A83D84;
