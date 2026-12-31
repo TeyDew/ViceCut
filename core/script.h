@@ -1492,8 +1492,9 @@ inline std::string executer(const std::string& l) {
         return format("horloge %d %s, %ld images menées, pas %.6f ; ouvert %d, tourne %d, décidées %ld, ramassées %ld, écrites %ld ; %ld attentes, %ld trous, %ld perdues ; rang %ld ; retenu par : scène %ld, saut %ld, traces %ld, effets %ld, cuisson %ld, absents %ld, tenues %ld ; %s", cadence::g_etat, cadence::g_pourquoi, long(cadence::g_images), double(cadence::g_pas), int(film::g_ouvert), int(film::g_tourne),
                       long(film::g_decidees), long(film::g_ramassees), long(film::g_ecrites), long(film::g_attentes), long(film::g_trous), long(film::g_videes), film::g_rangVu,
                       film::g_raisons[0], film::g_raisons[1], film::g_raisons[2], film::g_raisons[3], film::g_raisons[4], film::g_raisons[5], film::g_raisons[6], film::g_erreur.c_str()) +
-               format(" ; à l'image %ld (là %d, au pire %d, abandonnés %d) ; fichiers %d, %ld calages en %ld ms", film::g_raisons[7], lecture::g_l ? lecture::g_l->guettes : 0, lecture::g_l ? lecture::g_l->guettesPire : 0,
-                      lecture::g_l ? lecture::g_l->lasses : 0, int(film::g_fichiers), long(film::g_calages), long(film::g_msFichiers));
+               format(" ; à l'image %ld (là %d, au pire %d, abandonnés %d) ; fichiers %d, %ld calages en %ld ms ; caméra au pire à %.4f m, prise %ld fois, %ld images ramassées trop tôt", film::g_raisons[7], lecture::g_l ? lecture::g_l->guettes : 0, lecture::g_l ? lecture::g_l->guettesPire : 0,
+                      lecture::g_l ? lecture::g_l->lasses : 0, int(film::g_fichiers), long(film::g_calages), long(film::g_msFichiers),
+                      lecture::g_l ? double(lecture::g_l->camPire) : 0, long(film::g_reprises), long(film::g_tropTot));
     }
     if (o == "tracer") return lecture::g_tracer = !lecture::g_tracer, lecture::g_tracer ? "trace oui" : "trace non";
     if (o == "suivi") {  // suivi <piste, depuis 0> : note chacun de ses passages ; suivi seul : les dit

@@ -250,16 +250,59 @@ inline bool netPret() {
     if (!natif::pose()) return g_natif = std::min(g_natif, 0) - 1, g_natif < -600;
     return g_natif = std::max(g_natif, 0) + 1, false;
 }
-/// Une fois par image du jeu : l'instant à montrer. PRET : la scène est là. Faux : le lecteur fait comme d'habitude.
-inline bool avancer(float& t, bool pret, long tics) {
+// Une autre caméra du jeu peut prendre l'image. On ne l'apprend qu'à l'image suivante, avant que la carte graphique ait rendu la mauvaise : elle n'est pas gardée,
+// le film attend sur le même instant, l'œil du jeu et les bords se reposent comme après un changement de plan, puis l'instant est refait. Rien de ce qui était
+// déjà pris n'est perdu, et le temps ne revient jamais en arrière : la fumée repartirait de zéro.
+constexpr int REPRISE = COUPE, TROP_REPRIS = 50;
+constexpr ULONGLONG ABANDON = 5000;
+constexpr const char* PRISE = "une autre caméra du jeu a pris l’image. Ferme le clip, rouvre-le, puis relance l’export";
+struct Avant { size_t i = 0; int s = 0, coupe = 0; long decidees = 0; double depuis = -1; float dette = 0; };
+inline Avant g_avant;                          // où l'on en était avant l'image du jeu précédente
+inline long g_rangDonne = -1, g_rangPris = -1; // la dernière décidée, et la dernière prise par l'affichage
+inline int g_repose;                           // images du jeu qu'il reste à attendre une fois la caméra revenue
+inline ULONGLONG g_perdueDe;
+inline long g_perdueVues;
+inline float g_detteAvant;
+inline std::atomic<long> g_reprises{0}, g_tropTot{0};
+inline ULONGLONG (*g_montre)() = [] { return ULONGLONG(GetTickCount64()); };
+inline void perdre() {
+    if (g_perdueDe) return;
+    g_perdueDe = std::max<ULONGLONG>(1, g_montre()), g_perdueVues = 0, g_detteAvant = g_dette, g_vague++;
+    if (++g_reprises > TROP_REPRIS) rater(PRISE);
+    Tic& x = g_tics[size_t(std::max(0L, g_rangDonne)) % NT];
+    if (g_rangDonne < 0 || x.rang != g_rangDonne || !x.garde) return;
+    if (g_rangPris >= x.rang) return rater(PRISE);
+    x.garde = x.dernier = false;
+    g_i = g_avant.i, g_s = g_avant.s, g_coupe = std::max(g_coupe, g_avant.coupe), g_decidees = g_avant.decidees, g_depuis = g_avant.depuis, g_detteAvant = g_avant.dette;
+}
+/// La caméra vient de revenir. Vrai tant qu'il faut encore attendre.
+inline bool reposer() {
+    const int c = REPRISE - g_repose;
+    g_vif = c <= ECLAT + 1;
+    if (c == 2 && !charge(3)) return g_charge = true, g_attentes++, versLe(finesse()), true;
+    if (g_repose > 1) return g_repose--, versLe(c >= 2 && c + 1 <= ECLAT ? 1.0f / 60 : finesse()), true;
+    if ((g_pasDit > finesse() * RAMPE || g_pasDit < finesse() / RAMPE) && g_patience++ < 200) return versLe(finesse()), true;
+    g_repose = g_patience = 0, g_perdueDe = 0, g_dette = g_detteAvant;
+    return false;
+}
+/// Une fois par image du jeu : l'instant à montrer. PRET : la scène est là ; NOTRE : l'image d'avant montrait bien notre caméra. Faux : le lecteur fait comme d'habitude.
+inline bool avancer(float& t, bool pret, long tics, bool notre = true) {
     std::lock_guard<std::mutex> g(g_verrou);
     g_tic = {};
     if (!g_ouvert || !g_passage) return g_route = g_charge = false, g_pasDit = 1.0f / 60, cadence::mener(-1), false;
     const Passage& p = *g_passage;
     g_route = int(g_i) < p.chauffe - 1;
+    if (!notre) perdre();
+    if (g_i >= p.t.size()) g_perdueDe = 0, g_repose = 0;  // la dernière était bonne : plus rien à refaire
+    else if (!notre) {
+        if (++g_perdueVues > 60 && g_montre() - g_perdueDe > ABANDON) rater(PRISE);
+        g_repose = int(g_i) >= p.chauffe - 30 ? REPRISE : 0;  // au début de la mise en route, l'œil a encore le temps de se faire
+        pret = false;
+    } else if (!g_repose) g_perdueDe = 0;
     g_charge = !pret;
     // Au milieu d'un plan, le jeu attend lui aussi : à vitesse normale autour de corps figés, les cheveux et le tissu retombaient puis repartaient.
     if (!pret || !netPret()) return g_i && int(g_i) >= p.chauffe ? patienter() : (g_pasDit = 1.0f / 60, cadence::mener(-1)), g_attentes++, t = float(g_i || g_s ? g_ici : p.t[0]), true;
+    if (g_repose && reposer()) return t = float(g_i || g_s ? g_ici : p.t[0]), true;
     // Après une attente, le temps reprend son pas avant que le film reparte.
     if (g_i && g_i < p.t.size() && int(g_i) >= p.chauffe && g_pasDit * RAMPE < cible(finesse()) * 0.99f) return souffler(), t = float(g_ici), true;
     if (g_i >= p.t.size()) {  // fini : il reste arrêté sur la dernière
@@ -268,6 +311,7 @@ inline bool avancer(float& t, bool pret, long tics) {
     }
     // Rien ne se met en route avant que tout soit là : la fumée et les vêtements bougeraient dans une scène à moitié vide.
     if (!g_i && !g_s && p.chauffe != 1 && !charge(0)) return g_charge = true, versLe(finesse()), g_attentes++, t = float(p.t[0]), true;
+    g_avant = {g_i, g_s, g_coupe, g_decidees, g_depuis, g_dette};
     if (g_r.sous) return avancerFlou(t, tics);
     const int m = morceaux(g_i), n = images(g_i), fixe = m - 1 + g_r.pose + g_coupe;
     const double de = g_i ? p.t[g_i - 1] : p.t[0];
@@ -331,7 +375,7 @@ inline void decaler(Vec& r, float champ, int haut) {
 /// Après la caméra : ce que montrera l'image de ce RANG.
 inline void retenir(long rang) {
     std::lock_guard<std::mutex> g(g_verrou);
-    g_tic.rang = rang, g_tics[size_t(rang) % NT] = g_tic;
+    g_tic.rang = rang, g_tics[size_t(rang) % NT] = g_tic, g_rangDonne = rang;
 }
 
 // ---------------------------------------------------------------- la carte graphique
@@ -457,6 +501,7 @@ inline void ramasser(ID3D12GraphicsCommandList* l, ID3D12Resource* i, ID3D12Comm
     {
         std::lock_guard<std::mutex> g(g_verrou);
         t = g_tics[size_t(rang) % NT];
+        if (rang > g_rangPris) g_rangPris = rang, g_tropTot += t.rang == rang && t.garde && rang >= g_rangDonne;
         if (g_rangVu >= 0 && rang != g_rangVu + 1) g_trous++;
         // Une image du jeu qui n'a pas été affichée : son contenu est le même que celle-ci tant que le temps est arrêté.
         if (g_rangVu >= 0 && rang > g_rangVu + 1 && rang < g_rangVu + NT / 2)
@@ -560,7 +605,7 @@ inline bool ouvrir(const Reglages& r, std::function<bool(const uint8_t*, size_t)
     g_rate = false, g_erreur.clear();
     if (!cadence::prendre()) return rater("cette version du jeu ne laisse pas mener son temps"), false;
     focus::accrocher();
-    g_r = r, g_stop = false, g_decidees = g_ecrites = g_ramassees = 0, g_attentes = g_trous = g_videes = 0, g_doubles = 0, g_rangVu = -1, g_msFichiers = g_calages = 0, g_chargement = {};
+    g_r = r, g_stop = false, g_decidees = g_ecrites = g_ramassees = 0, g_attentes = g_trous = g_videes = 0, g_doubles = 0, g_rangVu = g_rangDonne = g_rangPris = -1, g_reprises = g_tropTot = 0, g_msFichiers = g_calages = 0, g_chargement = {};
     for (long& x : g_raisons) x = 0;
     g_ecrire = std::move(ecrire), g_apresImage = std::move(apres);
     g_natif = natif::g_mis && natif::pose() ? 60 : 0, natif::mettre(), g_modele = 0, compteur::eteindre();
@@ -575,7 +620,7 @@ inline void passage(std::vector<double> t, int chauffe, std::vector<float> viseu
     g_passage = std::make_unique<Passage>();
     g_passage->t = std::move(t), g_passage->viseur = std::move(viseur), g_passage->voile = std::move(voile), g_passage->chauffe = chauffe, g_passage->premiere = g_decidees;
     g_iVu = 0, g_ici = g_passage->t[0];  // une vue qui saute avant la première image repart de celle-ci, pas de la dernière du passage d'avant
-    g_i = 0, g_s = 0, g_coupe = chauffe ? 0 : COUPE, g_dette = 0, g_depuis = -1, g_patience = 0, g_vague++;
+    g_i = 0, g_s = 0, g_coupe = chauffe ? 0 : COUPE, g_dette = 0, g_depuis = -1, g_patience = 0, g_vague++, g_repose = 0, g_perdueDe = 0;
     if (g_r.sous) commencer();
     g_tourne = true;
 }

@@ -9064,6 +9064,7 @@ struct Lecteur {
         film::decaler(tourne, champ, trace::g_haut);
         for (const int c : {cam, camFloue})
             if (c) direct::camPlace(c, v.p, false), direct::camRotation(c, tourne, 2, false), direct::camChamp(c, champ);
+        camMise = true;
         direOeil();
     }
     /// Ce que font entendre les VFX en ce moment. Un coup est dit un peu d'avance : le son se prépare avant l'image.
@@ -10506,20 +10507,48 @@ struct Lecteur {
             a.chutes++, a.chuteA = tics + 10;
         }
     }
-    /// Ouvert juste après un lancement du jeu, l'éditeur montrait la caméra du jeu : une de ses missions, encore en train de démarrer, avait repris la main
-    /// derrière nous. On la redemande, sans insister si le jeu y tient.
-    ULONGLONG cameraPerdue = 0;
-    int camerasReprises = 0;
+    /// Une mission qui démarre, une scène du jeu ou un autre script peuvent prendre l'image avec leur caméra. L'image d'avant doit toujours montrer, au millimètre,
+    /// la place qu'on lui a donnée (mesuré sur des dizaines de clips, même quand la caméra saute) : sinon ce n'était pas la nôtre.
+    bool camMise = false;
+    int perdues = 0;                // images de suite où une autre caméra se voit
+    ULONGLONG perdueDe = 0, reprendreA = 0;
+    int reprises = 0, reprisesDites = 0;
+    Vec camVue;
+    float camPire = 0;
+    bool cameraNotre() {
+        if (!cam || !camMise || images < 8) return true;
+        camVue = direct::vuePlace.operator()<Vec>();
+        if (!camVue.x && !camVue.y && !camVue.z) return true;  // le jeu ne le dit pas
+        const float d = std::sqrt(d2(camVue, camDonnees[0]));
+        if (d < 0.25f) return camPire = std::max(camPire, d), perdues = 0, true;
+        if (!perdues++) perdueDe = GetTickCount64();
+        return false;
+    }
+    /// On la redemande, puis on en refait une : la dernière créée passe devant. Sans insister si le jeu y tient.
     void garderCamera() {
-        if (!cam || tics % 15 || camerasReprises > 20) return;
-        if (!vh::appel<bool>(jeu::IS_GAMEPLAY_CAM_RENDERING)) return void(cameraPerdue = 0);
         const ULONGLONG m = GetTickCount64();
-        if (!cameraPerdue) cameraPerdue = m;
-        else if (m - cameraPerdue > 400) {
-            cameraPerdue = 0;
-            if (!camerasReprises++) journal(L"la caméra du jeu avait repris l'image : l'éditeur la redemande");
-            vh::appel(jeu::RENDER_SCRIPT_CAMS, true, false, 0, true, false, 0);
+        if (!perdues) { if (m > reprendreA + 3000) reprises = 0; return; }
+        if (!cam || perdues < 3 || m - perdueDe < 100 || m < reprendreA || reprises >= 12) return;
+        reprendreA = m + 400;
+        if (!reprises++ && reprisesDites++ < 5 && journal) {
+            const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
+            wchar_t l[400];
+            swprintf_s(l, L"une autre caméra a pris l'image à %.2f s, à %.1f m de la nôtre (%.1f %.1f %.1f) : du joueur %d, cinématique %d, la nôtre active %d ; arrestation %d, mort %d, changement de personnage %d, écran noir %d, étoiles %d",
+                       double(tv), double(std::sqrt(d2(camVue, camDonnees[0]))), double(camVue.x), double(camVue.y), double(camVue.z), int(vh::appel<bool>(jeu::IS_GAMEPLAY_CAM_RENDERING)),
+                       int(vh::appel<bool>(jeu::IS_CINEMATIC_CAM_RENDERING)), int(vh::appel<bool>(jeu::IS_CAM_RENDERING, optiqueMise.flou && camFloue ? camFloue : cam)),
+                       int(vh::appel<bool>(jeu::IS_PED_BEING_ARRESTED, moi)), int(vh::appel<bool>(jeu::IS_PED_DEAD_OR_DYING, moi, true)), int(vh::appel<bool>(jeu::IS_PLAYER_SWITCH_IN_PROGRESS)),
+                       int(vh::appel<bool>(jeu::IS_SCREEN_FADED_OUT)), vh::appel<int>(jeu::GET_PLAYER_WANTED_LEVEL, moi));
+            journal(l);
         }
+        if (reprises % 2 == 0) {
+            const int neuve = vh::appel<int>(jeu::CREATE_CAMERA_WITH_PARAMS, DEFAULT_SCRIPTED_CAMERA, optique.p, optique.r, optique.champ, true, 2);
+            if (neuve) {
+                vh::appel(jeu::DESTROY_CAM, cam, false), cam = neuve;
+                if (camFloue) vh::appel(jeu::DESTROY_CAM, camFloue, false), camFloue = 0;
+                optiqueMise = {};
+            }
+        } else vh::appel(jeu::SET_CAM_ACTIVE, optiqueMise.flou && camFloue ? camFloue : cam, true);
+        vh::appel(jeu::RENDER_SCRIPT_CAMS, true, false, 0, true, false, 0);
     }
     void desarmer() {
         const ULONGLONG m = GetTickCount64();
@@ -11200,7 +11229,8 @@ struct Lecteur {
         // passant qu'on habillait, même dans le dos de la caméra, retenait la vidéo jusqu'à cinq secondes). Pour le labo (« film ») : combien d'images chaque raison a retenues.
         const bool raisons[]{!pret, attente != 0, !tracesPretes, !effetsPrets || !chutePrete, enCuisson != 0, false, false, guettes && !film::g_route};
         for (int k = 0; k < 8; k++) film::g_raisons[k] += raisons[k] && film::g_ouvert;
-        const bool filme = !P->tournage && film::avancer(t, std::none_of(std::begin(raisons), std::end(raisons), [](bool b) { return b; }), tics);
+        const bool notre = cameraNotre();
+        const bool filme = !P->tournage && film::avancer(t, std::none_of(std::begin(raisons), std::end(raisons), [](bool b) { return b; }), tics, notre);
         if (filme) joue = film::g_tourne;
         else if (avance()) {
             t = P->tournage ? std::min(t + pas, std::min(P->jusqua, P->duree)) : defiler(t, pas);
