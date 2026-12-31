@@ -2502,10 +2502,29 @@ inline bool supprimer(Entite e) {
     vh::appel(jeu::DELETE_ENTITY, &x);
     return !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e);
 }
-inline void laisserTireurs() {
+inline void cacherTireur(const Entite& e, int m) {
+    vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), vh::appel(jeu::SET_ENTITY_COLLISION, e, false, false, false), vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true);
+    g_tireurs.push_back({e, m});
+}
+/// Allégé malgré tout par le jeu, il part tout de suite : c'est vivant et incomplet qu'il est dangereux.
+inline void laisserTireurs(bool tous = false) {
     if (g_tireurs.empty()) return;
     const int m = vh::appel<int>(jeu::GET_GAME_TIMER);
-    std::erase_if(g_tireurs, [&](const auto& x) { return m >= x.second && (supprimer(x.first) || m > x.second + 30000); });
+    std::erase_if(g_tireurs, [&](auto& x) {
+        if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, x.first)) return true;
+        if (m < x.second && !allure::complet(x.first)) {
+            x.second = m;
+            if (journal) journal(L"tireur caché devenu incomplet, supprimé tout de suite");
+        }
+        return (tous || m >= x.second) && (supprimer(x.first) || m > x.second + 30000);
+    });
+}
+inline void laisserTireursEnPanne() {
+    __try {
+        laisserTireurs();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_tireurs.clear();
+    }
 }
 /// Un script du jeu retient la voiture du joueur et la recrée à son retour d'un clip lointain, même si elle n'est jamais partie : les deux se
 /// chevauchaient et s'abîmaient. Celle qui n'y était pas avant, au même modèle et à la même plaque, est de trop si le joueur est dans l'autre.
@@ -3049,7 +3068,7 @@ struct Acteur {
     ULONGLONG vuDe = 0, vuA = 0;    // de laquelle de ces deux fois le jeu l'a fait apparaître, et quand
     bool gele = false, gele0 = false, sansGel = false;
     int tireA = -1;                 // son dernier coup de feu, à l'horloge du jeu
-    bool garde = false, gardeDit = false;  // les témoins de ce coup de feu pensent encore à lui (garderTireurs)
+    bool garde = false, gardeDit = false, allegeDit = false;  // les témoins de ce coup de feu pensent encore à lui (garderTireurs)
     ULONGLONG grossierDe = 0;       // depuis quand il attend ses détails, à l'arrêt
     int sansOs = 0;                 // un objet : depuis combien de passages on attend son squelette
     int tetu = 0;                   // images de suite où il n'est pas resté là où on l'a mis
@@ -4863,12 +4882,16 @@ struct Lecteur {
     void renouveler() {
         for (size_t v = 0; v < acteurs.size(); v++) {
             Acteur& a = acteurs[v];
-            if (a.garde || !std::exchange(a.aRefaire, false) || !a.e || !a.cree) continue;
+            if (!std::exchange(a.aRefaire, false) || !a.e || !a.cree) continue;
             for (Piste& q : P->pistes) {
                 if (q.doublure == int(v)) q.doublure = -1, q.demandeeD = false;
                 if (q.acteur == int(v)) q.retenter = q.perdu = 0;
             }
-            for (Acteur& b : acteurs) if (b.auto_ == int(v)) b.auto_ = -2;  // à rasseoir dans la suivante
+            for (Acteur& b : acteurs)
+                if (b.auto_ == int(v)) {
+                    if (b.garde && b.e) lever(b);  // son véhicule part, pas lui
+                    b.auto_ = -2;                  // à rasseoir dans la suivante
+                }
             oter(int(v)), refaits++;
             if (!attente) attente = GetTickCount64(), ticsSaut = tics;
         }
@@ -5567,7 +5590,7 @@ struct Lecteur {
     }
     /// Les acteurs arrivés en retard, que ViceHook n'attend plus ou n'a pas vus.
     void recueillir() {
-        retardataires([&](uint64_t k) { return parEntite.count(k) != 0; }, [&](Attente& a, Entite e) {
+        retardataires([&](uint64_t k) { return tireurTenu(k) || parEntite.count(k) != 0; }, [&](Attente& a, Entite e) {
             Demande d = a.d;
             if (d.session != session || d.mienne) return void(supprimer(e));
             Piste& p = P->pistes[size_t(d.piste)];
@@ -5606,7 +5629,7 @@ struct Lecteur {
         for (size_t k = 0; k < acteurs.size(); k++) if (acteurs[k].garde && !std::exchange(occupes[k], char(1))) direGarde(acteurs[k], L"libre pour un autre rôle");
     }
     /// Un témoin réagit à un coup de feu quelques instants après, et le jeu relit alors son auteur : allégé ou en train de partir, il faisait tomber le jeu
-    /// (game+0x4EDB736), une seconde après un saut. Ceux qui viennent de tirer, et leur véhicule, ne sont donc ni rendus, ni réemployés, ni supprimés.
+    /// (game+0x4EDB736), une seconde après un saut. Les derniers qui viennent de tirer, et leur véhicule, ne sont donc ni rendus, ni réemployés, ni supprimés.
     /// Compté à l'horloge du jeu : à l'arrêt, les témoins ne réagissent pas non plus. La durée est un choix, le délai du jeu n'est pas connu.
     static constexpr int REACTION = 8000;
     static constexpr size_t TIREURS = 16;
@@ -5620,6 +5643,10 @@ struct Lecteur {
         if (v.size() > TIREURS) v.resize(TIREURS);
         for (Acteur* a : v) {
             a->garde = true;
+            if (!a->allegeDit && !allure::complet(a->e)) {
+                a->allegeDit = true;
+                if (journal && gardesDits++ < 40) journal(L"tireur récent devenu incomplet alors qu'il était gardé");
+            }
             if (a->auto_ >= 0) acteurs[size_t(a->auto_)].garde = true;
         }
     }
@@ -5646,11 +5673,11 @@ struct Lecteur {
             refusVus = refus, compteA = GetTickCount64() + 10000;
             for (int g = 0; g < 2; g++) {
                 int n = 0;
-                if (vh::scriptSpawnCount(g, &n, &permis_[g])) ailleurs[g] = std::max(0, n - tenus[g]);  // d'autres mods, ou des retardataires
+                if (vh::scriptSpawnCount(g, &n, &permis_[g])) ailleurs[g] = std::max(0, n - tenus[g] - (g ? 0 : int(g_tireurs.size())));  // d'autres mods, ou des retardataires
             }
         }
         for (int g = 0; g < 2; g++) {
-            const int n = tenus[g] + ailleurs[g], permis = g == prise::Voiture ? std::min(permis_[g], VOITURES) : permis_[g];
+            const int n = tenus[g] + ailleurs[g] + (g ? 0 : int(g_tireurs.size())), permis = g == prise::Voiture ? std::min(permis_[g], VOITURES) : permis_[g];
             if (permis <= 0) continue;
             libres_[g] = std::max(3, permis - 1 - n);
             for (int trop = n - std::max(1, permis - FIBRES - 8); trop > 0; trop--) {
@@ -5785,8 +5812,9 @@ struct Lecteur {
         Acteur& a = acteurs[size_t(v)];
         for (Piste& p : P->pistes) if (p.acteur == v) p.acteur = -1;
         parEntite.erase(cle(a.e));
-        if (!supprimer(a.e)) vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, false), enTrop.push_back(a.e);
-        a.e = {}, a.cree = false, occupes[size_t(v)] = 1;
+        if (a.garde && a.genre == prise::Ped) lever(a), cacherTireur(a.e, a.tireA + REACTION);  // un autre joue son rôle, lui attend caché (garderTireurs)
+        else if (!supprimer(a.e)) vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, false), enTrop.push_back(a.e);
+        a.e = {}, a.cree = a.garde = false, a.tireA = -1, occupes[size_t(v)] = 1;
         crees[a.genre]--, departs++, g_otes++;
     }
 
@@ -9253,7 +9281,7 @@ struct Lecteur {
         const int n = q == P->parId.end() ? -1 : P->pistes[size_t(q->second)].joue;
         if (n < 0 || !acteurs[size_t(n)].e) return;
         Acteur& a = acteurs[size_t(n)];
-        if (a.cree && ((a.rendu && !reprendre(a)) || !allure::complet(a.e))) {  // rendu au jeu, il a pu perdre de quoi tirer
+        if ((a.cree && a.rendu && !reprendre(a)) || !allure::complet(a.e)) {  // rendu au jeu, ou simple passant loin de tout, il a pu perdre de quoi tirer
             if (tirsRetenus++ < 20 && journal) journal(L"tir retenu, son tireur est incomplet : piste " + std::to_wstring(P->pistes[size_t(q->second)].id));
             return;
         }
@@ -9277,7 +9305,7 @@ struct Lecteur {
         }
         vh::appel(jeu::SHOOT_TRIGGER_AT_COORDS, a.e, Vec{b.b[0] + d[0] * k, b.b[1] + d[1] * k, b.b[2] + d[2] * k}, true, 0.0f, 0, 1.0f);
         dernierTir = GetTickCount64(), tirsLa++;
-        a.tireA = vh::appel<int>(jeu::GET_GAME_TIMER), a.garde = true, a.gardeDit = false;
+        a.tireA = vh::appel<int>(jeu::GET_GAME_TIMER), a.garde = true, a.gardeDit = a.allegeDit = false;
         if (P->avecImpacts && !P->tournage) ::rayures::g_sansDecor = 30;
     }
     /// Les marques dans le sol, les murs et les objets reviennent chacune à son instant, qu'on ait vu la balle partir ou qu'on arrive d'un saut.
@@ -10357,8 +10385,7 @@ struct Lecteur {
         const int horloge = vh::appel<int>(jeu::GET_GAME_TIMER);
         for (Acteur& a : acteurs)
             if (aTireIlYAPeu(a, horloge) && !a.rendu) {
-                lever(a), vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, false), vh::appel(jeu::FREEZE_ENTITY_POSITION, a.e, true);
-                g_tireurs.push_back({a.e, horloge + REACTION}), a.e = {};
+                lever(a), cacherTireur(a.e, a.tireA + REACTION), a.e = {};
                 if (journal && gardesDits++ < 40) journal(L"tireur récent gardé, caché, après la fermeture");
             }
         const Entite temoin = notre(Entite{});
@@ -10733,7 +10760,7 @@ inline void tenirSansGarde(bool ouvert) {
         else if (g_retour.actif) g_veilleuse.lacher();
         else if (!enChargement) g_veilleuse.tic();
         enMarche = affiner = false;
-        retardataires([](uint64_t) { return false; }, [](Attente&, Entite e) { supprimer(e); });
+        retardataires([](uint64_t k) { return tireurTenu(k); }, [](Attente&, Entite e) { supprimer(e); });
         const bool assis = !rasseoir();
         if (Apparition& r = g_apparition; r.fin && assis) {  // un clip vient de se fermer
             const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
@@ -10783,6 +10810,7 @@ inline void rendre() {
 inline void tenir(bool ouvert) {
     if (enPanne) {
         if (g_l) rendre();  // la faute était dans une image : c'est au script de tout remettre
+        laisserTireursEnPanne();
         return;
     }
     __try {

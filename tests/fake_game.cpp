@@ -14,6 +14,7 @@
 // FAUX_VICEHOOK=1 charge d'abord le faux ViceHook.dll posé à côté du faux jeu.
 // FAUX_MANETTE=1 lit une manette comme tequila : la vraie si elle est branchée, ou un tuyau avec VICECUT_FAUSSE_MANETTE.
 #include <windows.h>
+#include <psapi.h>
 #include <hidsdi.h>
 #include <setupapi.h>
 #pragma comment(lib, "hid.lib")
@@ -277,6 +278,11 @@ void ordres() {
         } else if (o == "partir") {
             unsigned long long a, b; s >> a >> b;
             if (HMODULE v = GetModuleHandleW(L"ViceHook.dll")) reinterpret_cast<void (*)(uint64_t, uint64_t)>(GetProcAddress(v, "fauxPartir"))(a, b);
+        } else if (o == "arret") {  // le mod s'arrête, comme avant un rechargement
+            HMODULE t[512]; DWORD n = 0;
+            if (K32EnumProcessModules(GetCurrentProcess(), t, sizeof t, &n))
+                for (DWORD k = 0; k < std::min<DWORD>(n / sizeof *t, 512); k++)
+                    if (auto f = GetProcAddress(t[k], "vicecut_arreter")) { reinterpret_cast<void (*)()>(f)(), puts("mod arrêté"); break; }
         } else if (o == "fin") break;
         fflush(stdout);
     }
