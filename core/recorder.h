@@ -21,6 +21,7 @@
 // dit de quelles pièces un squelette est fait : une tenue change le nombre d'os ; depuis la version 7, les objets de la carte que
 // l'on bouscule sont suivis, et le bloc Origine dit où ils étaient (props.h ; la 6 l'écrivait trop tard). Les angles sont en radians.
 // Depuis la 1.10.0, les blocs Fumee, Dessin et Trace gardent ce que font les pneus (tires.h) ; une version plus ancienne les saute.
+// Le bloc Aspect redit les pièces et la plaque d'un véhicule, et depuis quand, si elles ont changé après le bloc Pieces (vehicle_look.h).
 // Format : 16 octets « REGIEPRISE », u32 version, puis des blocs [u8 type][u16 taille][données], petit-boutiste.
 #pragma once
 #include "axes.h"
@@ -53,6 +54,7 @@
 #include "bodywork.h"
 #include "vfx.h"
 #include "vehicle_glass.h"
+#include "vehicle_look.h"
 #include "weapon_parts.h"
 #include "vicehook.h"
 
@@ -73,7 +75,7 @@
 #include <vector>
 
 namespace prise {
-enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46 };
+enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46, Aspect = 47 };
 /// Un bloc Allure : le numéro du personnage, ce que c'est, puis les données (appearance.h).
 enum : uint8_t { AllurePieces = 0, AllureCrasse = 1, AllureTaches = 2, AllureCorps = 3, AllureNom = 4 };
 enum Genre : uint8_t { Ped = 0, Voiture = 1, Objet = 2 };
@@ -202,6 +204,8 @@ struct Suivi {
     std::vector<int16_t> mine;
     uint64_t mineCle = 0;
     ULONGLONG etatVu = 0;   // dernière lecture de son état (véhicule : une fois par seconde, personnage : deux)
+    aspect::Suivi aspectDe;                // ses pièces et sa plaque, relues de temps en temps
+    ULONGLONG aspectVu = 0, decritA = 0;
 };
 
 // ---------------------------------------------------------------- écriture (un fil à part : le script n'attend pas le disque)
@@ -279,7 +283,7 @@ struct Enregistreur {
     double msScript = 0;
     uint64_t passages = 0;
     std::vector<uint64_t> tourVoitures, tourPeds, tourObjets;                  // chacun son tour pour l'état
-    size_t iv = 0, ip = 0, io = 0;
+    size_t iv = 0, ip = 0, io = 0, iq = 0;
     std::unordered_map<uint64_t, std::pair<uint32_t, int8_t>> places;  // personnage -> (véhicule, place)
     std::unordered_map<uint32_t, std::vector<uint64_t>> occupants;     // véhicule -> personnages vus dedans
     // Les objets de la carte (props.h) : où est chacun, pour voir lequel bouge.
@@ -737,10 +741,23 @@ struct Enregistreur {
         memcpy(d.data(), &s.id, 4), memcpy(d.data() + 4, plaque, 16);
         if (n > 0) d.insert(d.end(), reinterpret_cast<uint8_t*>(p), reinterpret_cast<uint8_t*>(p + n));
         blocBrut(Pieces, d);
+        s.aspectDe.noter({p, p + std::max(n, 0)}, plaque), s.decritA = s.aspectVu = GetTickCount64();
 #pragma pack(push, 1)
         struct { uint32_t id, version; } v{s.id, version::lire(s.e)};
 #pragma pack(pop)
         if (v.version) bloc(Version, v);
+    }
+    void garderAspect(Suivi& s, double t) {
+        uint32_t p[256];
+        const int n = vh::getVehicleParts ? std::min(vh::getVehicleParts(s.e, p, 256), 256) : 0;
+        if (n <= 0) return;
+        char plaque[16]{};
+        listes::plaque(s.e, plaque);
+        if (!s.aspectDe.relire({p, p + n}, plaque, t)) return;
+        const float de = float(s.aspectDe.vuesDe);
+        std::vector<uint8_t> d(24 + s.aspectDe.gardees.size() * 4);
+        memcpy(d.data(), &s.id, 4), memcpy(d.data() + 4, &de, 4), memcpy(d.data() + 8, s.aspectDe.plaque, 16), memcpy(d.data() + 24, s.aspectDe.gardees.data(), s.aspectDe.gardees.size() * 4);
+        blocBrut(Aspect, d);
     }
 
     /// Le jeu ne garde qu'une dizaine de tenues : elles vont au joueur, puis aux premiers servis (les plus proches).
@@ -1480,6 +1497,12 @@ struct Enregistreur {
         }
         for (int n = 0; n < 2 && !aDecrire.empty(); aDecrire.pop_front())
             if (auto it = suivis.find(aDecrire.front()); it != suivis.end()) garderPieces(it->second), n++;
+        // Souvent au début, et tout près : c'est là que le jeu finit de la monter, écrit sa plaque, ou que le joueur la repeint.
+        for (int n = 0; n < 2 && iq < tourVoitures.size(); iq++)
+            if (auto it = suivis.find(tourVoitures[iq]); it != suivis.end() && it->second.aspectDe.ecrit &&
+                maintenant - it->second.aspectVu >= (maintenant - it->second.decritA < 5000 || distance2(it->second.p, centre) < 30 * 30 ? 400u : 2000u))
+                it->second.aspectVu = maintenant, garderAspect(it->second, instant(a)), n++;
+        if (iq >= tourVoitures.size()) iq = 0;
         if (!tenuesPleines && aVetir.size() > 1) {  // le plus proche d'abord, tant qu'il reste de la place
             size_t m = 0;
             float md = 1e30f;

@@ -1,0 +1,149 @@
+// L'aspect des véhicules (vehicle_look.h) : relu à l'enregistrement, complété à la relecture. Hors du jeu ; <dossier> <clip> : ouvre aussi une vraie prise.
+#include <windows.h>
+#include <cstdio>
+#include <map>
+#include "../core/recorder.h"
+#include "../core/playback.h"
+static int rates;
+static void verifier(bool oui, const char* quoi) { printf("%s %s\n", oui ? "bien " : "ECHEC", quoi), rates += !oui; }
+using aspect::Pieces;
+
+/// Les pièces d'un véhicule du jeu : l'emplacement est la centaine. Demandées, elles se disent là tout de suite ; montées à l'image d'après, la première demandée gagne.
+static std::vector<uint32_t> g_montees, g_attente, g_retraits;
+static std::string g_ecrite;
+static void image() {
+    for (uint32_t x : g_retraits) std::erase(g_montees, x);
+    for (uint32_t x : g_attente) if (std::none_of(g_montees.begin(), g_montees.end(), [&](uint32_t y) { return y / 100 == x / 100; })) g_montees.push_back(x);
+    g_attente.clear(), g_retraits.clear();
+}
+static Pieces dites() {
+    Pieces r;
+    for (uint32_t x : g_montees) if (!aspect::a(g_retraits, x)) r.push_back(x);
+    for (uint32_t x : g_attente) if (!aspect::a(r, x)) r.push_back(x);
+    return r;
+}
+static bool pareil(Pieces a, Pieces b) { return std::sort(a.begin(), a.end()), std::sort(b.begin(), b.end()), a == b; }
+template <class T> static void met(std::vector<uint8_t>& o, const T& v) { o.insert(o.end(), reinterpret_cast<const uint8_t*>(&v), reinterpret_cast<const uint8_t*>(&v + 1)); }
+struct Blocs {
+    std::vector<uint8_t> o;
+    Blocs() { const char t[17] = "REGIEPRISE\0\0\0\0\0"; o.assign(t, t + 16), met(o, uint32_t(7)); }
+    void bloc(uint8_t type, const std::vector<uint8_t>& d) { o.push_back(type), met(o, uint16_t(d.size())), o.insert(o.end(), d.begin(), d.end()); }
+    void vehicule(uint32_t id, uint64_t modele) { std::vector<uint8_t> d; met(d, id), met(d, uint8_t(1)), met(d, uint64_t(0)), met(d, uint64_t(0)), met(d, modele), met(d, uint16_t(0)); bloc(prise::Apparition, d); }
+    void aspect(uint32_t id, const char* plaque, const Pieces& p, float de = -1) {
+        std::vector<uint8_t> d;
+        met(d, id);
+        if (de >= 0) met(d, de);
+        char q[16]{};
+        strcpy_s(q, plaque), met(d, q);
+        for (uint32_t x : p) met(d, x);
+        bloc(de >= 0 ? prise::Aspect : prise::Pieces, d);
+    }
+};
+int main(int argc, char** argv) {
+    SetConsoleOutputCP(65001);
+    const char vide[16] = "        ", texte[16] = "AB1  23C", autre[16] = "CD4  56E", nul[16] = "";
+    {
+        aspect::Suivi s;
+        verifier(!s.relire({101}, texte, 1), "rien avant la première lecture");
+        s.noter({101, 201}, vide);
+        verifier(!s.relire({101, 201}, vide, 1) && !s.relire({101, 201}, vide, 2), "inchangé : rien à écrire");
+        verifier(!s.relire({101, 201, 301}, vide, 3), "une pièce arrive : pas crue tout de suite");
+        verifier(s.relire({101, 201, 301}, vide, 4) && s.gardees == Pieces{101, 201, 301} && s.vuesDe == 3, "relue pareille : écrite, depuis la première fois");
+        verifier(!s.relire({101, 201, 301}, texte, 5) && s.relire({101, 201, 301}, texte, 6) && !memcmp(s.plaque, texte, 8), "la plaque arrive");
+        verifier(!s.relire({101, 201, 301}, vide, 7) && !s.relire({101, 201, 301}, vide, 8) && !memcmp(s.plaque, texte, 8), "elle ne s'efface plus");
+        verifier(!s.relire({101, 301}, texte, 9) && !s.relire({101, 301}, texte, 10) && s.gardees.size() == 3, "un pare-chocs perdu n'est pas un autre aspect");
+        verifier(!s.relire({102, 301}, texte, 11) && s.relire({102, 301}, texte, 12) && pareil(s.gardees, {102, 301, 201}), "repeinte ensuite : le pare-chocs perdu reste dans la liste, l'ancienne peinture non");
+        verifier(!s.relire({102, 301}, texte, 13) && !s.relire({102, 301}, texte, 14), "et plus rien à écrire");
+        verifier(!s.relire({103, 301}, texte, 15) && !s.relire({104, 301}, texte, 16) && s.relire({104, 301}, texte, 17) && s.vuesDe == 16, "deux peintures essayées à la suite : seule celle qui reste");
+        verifier(!s.relire({}, texte, 18), "illisible : ignorée");
+        s.noter({}, nul);
+        verifier(!s.relire({101}, vide, 1) && s.relire({101}, vide, 2), "arrivée sans aucune pièce : elles sont gardées dès qu'elles sont là");
+    }
+    {
+        char a[16], b[16], c[16];
+        aspect::inventer(a, 0xbf0a70c52349c98f, 1317), aspect::inventer(b, 0xbf0a70c52349c98f, 1317), aspect::inventer(c, 0xbf0a70c52349c98f, 1318);
+        bool bon = strlen(a) == 8 && a[3] == ' ' && a[4] == ' ';
+        for (int i : {0, 1, 7}) bon &= a[i] >= 'A' && a[i] <= 'Z';
+        for (int i : {2, 5, 6}) bon &= a[i] >= '0' && a[i] <= '9';
+        verifier(bon && !memcmp(a, b, 16) && memcmp(a, c, 8), "plaque inventée : forme du jeu, toujours la même, différente d'une voiture à l'autre");
+        std::map<std::string, int> n;
+        for (uint32_t i = 0; i < 5000; i++) aspect::inventer(a, 0xbf0a70c52349c98f, i), n[a]++;
+        verifier(n.size() > 4995, "presque jamais deux pareilles");
+        verifier(!aspect::lisible(vide) && !aspect::lisible(nul) && aspect::lisible(texte), "vide, nulle, écrite");
+    }
+    // La prise entière.
+    wchar_t ou[MAX_PATH];
+    GetTempPathW(MAX_PATH, ou);
+    {
+        Blocs b;
+        std::vector<uint8_t> d;
+        met(d, 0.0), b.bloc(prise::Image, d);
+        for (uint32_t i = 1; i <= 6; i++) b.vehicule(i, i == 5 ? 99 : 7);
+        b.aspect(1, vide, {101, 201});                    // finie de monter à 0,5 s, repeinte à 9 s, plaque connue à 12 s
+        b.aspect(2, texte, {101, 202});                   // rien d'autre : comme une prise d'avant
+        b.aspect(3, nul, {}), b.aspect(4, vide, {104, 204}), b.aspect(5, vide, {});
+        b.aspect(6, vide, {}), b.aspect(6, vide, {106}, 20.f);
+        b.aspect(1, vide, {102, 201, 301}, 0.5f), b.aspect(1, vide, {103, 201, 301}, 9.f), b.aspect(1, texte, {103, 201, 301}, 12.f), b.aspect(1, autre, {103, 201, 301}, 15.f);
+        b.o.insert(b.o.end(), {47, 5, 0, 1, 2, 3, 4, 5});  // coupé : ignoré
+        for (int i = 1; i <= 30; i++) d.clear(), met(d, double(i)), b.bloc(prise::Image, d);
+        d.clear(), met(d, 30.0), b.bloc(prise::Fin, d);
+        FILE* f = nullptr;
+        _wfopen_s(&f, (std::wstring(ou) + L"essai-aspect.prise").c_str(), L"wb");
+        fwrite(b.o.data(), 1, b.o.size(), f), fclose(f);
+        std::string raison;
+        auto P = lecture::charger(ou, "essai-aspect", raison), Q = lecture::charger(ou, "essai-aspect", raison);
+        verifier(P && Q && P->pistes.size() == 6, "prise ouverte");
+        if (!P || !Q) return printf("%s\n", raison.c_str()), 1;
+        const auto& p = P->pistes;
+        verifier(p[0].pieces == Pieces{102, 201, 301} && p[0].aspects.size() == 3 && p[0].piecesA(8.9f)[0] == 102 && p[0].piecesA(9.1f)[0] == 103, "les pièces arrivées en retard valent depuis le début, la peinture change à 9 s");
+        verifier(!memcmp(p[0].plaqueA(0), texte, 8) && !memcmp(p[0].plaqueA(10), texte, 8) && !memcmp(p[0].plaqueA(16), autre, 8), "la première plaque connue vaut depuis le début, la suivante à son heure");
+        verifier(p[1].pieces == Pieces{101, 202} && p[1].aspects.empty() && !memcmp(p[1].plaque, texte, 8), "une prise d'avant : inchangée");
+        verifier(!p[2].pieces.empty() && p[2].pieces == Q->pistes[2].pieces && !memcmp(p[2].plaque, Q->pistes[2].plaque, 8) && aspect::lisible(p[2].plaque), "sans pièces : celles d'une pareille, les mêmes à chaque ouverture");
+        verifier(p[4].pieces.empty() && aspect::lisible(p[4].plaque), "seule de son modèle : rien d'inventé, sauf sa plaque");
+        verifier(p[5].pieces == Pieces{106} && p[5].aspects.empty(), "pièces lues vingt secondes après : depuis le début");
+        auto C = lecture::charger(ou, "essai-aspect", raison);
+        lecture::fusionner(*P, *C, 5, 1);
+        verifier(P->pistes.size() == 12 && P->pistes[6].aspects[0].t == 14, "dans une piste ajoutée, les changements suivent son décalage");
+        DeleteFileW((std::wstring(ou) + L"essai-aspect.prise").c_str());
+    }
+    // Ce que l'on redemande au jeu.
+    vh::getVehicleParts = [](Entite, uint32_t* t, int cap) { const Pieces p = dites(); const int n = std::min(int(p.size()), cap); std::copy_n(p.begin(), n, t); return n; };
+    vh::addVehiclePart = [](Entite, uint32_t x) -> BOOL { return g_attente.push_back(x), true; };
+    vh::removeVehiclePart = [](Entite, uint32_t x) -> BOOL { return std::erase(g_attente, x), g_retraits.push_back(x), true; };
+    const Entite e{1, 1};
+    {
+        g_montees = {101, 201}, g_attente = {305};  // la peinture tirée au sort par le jeu attend déjà
+        g_attente.push_back(301);
+        g_retraits.clear();
+        verifier(aspect::difference({101, 201, 301}, dites()).empty(), "demandée : le jeu la dit déjà là");
+        image();
+        verifier(pareil(g_montees, {101, 201, 305}), "à l'image d'après, celle du sort a gagné");
+        verifier(lecture::ajuster(e, {101, 201, 301}) == 2, "un peu après, on s'en aperçoit");
+        image();
+        verifier(pareil(g_montees, {101, 201, 301}) && !lecture::ajuster(e, {101, 201, 301}), "et elle a la bonne");
+        g_montees = {101, 301};
+        const Pieces avant{101, 201, 301}, apres{101, 201, 302};
+        verifier(lecture::ajuster(e, apres, &avant) == 2, "repeinte après un choc");
+        image();
+        verifier(pareil(g_montees, {101, 302}), "seule la peinture change, le pare-chocs perdu ne revient pas");
+        g_montees.clear();
+        verifier(!lecture::ajuster(e, apres), "véhicule parti : rien");
+        g_montees = {101};
+        verifier(!lecture::ajuster(e, {}), "aspect inconnu : on n'y touche pas");
+    }
+    if (argc > 2) {
+        std::string raison;
+        const std::string d = argv[1];
+        auto P = lecture::charger(std::wstring(d.begin(), d.end()), argv[2], raison), Q = lecture::charger(std::wstring(d.begin(), d.end()), argv[2], raison);
+        if (!P || !Q) return printf("ECHEC %s\n", raison.c_str()), 1;
+        int n = 0, sans = 0, plaques = 0, change = 0, autres = 0;
+        for (size_t i = 0; i < P->pistes.size(); i++) {
+            const auto &p = P->pistes[i], &q = Q->pistes[i];
+            if (p.genre != prise::Voiture) continue;
+            n++, sans += p.pieces.empty(), plaques += aspect::lisible(p.plaque), change += int(p.aspects.size()), autres += p.pieces != q.pieces || memcmp(p.plaque, q.plaque, 16);
+        }
+        printf("%s : %d véhicules, %d sans pièces, %d avec une plaque, %d changements en route\n", argv[2], n, sans, plaques, change);
+        verifier(n && plaques == n && !autres, "chaque véhicule a une plaque, la même à la deuxième ouverture");
+    }
+    return printf(rates ? "%d ECHEC\n" : "tout est bon\n", rates), rates;
+}
