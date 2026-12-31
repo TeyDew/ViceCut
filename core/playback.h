@@ -4359,6 +4359,14 @@ struct Lecteur {
     /// aussi : il est encore là où il était avant.
     static constexpr long LE_TEMPS_DE_S_ASSEOIR = 12;
     bool resteVisible(const Acteur& a, const Piste& p) const { return a.montre && (p.joueur || (tics - a.assisLe < LE_TEMPS_DE_S_ASSEOIR && tics - ticsSaut > LE_TEMPS_DE_S_ASSEOIR)); }
+    bool assisSeVoit(const Acteur& a, const Piste& p) const { return a.auto_ == -1 || a.enSiege || resteVisible(a, p); }
+    /// Il est à sa place, ou non, à cet instant. Trois essais prenaient 1,7 s, et sa voiture roulait vide : passé ce délai, on le porte.
+    static void asseoir(Acteur& a, bool la, ULONGLONG m) {
+        a.enSiege = la;
+        if (la) a.deboutDe = 0;
+        else if (!a.deboutDe) a.deboutDe = m;
+        else if (a.auto_ != -2 && m - a.deboutDe > 400) a.essaisAssis = 3;
+    }
     static bool passerParVoiture(const Entite& moi);
     static void remontrer(const Entite& e) { vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), vh::appel(jeu::SET_ENTITY_VISIBLE, e, true); }
     /// Un nouveau venu ne se voit qu'une fois que le temps du jeu a coulé un peu : arrivé après l'arrêt, il restait invisible jusqu'à la
@@ -9730,11 +9738,7 @@ struct Lecteur {
                         a.siegeA = tics + (la ? 15 : 4);
                         if (!la && a.enSiege) a.auto_ = -2, a.assisLe = tics;  // il en est tombé
                         else if (!la) sieges++, vh::appel(jeu::SET_PED_INTO_VEHICLE, a.e, acteurs[size_t(v)].e, int(q->place));
-                        a.enSiege = la;
-                        // Trois essais prenaient 1,7 s, et sa voiture roulait vide : passé ce délai, on le porte.
-                        if (la) a.deboutDe = 0;
-                        else if (!a.deboutDe) a.deboutDe = ici_;
-                        else if (a.auto_ != -2 && ici_ - a.deboutDe > 400) a.essaisAssis = 3;
+                        asseoir(a, la, ici_);
                     }
                 }
                 if (g == 0) QueryPerformanceCounter(&ev), tenirPersonnage(a, p.joueur), chronoTic(39, ev);
@@ -9750,7 +9754,7 @@ struct Lecteur {
                     chronoTic(30, ev), vitrer(a, p), chronoTic(31, ev), rayer(a, p, int(i)), chronoTic(32, ev), salir(a, p), chronoTic(33, ev);
                     allumer(a, p, int(i)), chronoTic(34, ev), tournoyer(a, p, int(i)), chronoTic(35, ev), donnerTole(a, p), chronoTic(36, ev), portieres(a, p), chronoTic(37, ev);
                 }
-                montrer(a, g == 1 ? !sansPilote(p) && (!p.seul || reduit(a, int(i))) : g == 0 ? a.auto_ == -1 || a.enSiege || resteVisible(a, p) : !(encoreDebout(p) || (sienne(p) && !bougeA(p, tv)) || sansPorteur(p) || p.original || cassee(p, a)));
+                montrer(a, g == 1 ? !sansPilote(p) && (!p.seul || reduit(a, int(i))) : g == 0 ? assisSeVoit(a, p) : !(encoreDebout(p) || (sienne(p) && !bougeA(p, tv)) || sansPorteur(p) || p.original || cassee(p, a)));
                 if (g == 1) chronoTic(38, ev);
             }
             chronoTic(g == 1 ? 10 : g == 0 ? 11 : 12, et);
