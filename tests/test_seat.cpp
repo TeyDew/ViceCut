@@ -24,6 +24,27 @@ static int cache(Lecteur& l, bool joueur, int refus, bool juste_apres_un_saut, b
     if (porte) *porte = a.auto_ == -1;
     return n * 1000 / 60;
 }
+/// Sa voiture est refaite sous lui toutes les 3 s, et le jeu refuse d'y asseoir quelqu'un pendant REFUS ms : le temps caché en 12 s. AVANT : la règle de la 0.6.1.
+static int refaite(Lecteur& l, int refus, bool avant) {
+    Piste p;
+    p.joueur = true;
+    Acteur a;
+    a.montre = true, a.auto_ = 5, a.enSiege = true;
+    l.tics = 1000, l.ticsSaut = 0;
+    int n = 0;
+    for (int i = 0; i < 720; i++, l.tics++) {
+        const int ms = i * 1000 / 60, de = ms % 3000;
+        if (i % 180 == 0) a.enSiege = false, a.auto_ = 5, a.essaisAssis = 0, a.deboutDe = 0, a.assisLe = l.tics;
+        if (a.essaisAssis >= 3) a.auto_ = -1;
+        else if (i % 4 == 0) {
+            if (!avant) Lecteur::asseoir(a, de >= refus, 50000 + ULONGLONG(ms));
+            else a.enSiege = de >= refus;
+        }
+        a.montre = avant ? a.auto_ == -1 || a.enSiege : l.assisSeVoit(a, p);
+        n += !a.montre;
+    }
+    return n * 1000 / 60;
+}
 int main() {
     SetConsoleOutputCP(65001);
     static Lecteur l;
@@ -35,6 +56,14 @@ int main() {
     const int long_ = cache(l, false, 100000, true, &porte);
     printf("      un conducteur jamais assis, après un saut : caché %d ms\n", long_);
     verifier(long_ <= 550 && porte, "un conducteur que le jeu n'assoit jamais revient en une demi-seconde");
+    printf("      voiture refaite 4 fois, siège refusé 1,2 s : caché %d ms avant, %d ms maintenant\n", refaite(l, 1200, true), refaite(l, 1200, false));
+    verifier(refaite(l, 1200, true) > 4000 && refaite(l, 1200, false) == 0, "le joueur dont la voiture est refaite sous lui ne disparaît plus");
+    Acteur lent;
+    lent.auto_ = 5;
+    Lecteur::asseoir(lent, false, 1000), Lecteur::asseoir(lent, false, 3000);
+    verifier(lent.essaisAssis < 3, "un à-coup de deux secondes entre deux refus ne le fait pas porter");
+    Lecteur::asseoir(lent, true, 3100);
+    verifier(!lent.deboutDe, "assis, il repart de zéro");
     const struct { const char* quoi; std::vector<uint8_t> m; bool douilles, gestes; } prises[]{{"ancienne, sans marque", {}, false, false}, {"0.5.4 à 0.6.1", {1}, true, false},
         {"flammes des tirs", {2}, true, false}, {"gestes", {1, 3}, true, true}, {"flammes et gestes", {2, 3}, true, true}, {"gestes seuls", {3}, false, true}};
     for (const auto& x : prises) {

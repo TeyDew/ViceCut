@@ -86,7 +86,7 @@ int main() {
     {
         using namespace vfx;
         verifier(trier("anm_water_tap") == Geste && trier("ent_anm_tool_welding_sparks") == Geste, "les effets d'un geste sont a part");
-        verifier(trier("ent_amb_smoke") == Porte && trier("wtr_splash") == Porte && trier("weap_muz_pistol") == Jamais && trier("fire_ped_body") == Partout, "les autres n'ont pas change");
+        verifier(trier("ent_amb_smoke") == Porte && trier("wtr_splash") == Porte && trier("weap_bul_wall") == Jamais && trier("fire_ped_body") == Partout, "les autres n'ont pas change");
     }
     return printf(rates ? "%d rates\n" : "tout est bon\n", rates), rates;
 }

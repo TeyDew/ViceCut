@@ -3039,7 +3039,7 @@ struct Acteur {
     int piste = -1;                 // qui il joue à cette image
     int auto_ = -1, place = -3;     // véhicule (acteur) où il est assis
     int malAssis = 0;               // images de suite où il n'est pas à la place de la prise ; au troisième essai, on le porte
-    int essaisAssis = 0;
+    int essaisAssis = 0, refusAssis = 0;
     int siegePour = -1;             // la piste pour laquelle on compte ces essais
     bool enSiege = false;           // le jeu l'a vraiment assis là, et quand le revoir
     ULONGLONG deboutDe = 0;         // … et depuis quand il n'y est pas
@@ -4358,14 +4358,15 @@ struct Lecteur {
     /// revenait plus. Un nouveau venu, ou celui que le jeu ne veut toujours pas asseoir, attend caché : il serait debout au milieu de la route. Après un saut
     /// aussi : il est encore là où il était avant.
     static constexpr long LE_TEMPS_DE_S_ASSEOIR = 12;
+    bool avancait = false;
     bool resteVisible(const Acteur& a, const Piste& p) const { return a.montre && (p.joueur || (tics - a.assisLe < LE_TEMPS_DE_S_ASSEOIR && tics - ticsSaut > LE_TEMPS_DE_S_ASSEOIR)); }
     bool assisSeVoit(const Acteur& a, const Piste& p) const { return a.auto_ == -1 || a.enSiege || resteVisible(a, p); }
     /// Il est à sa place, ou non, à cet instant. Trois essais prenaient 1,7 s, et sa voiture roulait vide : passé ce délai, on le porte.
     static void asseoir(Acteur& a, bool la, ULONGLONG m) {
         a.enSiege = la;
         if (la) a.deboutDe = 0;
-        else if (!a.deboutDe) a.deboutDe = m;
-        else if (a.auto_ != -2 && m - a.deboutDe > 400) a.essaisAssis = 3;
+        else if (!a.deboutDe) a.deboutDe = m, a.refusAssis = 1;
+        else if (a.auto_ != -2 && ++a.refusAssis > 2 && m - a.deboutDe > 400) a.essaisAssis = 3;
     }
     static bool passerParVoiture(const Entite& moi);
     static void remontrer(const Entite& e) { vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), vh::appel(jeu::SET_ENTITY_VISIBLE, e, true); }
@@ -4979,7 +4980,9 @@ struct Lecteur {
     allure::Habilleur habit;
     ULONGLONG costumeA = 0, couvreA = 0;
     std::vector<allure::Piece> costumeManque, costumeAPart;  // ce qu'il a perdu la dernière fois ; et ce qui ne tient pas dans un bloc (Piste::aPart)
-    bool dUnBloc() const { return costumeAPart.empty() || !allure::Habilleur::manquent(costumeManque, costumeAPart).empty(); }
+    bool dUnBloc() const { return costumeFois < 5 && (costumeAPart.empty() || !allure::Habilleur::manquent(costumeManque, costumeAPart).empty()); }
+    bool enUnBloc() { return habit.tasser() && (blocA = GetTickCount64(), true); }
+    ULONGLONG blocA = 0;            // et depuis quand il porte ce bloc
     int costumeFois = 0, couvreFois = 0;  // les essais pour sa tenue, et pour la poser d'un bloc quand le jeu a refusé
     /// La tenue que le joueur portait à cet instant de la prise.
     void costumer() {
@@ -5009,10 +5012,11 @@ struct Lecteur {
             if (!habit.occupe() && habit.manque <= 0 && GetTickCount64() > costumeA && costumeFois < 6) {
                 costumeA = GetTickCount64() + 250;
                 const std::vector<allure::Piece> porte = allure::pieces(e);
-                if (!porte.empty() && allure::Habilleur::absentes(habit.veut, porte)) {
+                const bool enTrop = allure::Habilleur::absentes(porte, habit.veut) > 0;  // c'est alors le jeu qui l'a rhabillé ; sinon, il charge peut-être encore le bloc
+                if (!porte.empty() && allure::Habilleur::absentes(habit.veut, porte) && (enTrop || GetTickCount64() - blocA > 400)) {
                     costumeFois++;
                     std::vector<allure::Piece> s = allure::Habilleur::manquent(habit.veut, porte);
-                    if (s == costumeManque && !allure::Habilleur::absentes(porte, habit.veut)) costumeAPart = s;  // avec des pièces en trop, c'est le jeu qui l'a rhabillé
+                    if (s == costumeManque && !enTrop) costumeAPart = s;
                     costumeManque = std::move(s);
                     if (journal) journal(L"tenue du clip perdue (" + std::to_wstring(allure::Habilleur::absentes(habit.veut, porte)) + L" pièces), remise n° " + std::to_wstring(costumeFois) + L" ; dernières : " + allure::g_dites);
                     habit.lancer(e, std::vector<allure::Piece>(habit.veut));
@@ -5021,7 +5025,7 @@ struct Lecteur {
             if (!habit.occupe()) {
                 if (const ULONGLONG m = GetTickCount64(); enMarche && couvreFois < 6 && dUnBloc() && m > couvreA && allure::liste(e) > 1) {
                     couvreA = m + 500, couvreFois++;
-                    if (habit.tasser()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
+                    if (enUnBloc()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
                 }
                 return;
             }
@@ -5029,7 +5033,7 @@ struct Lecteur {
             // Mises une à une, les pièces ne cachent pas toutes le corps qu'elles couvrent : la peau dépassait d'un short. D'un seul bloc, si, même
             // quand une pièce manque.
             // Une pièce perdue deux fois de suite n'y tient pas (la sangle d'une arme) : elle reste à part.
-            if (!habit.occupe() && dUnBloc() && allure::liste(e) > 1 && habit.tasser()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
+            if (!habit.occupe() && dUnBloc() && allure::liste(e) > 1 && enUnBloc()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
             if (!habit.occupe() && journal)
                 journal(L"tenue du clip : " + std::to_wstring(p.tenues[size_t(i)].second.size()) + L" pièces, " + std::to_wstring(std::max(0, habit.manque)) + L" manquantes, " + std::to_wstring(habit.trop) + L" en trop, " + std::to_wstring(habit.inconnues) + L" inconnues (" + habit.dire() + L"), " + std::to_wstring(GetTickCount64() - habit.commence) + L" ms");
             return;
@@ -5325,6 +5329,7 @@ struct Lecteur {
             (l.epave ? p.demandeeE : l.doublure ? p.demandeeD : p.demandee) = false;
             if (!l.neuf) {  // un acteur d'avant, habillé pour ce rôle
                 if (auto it = parEntite.find(cle(l.e)); it != parEntite.end()) p.acteur = it->second, acteurs[size_t(it->second)].loge = false;
+                p.aPart = l.aPart, p.avantBloc.clear(), p.sorties.clear(), p.recouvre = 0;
                 continue;
             }
             if (l.complet) {
@@ -5339,8 +5344,8 @@ struct Lecteur {
                 crees[l.genre]--, refus++, sansModele += !l.modeleLa;
                 // À l'arrêt, le jeu ne crée plus personne : la demande se perd sans qu'il ait dit non. Comptée comme un refus, elle bannissait un conducteur après douze
                 // arrêts, même devant la caméra, et sa voiture roulait seule.
+                p.decoiffes += p.chapeauDe >= 0 && coule - p.couleDe > 1000;
                 if (!l.epave && !l.doublure && coule - p.couleDe < 4000) { affames++, p.retenter = GetTickCount64() + 300; continue; }
-                p.decoiffes += p.chapeauDe >= 0;
                 (l.epave ? p.essaisE : l.doublure ? p.essaisD : p.essais)++;
                 p.retenter = GetTickCount64() + (1500ull << std::min(p.essais, 4));
                 continue;
@@ -9655,6 +9660,7 @@ struct Lecteur {
         }
         const bool bonsGyros = gyrosCales();
         if (charge && !pret && ici_ >= pose && !habit.occupe() && caler(bonsGyros, ici_)) pret = true;
+        if (const bool va = avance(); std::exchange(avancait, va) != va && va) for (Acteur& a : acteurs) a.essaisAssis = 0, a.deboutDe = 0;  // porté parce que le jeu était à l'arrêt : il a droit à son siège
         if (joue && pret && !attente && aCaler && !bonsGyros) attente = ici_;  // on relance avant que les gyrophares soient calés
         instant();
         const bool saute = demande || bond(tv - tvTic);
@@ -9727,6 +9733,7 @@ struct Lecteur {
                     if (v < 0) lever(a);
                     else if (a.auto_ != v || a.place != q->place) {
                         if (a.auto_ != -1) lever(a);
+                        else a.deboutDe = 0;
                         figer(a, false);
                         vh::appel(jeu::SET_PED_INTO_VEHICLE, a.e, acteurs[size_t(v)].e, int(q->place));
                         a.auto_ = v, a.place = q->place, a.bouge = true, a.pose = false, a.enSiege = false, a.siegeA = 0, a.assisLe = tics;

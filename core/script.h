@@ -603,6 +603,12 @@ inline std::string executer(const std::string& l) {
         const int n = visage::lire(squelette::de(e), v, g);
         x += format(" ; %d commandes :", n);
         for (int i = 0; i < n; i++) if (std::isfinite(v[i]) && std::fabs(v[i]) > 0.02f) x += format(" %08x %.2f", g->cle[i], double(v[i]));
+        AcquireSRWLockShared(&squelette::g_verrou);  // et ce que la relecture met à la place
+        if (const squelette::Voulue* w = squelette::g_banques[squelette::g_devant].chercher(squelette::de(e)); w && w->nv) {
+            x += format(" ; à la place, %d :", w->nv);
+            for (int i = 0; i < w->nv; i++) if (std::isfinite(w->visage[size_t(i)]) && (w->vCle[size_t(i)] == 0xFFA72C3Eu + 0x9E3779B9u || std::fabs(w->visage[size_t(i)]) > 0.02f)) x += format(" %08x %.3f", w->vCle[size_t(i)], double(w->visage[size_t(i)]));
+        }
+        ReleaseSRWLockShared(&squelette::g_verrou);
         return x;
     }
     if (o == "nettoyer") {  // nettoyer 0|1 : vider ou non la partie à l'ouverture d'un clip
@@ -1413,6 +1419,13 @@ inline std::string executer(const std::string& l) {
             for (int i = 0; i < 512; i++)
                 if (const uint64_t k = vfx::g_notes[i]) x += format(" | %08x %s porte %u laissé %u : %d (verdict %d)", uint32_t(k >> 32), vfx::nomDe(uint32_t(k >> 32)).c_str(), uint32_t(k) >> 1, uint32_t(k) & 1, vfx::g_combien[i].load(), vfx::verdict(uint32_t(k >> 32)));
             return x;
+        }
+        if (v == "liste") {  // vfx liste <morceau de nom> : parmi tous ceux que le jeu a chargés
+            std::string q, x;
+            s >> q;
+            int n = 0, la = 0;
+            for (uint32_t i = 0; i < 20000; i++) if (const std::string nom = vfx::nomDuRang(i); !nom.empty()) if (n++, nom.find(q) != std::string::npos && ++la <= 400) x += " " + nom;
+            return format("%d chargés, %d trouvés :", n, la) + x;
         }
         if (int q; v == "anciens") return s >> q, vfx::g_anciens = q != 0, format("anciens %d", int(vfx::g_anciens));
         std::lock_guard<std::mutex> l(vfx::g_essaisVerrou);
