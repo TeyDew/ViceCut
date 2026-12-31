@@ -1338,10 +1338,11 @@ inline std::pair<int, int> ejecter(Prise& P) {
         const auto bout = bouts.find(arme);
         const auto poser = [&](uint32_t effet, float quand_, float recul, float cote, float montee) {
             vfx::Repere m;
+            vfx::Repere w{};
             if (bout != bouts.end()) {
                 Vec o, t;
                 placeEn(P.pistes[size_t(arme)], quand_, o, t);
-                const vfx::Repere w = vfx::repere(o, t);
+                w = vfx::repere(o, t);
                 const float x = recul > 0 ? (q->bout > 0 ? q->bout : bout->second.first) - recul : bout->second.first;
                 if (recul > 0) montee = montee > 0.6f ? 0.707f : 0, cote = montee > 0 ? 0.707f : 1.f; else montee = 0, cote = -1;  // les pistolets et les AK les jettent en biais, les autres à plat
                 for (int k = 0; k < 3; k++) {
@@ -1358,11 +1359,34 @@ inline std::pair<int, int> ejecter(Prise& P) {
             const uint32_t rien = 0xFFFFFFFF;  // comme le jeu les donne aux siennes
             e.facteurs[0] = e.facteurs[1] = 1, memcpy(&e.facteurs[2], &rien, 4), e.facteurs[3] = 100, e.sol = 0xFFFF;
             for (float& x : e.teinte) x = 1;
-            e.ou = vfx::dans(m.m, nullptr), e.dedans = vfx::dans(vfx::repere(Vec{}, Vec{}).m, nullptr);
-            neuves.emplace_back(e, quand_), neuves.back().meurt = quand_ + 0.1f;  // comme les vraies
+            e.ou = vfx::dans(m.m, bout != bouts.end() ? &w : nullptr), e.dedans = vfx::dans(vfx::repere(Vec{}, Vec{}).m, nullptr);
+            neuves.emplace_back(e, quand_), neuves.back().meurt = quand_ + 0.1f, neuves.back().arme = bout != bouts.end() ? arme : -1;  // comme les vraies
         };
         if (!la) poser(q->effet, quand + 0.045f, q->recul, std::sqrt(1 - q->montee * q->montee), q->montee), douilles++;
         if (!P.avecFlammes) poser(q->flamme, quand, 0, -0.976f, -0.218f), flammes++;
+    }
+    // Les vraies aussi suivent l'arme à chaque image, là où la prise l'a lue : une image derrière la main.
+    std::unordered_set<uint32_t> noms;
+    for (const auto& [quand, b] : P.tirs) if (const Douille* q = douilleDe(b.arme)) noms.insert(q->flamme), noms.insert(q->effet);
+    noms.erase(0);
+    for (vfx::Effet& e : P.particules) {
+        if (e.arme >= 0 || !noms.contains(e.effet)) continue;
+        if (e.porteur >= 0) { if (const Piste& p = P.pistes[size_t(e.porteur)]; p.arme && p.porteurArme >= 0) e.arme = std::exchange(e.porteur, -1); continue; }
+        for (auto it = std::lower_bound(P.tirs.begin(), P.tirs.end(), e.nait - 0.2f, [](const auto& c, float t) { return c.first < t; }); it != P.tirs.end() && it->first < e.nait + 0.1f && e.arme < 0; ++it) {
+            const Douille* const q = douilleDe(it->second.arme);
+            const int i = q && (q->flamme == e.effet || q->effet == e.effet) ? armeDuTir(P, it->second, it->first) : -1;
+            if (i < 0) continue;
+            Vec o, r;
+            placeEn(P.pistes[size_t(i)], e.nait, o, r);
+            if (decor::carre(e.ou.front().v.p, &o.x) < 0.8f * 0.8f) e.arme = i;
+        }
+        if (e.arme < 0) continue;
+        for (auto& c : e.ou) {
+            Vec o, r;
+            placeEn(P.pistes[size_t(e.arme)], c.t, o, r);
+            const vfx::Repere w = vfx::repere(o, r), m = vfx::hors(c.v, nullptr);
+            c.v = vfx::dans(m.m, &w);
+        }
     }
     P.particules.insert(P.particules.end(), std::make_move_iterator(neuves.begin()), std::make_move_iterator(neuves.end()));
     return {douilles, flammes};
@@ -1841,7 +1865,7 @@ inline void fusionner(Prise& P, Prise& Q, float a, int n) {
     P.o.insert(P.o.end(), Q.o.begin(), Q.o.end());
     for (vfx::Effet& x : Q.particules) {
         x.decaler(a), x.couche = n;
-        if (x.porteur >= 0) x.porteur += np;
+        for (int* k : {&x.porteur, &x.arme}) if (*k >= 0) *k += np;
         P.particules.push_back(std::move(x));
     }
     auto decaler = [a](auto& v) { for (auto& x : v) x.first += a; };
@@ -3480,6 +3504,54 @@ inline void placeEn(const Piste& p, float x, Vec& o, Vec& r) {
     const auto [a, b] = autour(p, x);
     if (bascule(p, a, b)) return void((o = vec(p.cles[a].p), r = vec(p.cles[a].r)));
     entre(p.cles[a], p.cles[b], x, o, r);
+}
+
+inline mains::Repere enRepere(const Vec& o, const Vec& r) {
+    mains::Repere x;
+    const Axes v = axes(r);
+    squelette::quaternion(v.m, x.q);
+    return x.p[0] = o.x, x.p[1] = o.y, x.p[2] = o.z, x;
+}
+inline void horsRepere(const mains::Repere& x, Vec& o, Vec& r) {
+    Axes v{};
+    for (int k = 0; k < 3; k++) {
+        const float u[3]{k == 0 ? 1.f : 0.f, k == 1 ? 1.f : 0.f, k == 2 ? 1.f : 0.f};
+        float z[3];
+        squelette::tourner(x.q, u, z);
+        for (int j = 0; j < 3; j++) v.m[j][k] = z[j];
+    }
+    o = {x.p[0], x.p[1], x.p[2], 0}, r = angles(v);
+}
+/// La place de P vue de celui qui le porte, Q, à l'instant X : chacun lu à l'image où il était vraiment avec l'autre (TARD, held_items.h).
+inline mains::Repere vuDe(const Prise& P, const Piste& p, const Piste& q, float x, int tard) {
+    const auto& l = P.images;
+    const auto ici = [&](std::ptrdiff_t k) {
+        const auto im = [&](int d) { return l[size_t(std::clamp<std::ptrdiff_t>(k + d, 0, std::ptrdiff_t(l.size()) - 1))]; };
+        Vec o, r, u, v;
+        placeEn(q, im(tard / 3 - 1), u, v), placeEn(p, im(tard % 3 - 1), o, r);
+        return mains::dans(enRepere(u, v), enRepere(o, r));
+    };
+    if (l.empty()) { Vec o, r, u, v; placeEn(q, x, u, v), placeEn(p, x, o, r); return mains::dans(enRepere(u, v), enRepere(o, r)); }
+    const std::ptrdiff_t k = std::max<std::ptrdiff_t>(std::upper_bound(l.begin(), l.end(), x) - l.begin() - 1, 0);
+    mains::Repere a = ici(k);
+    if (size_t(k) + 1 >= l.size() || x <= l[size_t(k)]) return a;
+    const mains::Repere b = ici(k + 1);
+    const float f = (x - l[size_t(k)]) / std::max(l[size_t(k) + 1] - l[size_t(k)], 1e-5f), s = a.q[0] * b.q[0] + a.q[1] * b.q[1] + a.q[2] * b.q[2] + a.q[3] * b.q[3] < 0 ? -1.f : 1.f;
+    float n = 0;
+    for (int i = 0; i < 3; i++) a.p[i] += (b.p[i] - a.p[i]) * f;
+    for (int i = 0; i < 4; i++) a.q[i] += (s * b.q[i] - a.q[i]) * f, n += a.q[i] * a.q[i];
+    for (float& i : a.q) i /= std::sqrt(n);
+    return a;
+}
+/// Une arme là où on la voit : dans la main ou le dos de celui qui la porte, pas à sa propre trace, qui traîne d'une image derrière lui.
+inline vfx::Repere surLui(const Prise& P, const Piste& arme, float x) {
+    Vec o, r;
+    if (arme.porteurArme < 0) return placeEn(arme, x, o, r), vfx::repere(o, r);
+    const Piste& q = P.pistes[size_t(arme.porteurArme)];
+    const mains::Repere e = vuDe(P, arme, q, x, mains::EnRetard);
+    placeEn(q, x, o, r);
+    horsRepere(mains::suite(enRepere(o, r), e.q, e.p), o, r);
+    return vfx::repere(o, r);
 }
 
 /// Au ralenti (la mort du joueur), le jeu endort un débris qui bouge à peine : une tôle appuyée contre la voiture restait pendue en l'air une fois la voiture
@@ -9236,15 +9308,18 @@ struct Lecteur {
         effetsLa = 0;
         for (size_t i = 0; i < P->particules.size(); i++) {
             vfx::Effet& e = P->particules[i];
-            const Piste* p = e.porteur >= 0 ? &P->pistes[size_t(e.porteur)] : nullptr;
+            const Piste* const arme = e.arme >= 0 ? &P->pistes[size_t(e.arme)] : nullptr;
+            const int sur = arme ? arme->porteurArme : e.porteur;
+            const Piste* p = sur >= 0 ? &P->pistes[size_t(sur)] : nullptr;
             const bool absent = g_cachees >> e.couche & 1 || (p && (p->joue < 0 || !acteurs[size_t(p->joue)].e || p->ecartee || (p->neuve && neuve::casse(e.effet))));
             if (absent && e.vie.phase == vfx::Vie::Absente) continue;
             la &= vfx::vivre(tab, e.vie, e.nait, e.meurt, e.net, !e.sansFin, y, absent ? -1e6f : tv, [&](float u, uint32_t tour) {
                 vfx::Repere r;
                 Vec o, w;
                 bool neuf = false;
-                if (p) placeEn(*p, u, o, w), r = vfx::repere(o, w);
-                return vfx::toucher(1, i, tour, e.effet, !e.sansFin, e.a(u, p ? &r : nullptr), neuf);
+                if (arme) r = surLui(*P, *arme, u);
+                else if (p) placeEn(*p, u, o, w), r = vfx::repere(o, w);
+                return vfx::toucher(1, i, tour, e.effet, !e.sansFin, e.a(u, p || arme ? &r : nullptr), neuf);
             }, duree);
             effetsLa += e.vie.phase == vfx::Vie::La;
         }
@@ -10243,12 +10318,6 @@ struct Lecteur {
         return nullptr;
     }
     float finDePiste(const Piste& p) const { return std::min(p.fin, P->duree); }
-    static mains::Repere enRepere(const Vec& o, const Vec& r) {
-        mains::Repere x;
-        const Axes v = axes(r);
-        squelette::quaternion(v.m, x.q);
-        return x.p[0] = o.x, x.p[1] = o.y, x.p[2] = o.z, x;
-    }
     /// Un objet par passage : l'ouverture d'un clip en laisse le temps.
     void chercherMains() {
         for (Acteur& a : acteurs) {
@@ -10301,6 +10370,8 @@ struct Lecteur {
             const float s = relier(p, P->pistes[size_t(i)], l);
             if (!l.empty() && s < mieux) mieux = s, p.liens = std::move(l), p.main_ = i;
         }
+        // Son porteur, de loin, n'a qu'une partie de ses os : elle le suit quand même, sans qu'un os le confirme.
+        if (p.main_ < 0 && p.arme && p.porteurArme >= 0) p.main_ = p.porteurArme, p.liens = {mains::Lien{p.debut - 0.1f, 1e9f, -1, {}, 0, mains::EnRetard}};
         if (p.main_ < 0) return false;
         // Rangé, jeté : le jeu l'a supprimé à sa dernière place, mais la prise ne s'en aperçoit qu'au balayage suivant. Entre les deux, un téléphone restait figé en
         // l'air pendant que la main partait.
@@ -10344,7 +10415,7 @@ struct Lecteur {
         };
         std::vector<std::pair<size_t, size_t>> restes{{i0, q.poses.size()}};
         float pire = 0;
-        for (int tour = 0; tour < 5 && !restes.empty(); tour++) {
+        for (int tour = 0; tour < (p.arme ? 16 : 5) && !restes.empty(); tour++) {
             const auto [a, b] = restes.back();
             restes.pop_back();
             if (b - a < 8 || q.poses[b - 1].t - q.poses[a].t < 0.3f) continue;
@@ -10357,13 +10428,17 @@ struct Lecteur {
             }
             mains::Lien l{};
             float r9[9]; std::fill_n(r9, 9, 9.f);
-            l.os = mains::chercher(w, l.ou, l.reste, l.tard, r9);
+            l.os = mains::chercher(w, l.ou, l.reste, l.tard, r9, p.arme ? mains::EnRetard : -1);
             if (g_direMains.size() < 20000 && l.os >= 0 && l.reste < 0.1f) {
                 char z[300];
                 snprintf(z, sizeof z, "objet %u par %u, %.2f-%.2f : %d témoins, os %d, reste %.1f mm%s | %.1f %.1f %.1f / %.1f %.1f %.1f / %.1f %.1f %.1f\n", p.id, q_.id, double(q.poses[a].t), double(q.poses[b - 1].t), int(w.size()), l.os, double(l.reste * 1000), (" " + std::to_string(l.tard)).c_str(), double(r9[0] * 1000), double(r9[1] * 1000), double(r9[2] * 1000), double(r9[3] * 1000), double(r9[4] * 1000), double(r9[5] * 1000), double(r9[6] * 1000), double(r9[7] * 1000), double(r9[8] * 1000));
                 g_direMains += z;
             }
-            if (l.os < 0 || l.reste > mains::SERRE) continue;
+            if (l.os < 0 || l.reste > mains::SERRE) {
+                // Autant dans le dos que dans la main : aucun des deux ne l'emporte, et l'arme restait à sa trace, une image derrière lui.
+                if (p.arme) restes.push_back({a, a + (b - a) / 2}), restes.push_back({a + (b - a) / 2, b});
+                continue;
+            }
             // Puis geste par geste : depuis quand, et jusqu'à quand.
             std::vector<mains::Repere> ici;
             size_t debut = size_t(-1), dernier = 0, plusTot = b, plusTard = a;
@@ -10389,6 +10464,11 @@ struct Lecteur {
             pire = std::max(pire, l.reste);
             restes.push_back({a, plusTot}), restes.push_back({plusTard, b});  // avant et après : peut-être dans l'autre main
         }
+        if (p.arme) {  // entre le dos et la main, aucun os ne la tient, mais elle est toujours sur lui
+            std::sort(liens.begin(), liens.end(), [](const auto& a, const auto& b) { return a.de < b.de; });
+            for (size_t i = liens.size(); i-- > 1;)
+                if (const float de = liens[i - 1].a, a = liens[i].de; a > de && a - de < 1.5f) liens.insert(liens.begin() + std::ptrdiff_t(i), mains::Lien{de, a, -1, {}, 0, mains::EnRetard});
+        }
         return pire;
     }
     /// À chaque image, une fois les gestes donnés : l'objet va où la main sera dessinée.
@@ -10405,23 +10485,23 @@ struct Lecteur {
             const mains::Lien* l = lienA(p, tv);
             const Acteur* q = l ? tenant(p.main_) : nullptr;
             const auto c = q ? corps.find(osDuCorps(P->pistes[size_t(p.main_)])) : corps.end();
-            if (c == corps.end()) continue;
-            const uint8_t* s = squelette::deGarde(q->e);
-            const squelette::Voulue* w = s ? squelette::g_banques[squelette::g_devant].chercher(s) : nullptr;
-            mains::Repere m;
-            if (!w || !mains::remonter(w->os.data(), std::min(w->n, int(w->os.size())), c->second, l->os, m)) continue;
+            if (!q || (l->os >= 0 && c == corps.end())) continue;
             Vec o = q->p, r = q->r;
             if (q->auto_ != -1 || !q->pose) placeA(P->pistes[size_t(p.main_)], o, r);  // assis : c'est son siège qui le tient
-            const mains::Repere ici = mains::suite(mains::suite(enRepere(o, r), m.q, m.p), l->ou.q, l->ou.p);
-            const float I[4]{ici.q[0], ici.q[1], ici.q[2], ici.q[3]};
-            Axes x{};
-            for (int k = 0; k < 3; k++) {
-                const float u[3]{k == 0 ? 1.f : 0.f, k == 1 ? 1.f : 0.f, k == 2 ? 1.f : 0.f};
-                float z[3];
-                squelette::tourner(I, u, z);
-                for (int j = 0; j < 3; j++) x.m[j][k] = z[j];
+            mains::Repere ici{}, m;
+            if (l->os >= 0) {
+                const uint8_t* s = squelette::deGarde(q->e);
+                const squelette::Voulue* w = s ? squelette::g_banques[squelette::g_devant].chercher(s) : nullptr;
+                if (!w || !mains::remonter(w->os.data(), std::min(w->n, int(w->os.size())), c->second, l->os, m)) continue;
+                ici = mains::suite(mains::suite(enRepere(o, r), m.q, m.p), l->ou.q, l->ou.p);
             }
-            poser(a, {ici.p[0], ici.p[1], ici.p[2], 0}, angles(x), true);
+            if (p.arme) {  // la place exacte de la prise, tant qu'elle s'accorde avec la main dessinée : un fusil bouge d'un centimètre dans la main qui court
+                const mains::Repere e = vuDe(*P, p, P->pistes[size_t(p.main_)], tv, l->tard), vraie = mains::suite(enRepere(o, r), e.q, e.p);
+                if (l->os < 0 && mains::loin(e, {}) > 1.2f) continue;  // lâchée
+                if (l->os < 0 || mains::loin(vraie, ici) < mains::TENU) ici = vraie;
+            }
+            Vec u, v;
+            horsRepere(ici, u, v), poser(a, u, v, true);
             a.enMain = images, mainsPosees++;
         }
     }

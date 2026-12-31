@@ -897,6 +897,7 @@ bool vivre(const Tableau& t, Vie& v, float nait, float meurt, bool net, bool une
 struct Effet {
     uint32_t effet = 0;
     int porteur = -1;           // sa piste, -1 : le décor
+    int arme = -1;              // la piste de l'arme dont il sort (flamme, douille) : il la suit, dans la main qui la tient
     int couche = 0;             // de quelle piste ajoutée il est, 0 : du clip
     float nait = 0, meurt = 1e9f;
     bool net = false, sansFin = true;

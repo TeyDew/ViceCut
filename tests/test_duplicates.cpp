@@ -145,11 +145,50 @@ int main() {
         ejecter(Q);
         bool bon = Q.particules.size() == 10;
         for (const vfx::Effet& x : Q.particules) {
-            const auto& r = x.ou.front().v;
+            const vfx::Repere arme = surLui(Q, Q.pistes[1], x.nait);
+            const auto r = vfx::dans(vfx::hors(x.ou.front().v, &arme).m, nullptr);
             const bool flamme = x.effet == vfx::joaat("weap_muz_mg_compensator_2");
             bon &= std::fabs(r.p[0] - 4 - vite * x.nait - (flamme ? long_ : 0.024f)) < 0.002f && std::fabs(r.p[1] - 7) < 0.002f && std::fabs(r.p[2] - 1.062f) < 0.002f && r.a[0] > 32000 && (flamme ? r.a[4] > 32000 : r.a[4] < -32000);
         }
         verifier(bon, "la flamme et la douille sortent de l'arme, pas du depart de la balle");
+    }
+    // Il court en tirant : la prise lit son corps une image avant l'arme. Rejouées, l'arme et sa flamme sont dans sa main à chaque image, une vraie flamme aussi.
+    for (const bool gardees : {false, true}) {
+        constexpr float PAS = 0.02f, VITE = 7;
+        Prise Q;
+        Q.duree = 3, Q.avecEffets = true, Q.avecDouilles = Q.avecFlammes = gardees;
+        Piste q, w;
+        q.genre = prise::Ped, q.fin = 3, q.id = 1, w.genre = prise::Objet, w.fin = 3, w.id = 2, w.arme = 0x298D4E30, w.porteurArme = 0, w.nomsArme.push_back({0, w.arme});
+        for (int k = 0; k < 150; k++) {
+            const float t = PAS * float(k);
+            Q.images.push_back(t), q.cles.push_back(Cle{t, {VITE * t, 0, 0}, {0, 0, 0}}), w.cles.push_back(Cle{t, {VITE * (t - PAS) + 0.3f, 0, 0.4f}, {0, 0, 0}});
+        }
+        Q.parId[1] = 0, Q.pistes.push_back(q), Q.pistes.push_back(w);
+        tirs::BlocTir b{};
+        b.id = 1, b.genre = tirs::BALLE, b.arme = w.arme, b.a[0] = VITE + 0.3f + 0.374f, b.a[2] = 0.462f, b.b[0] = b.a[0] + 40, b.b[2] = 0.462f;
+        Q.tirs.push_back({1, b});
+        if (gardees) {
+            vfx::BlocEffet e{};
+            e.effet = vfx::joaat("weap_muz_mg_compensator_2");
+            for (int k = 0; k < 4; k++) {
+                const float t = 1.02f + PAS * float(k);
+                vfx::Repere m = vfx::repere(Vec{VITE * (t - PAS) + 0.674f, 0, 0.462f}, Vec{});
+                e.ou = vfx::dans(m.m, nullptr);
+                if (!k) Q.particules.emplace_back(e, t); else Q.particules.back().ou.push_back({t, e.ou});
+            }
+            Q.particules.back().meurt = 1.1f;
+        }
+        ejecter(Q);
+        bool bon = !Q.particules.empty(), vue = false;
+        for (const vfx::Effet& x : Q.particules) {
+            if (x.effet != vfx::joaat("weap_muz_mg_compensator_2")) continue;
+            vue = true;
+            for (float t = x.nait; t < x.nait + 0.09f; t += 0.007f) {
+                const vfx::Repere arme = surLui(Q, Q.pistes[1], t), r = vfx::hors(x.ou.front().v, &arme);
+                bon &= std::fabs(arme.m[12] - VITE * t - 0.3f) < 0.002f && std::fabs(r.m[12] - VITE * t - 0.674f) < 0.002f && std::fabs(r.m[14] - 0.462f) < 0.002f;
+            }
+        }
+        verifier(bon && vue, gardees ? "une vraie flamme suit l'arme de celui qui court" : "une flamme posee suit l'arme de celui qui court");
     }
     // L'arme d'un policier, ramassée par le joueur à 6 s : une piste pour chacun, et les autres gardent leur rang.
     {

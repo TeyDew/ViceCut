@@ -13,7 +13,9 @@ namespace mains {
 using squelette::Os;
 struct Repere { float q[4], p[3]; };
 /// De DE à A, il est tenu par l'os OS, à cette place dans son repère. RESTE : de combien il s'en écarte d'habitude, dans la prise.
-struct Lien { float de, a; int os; Repere ou; float reste; int tard; };
+struct Lien { float de, a; int os; Repere ou; float reste; int tard; };  // OS à -1 : entre deux places, une arme que l'on dégaine
+/// La position d'un corps est lue une image avant ses os et avant l'arme qu'il porte : EnRetard dit cette image-là, comme TARD.
+constexpr int EnRetard = 1;
 /// Un instant de la prise : tous les os du corps, et l'objet, dans le repère du personnage. OBJET[1] : celui que la prise n'a lu qu'à l'image d'après.
 struct Temoin { float t; std::vector<Repere> os; std::vector<char> la; Repere objet[9]; };
 
@@ -84,15 +86,15 @@ inline Repere habituelle(const std::vector<Repere>& v) {
 inline float g_angle = 0.1f;
 constexpr float TENU = 0.05f;    // au-delà, il n'est plus dans cette main
 constexpr float SERRE = 0.025f;  // d'habitude, il ne s'en écarte pas de plus
-/// L'os qui le tient pendant ces témoins, à l'heure (TARD faux) ou lu une image trop tard ; -1 : aucun.
-inline int chercher(const std::vector<Temoin>& w, Repere& ou, float& reste, int& tard, float* tous9 = nullptr) {
+/// L'os qui le tient pendant ces témoins, et avec quel retard ; -1 : aucun. SEUL : le seul retard à essayer, -1 pour tous.
+inline int chercher(const std::vector<Temoin>& w, Repere& ou, float& reste, int& tard, float* tous9 = nullptr, int seul = -1) {
     int mieux = -1;
     reste = 1e9f;
     if (w.size() < 6) return -1;
     std::vector<Repere> v;
     std::vector<float> d;
     for (size_t os = 0; os < w[0].os.size(); os++)
-        for (int e = 0; e < 9; e++) {
+        for (int e = std::max(seul, 0); e < (seul < 0 ? 9 : seul + 1); e++) {
             v.clear(), d.clear();
             for (const Temoin& x : w) if (os < x.la.size() && x.la[os]) v.push_back(dans(x.os[os], x.objet[e]));
             if (v.size() < 6 || v.size() * 10 < w.size() * 7) continue;
