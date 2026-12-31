@@ -5658,16 +5658,19 @@ struct Lecteur {
         }
         return loin_;
     }
+    /// Le rendre au jeu le dégèle dans l'appel même. Une remorque ainsi libre tombait dès que le temps coulait, et le jeu plantait sur le chargement qu'il en retirait.
+    static void garderFige(const Acteur& a) { if (a.gele) vh::appel(jeu::FREEZE_ENTITY_POSITION, a.e, true); }
     void laisser(Acteur& a) {
         Entite x = a.e;  // la fonction efface la poignée qu'on lui passe
         vh::appel(a.genre ? jeu::SET_VEHICLE_AS_NO_LONGER_NEEDED : jeu::SET_PED_AS_NO_LONGER_NEEDED, &x);
+        garderFige(a);
         a.rendu = true, rendus++, gardes += population::mettre(a.e, population::Rediffusion);  // sinon le jeu le retire bientôt
     }
     bool reprendre(Acteur& a) {
         if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, a.e) || squelette::sansCorps(a.e)) return false;  // perdus() s'en occupe
         population::mettre(a.e, population::Passant);
         g_passees.insert(cle(a.e));
-        if (prendre(a.e, L"reprise")) return rappeles++, a.rendu = false, true;
+        if (prendre(a.e, L"reprise")) return garderFige(a), rappeles++, a.rendu = false, true;
         population::mettre(a.e, population::Rediffusion);
         return false;
     }
@@ -5945,6 +5948,7 @@ struct Lecteur {
             else if (!vide && place::lire(a.e, p, r)) continue;
             if (vide) {  // on ne le touche plus : caché, laissé au jeu, et un autre joue son rôle, sans être rendu cette fois
                 montrer(a, false), population::mettre(a.e, population::Passant), retenirFragile(a.modele), vides++;
+                if (a.gele) geles.push_back(a.e);
                 wchar_t u[120];
                 swprintf(u, 120, L"un véhicule rendu au jeu a perdu son corps : modèle %llx, gardé par ViceCut désormais", (unsigned long long)a.modele);
                 journal(u);
