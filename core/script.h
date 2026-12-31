@@ -483,7 +483,7 @@ inline std::string executer(const std::string& l) {
     if (o == "coups") {  // les coups de feu du clip : refaits, faute d'arme en main, et ceux du vrai monde retenus
         if (!lecture::g_l) return "aucune lecture";
         const auto& l = *lecture::g_l;
-        return format("%ld tirés, %ld sans l'arme en main, %d passés, %ld retenus, %ld marques posées, %ld perdues", l.tirsLa, l.tirsSansArme, int(l.tirsFaits), tirs::g_retenus.load(), l.impactsLa, l.impactsPerdus);
+        return format("%ld tirés, dont %ld sans l'arme en main, %d passés, %ld retenus, %ld marques posées, %ld perdues", l.tirsLa, l.tirsSansArme, int(l.tirsFaits), tirs::g_retenus.load(), l.impactsLa, l.impactsPerdus);
     }
     if (o == "marche") return format("raisons %d ; figé %d", lecture::g_l ? lecture::g_l->pourquoiMarche : -1, int(vfx::g_fige));  // ce qui garde le temps en marche à l'arrêt
     if (o == "fil") {  // fil <bits> : essai ; bit 0 : le pied du rétroviseur part avec lui ; bit k+1 : son os k reste au pied

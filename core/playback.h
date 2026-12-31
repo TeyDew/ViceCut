@@ -9359,25 +9359,27 @@ struct Lecteur {
             if (tirsRetenus++ < 20 && journal) journal(L"tir retenu, son tireur est incomplet : piste " + std::to_wstring(P->pistes[size_t(q->second)].id));
             return;
         }
-        if (vh::appel<uint32_t>(jeu::GET_PED_CURRENT_HELD_WEAPON, a.e) != b.arme) return void(tirsSansArme++);
-        const Entite w = vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, a.e, 0);
-        if (!w) return void(tirsSansArme++);
-        if (!a.munitions && (a.munitions = vh::appel<uint32_t>(jeu::GET_CURRENT_PED_WEAPON_AMMO_TYPE, a.e, w)) != 0) a.balles0 = vh::appel<int>(jeu::GET_PED_AMMO_BY_TYPE, a.e, a.munitions);
-        if (a.munitions && a.balles0 < 50) vh::appel(jeu::SET_PED_AMMO_BY_TYPE, a.e, a.munitions, 50, RAISON);
-        vh::appel<bool>(jeu::REFILL_AMMO_IN_CURRENT_PED_WEAPON, a.e);
+        // Une arme refaite à part n'est pas dans sa main : sans elle, les trous venaient de la prise mais ni les étincelles, ni la poussière. La balle part seule.
+        const Entite w = vh::appel<uint32_t>(jeu::GET_PED_CURRENT_HELD_WEAPON, a.e) == b.arme ? vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, a.e, 0) : Entite{};
+        if (!w && !place::g_resoudre) return void(tirsSansArme++);
+        if (w && !a.munitions && (a.munitions = vh::appel<uint32_t>(jeu::GET_CURRENT_PED_WEAPON_AMMO_TYPE, a.e, w)) != 0) a.balles0 = vh::appel<int>(jeu::GET_PED_AMMO_BY_TYPE, a.e, a.munitions);
+        if (w && a.munitions && a.balles0 < 50) vh::appel(jeu::SET_PED_AMMO_BY_TYPE, a.e, a.munitions, 50, RAISON);
+        if (w) vh::appel<bool>(jeu::REFILL_AMMO_IN_CURRENT_PED_WEAPON, a.e);
         // Le point visé est souvent le point touché lui-même : la balle s'y arrêtait sans rien toucher, donc sans poussière ni étincelles.
         float d[3]{b.b[0] - b.a[0], b.b[1] - b.a[1], b.b[2] - b.a[2]};
         const float l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), k = l > 0.1f ? 1.5f / l : 0;
+        float de[3]{b.a[0], b.a[1], b.a[2]};
         if (place::g_resoudre) {
             // Elle part d'où elle était partie. Celle qui a frôlé quelqu'un part juste devant ce qu'elle a fini par toucher : plus personne sur son chemin.
-            float de[3]{b.a[0], b.a[1], b.a[2]};
             if (l > 0.5f && manquee(quand, b)) {
                 tirsManques++;
                 for (int j = 0; j < 3; j++) de[j] = b.b[j] - d[j] * 0.25f / l;
             }
             tirs::permettre(place::g_resoudre(&a.e), de);
         }
-        vh::appel(jeu::SHOOT_TRIGGER_AT_COORDS, a.e, Vec{b.b[0] + d[0] * k, b.b[1] + d[1] * k, b.b[2] + d[2] * k}, true, 0.0f, 0, 1.0f);
+        const Vec vers{b.b[0] + d[0] * k, b.b[1] + d[1] * k, b.b[2] + d[2] * k};
+        if (w) vh::appel(jeu::SHOOT_TRIGGER_AT_COORDS, a.e, vers, true, 0.0f, 0, 1.0f);
+        else vh::appel(jeu::SHOOT_SINGLE_BULLET_BETWEEN_COORDS, Vec{de[0], de[1], de[2]}, vers, 0, true, b.arme, a.e, false, -1.0f, true), tirsSansArme++;
         dernierTir = GetTickCount64(), tirsLa++;
         a.tireA = vh::appel<int>(jeu::GET_GAME_TIMER), a.garde = true, a.gardeDit = a.allegeDit = false;
         if (P->avecImpacts && !P->tournage) ::rayures::g_sansDecor = 30;
@@ -9528,7 +9530,7 @@ struct Lecteur {
         for (const Acteur& a : acteurs)
             if (a.munitions && !a.cree && a.e && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, a.e)) vh::appel(jeu::SET_PED_AMMO_BY_TYPE, a.e, a.munitions, a.balles0, RAISON);
         if (maxMis >= 0 && vh::appel<int>(jeu::GET_MAX_WANTED_LEVEL) == maxMis) vh::appel(jeu::SET_MAX_WANTED_LEVEL, maxRecherche);
-        if (journal) journal(L"coups de feu : " + std::to_wstring(tirsLa) + L" tirés, " + std::to_wstring(tirsSansArme) + L" sans l'arme en main, " + std::to_wstring(P->tirs.size()) + L" dans la prise ; recherche au plus " + std::to_wstring(maxRecherche));
+        if (journal) journal(L"coups de feu : " + std::to_wstring(tirsLa) + L" tirés, dont " + std::to_wstring(tirsSansArme) + L" sans l'arme en main, " + std::to_wstring(P->tirs.size()) + L" dans la prise ; recherche au plus " + std::to_wstring(maxRecherche));
     }
 
     void instant() { tv = t < P->duree ? t : std::nextafter(P->duree, 0.f); }  // la dernière image reste à l'écran
