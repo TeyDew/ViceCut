@@ -2466,9 +2466,12 @@ inline void retenirFragile(uint64_t modele) {
 inline std::unordered_map<uint64_t, ULONGLONG> g_refuses;
 inline std::deque<Entite> g_nees;  // nos dernières créations
 inline int g_refus = 0, g_deSuite = 0;
+/// Ceux qui venaient de tirer quand le clip s'est fermé : cachés, ils partent à cette heure du jeu (Lecteur::garderTireurs).
+inline std::vector<std::pair<Entite, int>> g_tireurs;
+inline bool tireurTenu(uint64_t k) { return std::any_of(g_tireurs.begin(), g_tireurs.end(), [&](const auto& x) { return prise::Enregistreur::cle(x.first) == k; }); }
 inline Entite notre(const Entite& sauf) {
     for (auto it = g_nees.rbegin(); it != g_nees.rend(); ++it)
-        if (!(*it == sauf) && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, *it) && vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, *it)) return *it;
+        if (!(*it == sauf) && !tireurTenu(prise::Enregistreur::cle(*it)) && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, *it) && vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, *it)) return *it;
     return {};
 }
 inline bool rompre(const Entite& sauf) {
@@ -2498,6 +2501,11 @@ inline bool supprimer(Entite e) {
     Entite x = e;
     vh::appel(jeu::DELETE_ENTITY, &x);
     return !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e);
+}
+inline void laisserTireurs() {
+    if (g_tireurs.empty()) return;
+    const int m = vh::appel<int>(jeu::GET_GAME_TIMER);
+    std::erase_if(g_tireurs, [&](const auto& x) { return m >= x.second && (supprimer(x.first) || m > x.second + 30000); });
 }
 /// Un script du jeu retient la voiture du joueur et la recrée à son retour d'un clip lointain, même si elle n'est jamais partie : les deux se
 /// chevauchaient et s'abîmaient. Celle qui n'y était pas avant, au même modèle et à la même plaque, est de trop si le joueur est dans l'autre.
@@ -3040,6 +3048,8 @@ struct Acteur {
     ULONGLONG ne = 0, montreA = 0;  // quand il est arrivé ; quand on l'a montré
     ULONGLONG vuDe = 0, vuA = 0;    // de laquelle de ces deux fois le jeu l'a fait apparaître, et quand
     bool gele = false, gele0 = false, sansGel = false;
+    int tireA = -1;                 // son dernier coup de feu, à l'horloge du jeu
+    bool garde = false, gardeDit = false;  // les témoins de ce coup de feu pensent encore à lui (garderTireurs)
     ULONGLONG grossierDe = 0;       // depuis quand il attend ses détails, à l'arrêt
     int sansOs = 0;                 // un objet : depuis combien de passages on attend son squelette
     int tetu = 0;                   // images de suite où il n'est pas resté là où on l'a mis
@@ -4853,7 +4863,7 @@ struct Lecteur {
     void renouveler() {
         for (size_t v = 0; v < acteurs.size(); v++) {
             Acteur& a = acteurs[v];
-            if (!std::exchange(a.aRefaire, false) || !a.e || !a.cree) continue;
+            if (a.garde || !std::exchange(a.aRefaire, false) || !a.e || !a.cree) continue;
             for (Piste& q : P->pistes) {
                 if (q.doublure == int(v)) q.doublure = -1, q.demandeeD = false;
                 if (q.acteur == int(v)) q.retenter = q.perdu = 0;
@@ -5593,6 +5603,29 @@ struct Lecteur {
                 occupes[size_t(p.acteur)] = 1;
                 if (p.debut > t && p.genre == prise::Objet) promis[size_t(p.acteur)] = std::min(promis[size_t(p.acteur)], loinDe(vec(p.cles.front().p)) + A_VENIR);
             }
+        for (size_t k = 0; k < acteurs.size(); k++) if (acteurs[k].garde && !std::exchange(occupes[k], char(1))) direGarde(acteurs[k], L"libre pour un autre rôle");
+    }
+    /// Un témoin réagit à un coup de feu quelques instants après, et le jeu relit alors son auteur : allégé ou en train de partir, il faisait tomber le jeu
+    /// (game+0x4EDB736), une seconde après un saut. Ceux qui viennent de tirer, et leur véhicule, ne sont donc ni rendus, ni réemployés, ni supprimés.
+    /// Compté à l'horloge du jeu : à l'arrêt, les témoins ne réagissent pas non plus. La durée est un choix, le délai du jeu n'est pas connu.
+    static constexpr int REACTION = 8000;
+    static constexpr size_t TIREURS = 16;
+    int gardesDits = 0;
+    static bool aTireIlYAPeu(const Acteur& a, int m) { return a.cree && a.e && a.genre == prise::Ped && a.tireA >= 0 && m >= a.tireA && m - a.tireA < REACTION; }
+    void garderTireurs() {
+        const int m = vh::appel<int>(jeu::GET_GAME_TIMER);
+        std::vector<Acteur*> v;
+        for (Acteur& a : acteurs) if (a.garde = false, aTireIlYAPeu(a, m)) v.push_back(&a);
+        std::sort(v.begin(), v.end(), [](const Acteur* x, const Acteur* y) { return x->tireA > y->tireA; });
+        if (v.size() > TIREURS) v.resize(TIREURS);
+        for (Acteur* a : v) {
+            a->garde = true;
+            if (a->auto_ >= 0) acteurs[size_t(a->auto_)].garde = true;
+        }
+    }
+    void direGarde(Acteur& a, const wchar_t* quoi) {
+        if (std::exchange(a.gardeDit, true) || !journal || gardesDits++ >= 40) return;
+        journal(std::wstring(a.genre == prise::Ped ? L"tireur récent" : L"véhicule d'un tireur récent") + L" gardé, il allait être " + quoi);
     }
     /// Le jeu ne laisse à un script que 120 personnages et 98 véhicules. Quand on s'en approche, les plus loin de la caméra
     /// lui sont rendus : ils restent là, figés et conduits par la prise comme les autres, mais ne comptent plus. S'il en
@@ -5649,13 +5682,16 @@ struct Lecteur {
     }
     /// Celui que l'on tient et qui est le plus loin des endroits où la caméra est, ou sera bientôt.
     Acteur* aLaisser(int g, const Vec& bientot) {
-        Acteur* loin_ = nullptr;
-        float d = -1;
+        Acteur *loin_ = nullptr, *garde_ = nullptr;
+        float d = -1, dGarde = -1;
         for (Acteur& a : acteurs) {
             if (!a.cree || !a.e || a.rendu || a.doublure || a.loge || a.genre != g || fragiles.count(a.modele)) continue;
             // Rendu, le jeu le retire vite, même dans l'image à 150 m : pendant un export, ceux qu'elle ne montre pas partent les premiers.
-            if (const float x = film::g_ouvert ? loinDe(a.p) : presDe(a.p, bientot); x > d) d = x, loin_ = &a;
+            const float x = film::g_ouvert ? loinDe(a.p) : presDe(a.p, bientot);
+            if (a.garde) { if (x > dGarde) dGarde = x, garde_ = &a; }
+            else if (x > d) d = x, loin_ = &a;
         }
+        if (garde_ && dGarde > d) direGarde(*garde_, L"rendu au jeu");
         return loin_;
     }
     /// Le rendre au jeu le dégèle dans l'appel même. Une remorque ainsi libre tombait dès que le temps coulait, et le jeu plantait sur le chargement qu'il en retirait.
@@ -5733,7 +5769,7 @@ struct Lecteur {
     }
     /// Fait de la place : l'acteur créé qui sert depuis le plus longtemps à rien s'en va.
     int departs = 0;  // depuis le début de ce passage
-    bool retenu(const Acteur& a) const { return (g_essai & 32) && GetTickCount64() - a.ne < 1500; }
+    bool retenu(const Acteur& a) const { return a.garde || ((g_essai & 32) && GetTickCount64() - a.ne < 1500); }
     bool place(int g) {
         if ((g_essai & 64) || ((g_essai & 16) && departs >= 2)) return false;
         int v = -1;
@@ -9210,13 +9246,17 @@ struct Lecteur {
         }
         return true;
     }
-    long tirsManques = 0;
+    long tirsManques = 0, tirsRetenus = 0;
     void tirer(float quand, const tirs::BlocTir& b) {
         if (b.genre != tirs::BALLE) return;  // une grenade, une roquette : la vraie ferait de vrais dégâts
         const auto q = P->parId.find(b.id);
         const int n = q == P->parId.end() ? -1 : P->pistes[size_t(q->second)].joue;
         if (n < 0 || !acteurs[size_t(n)].e) return;
         Acteur& a = acteurs[size_t(n)];
+        if (a.cree && ((a.rendu && !reprendre(a)) || !allure::complet(a.e))) {  // rendu au jeu, il a pu perdre de quoi tirer
+            if (tirsRetenus++ < 20 && journal) journal(L"tir retenu, son tireur est incomplet : piste " + std::to_wstring(P->pistes[size_t(q->second)].id));
+            return;
+        }
         if (vh::appel<uint32_t>(jeu::GET_PED_CURRENT_HELD_WEAPON, a.e) != b.arme) return void(tirsSansArme++);
         const Entite w = vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, a.e, 0);
         if (!w) return void(tirsSansArme++);
@@ -9237,6 +9277,7 @@ struct Lecteur {
         }
         vh::appel(jeu::SHOOT_TRIGGER_AT_COORDS, a.e, Vec{b.b[0] + d[0] * k, b.b[1] + d[1] * k, b.b[2] + d[2] * k}, true, 0.0f, 0, 1.0f);
         dernierTir = GetTickCount64(), tirsLa++;
+        a.tireA = vh::appel<int>(jeu::GET_GAME_TIMER), a.garde = true, a.gardeDit = false;
         if (P->avecImpacts && !P->tournage) ::rayures::g_sansDecor = 30;
     }
     /// Les marques dans le sol, les murs et les objets reviennent chacune à son instant, qu'on ait vu la balle partir ou qu'on arrive d'un saut.
@@ -9665,7 +9706,7 @@ struct Lecteur {
         LARGE_INTEGER et = x0;
         if (tics % 16 == 0) recycler();
         chronoTic(0, et);
-        demander(), chronoTic(1, et);
+        garderTireurs(), demander(), chronoTic(1, et);
         if (!P->tournage) costumer();
         chronoTic(2, et);
         if (P->tournage || P->cams.empty()) foyer::lacher();
@@ -10313,6 +10354,13 @@ struct Lecteur {
             if (!supprimer(e)) restes++, vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), aRetirer.push_back(e);
         }
         enTrop.clear();
+        const int horloge = vh::appel<int>(jeu::GET_GAME_TIMER);
+        for (Acteur& a : acteurs)
+            if (aTireIlYAPeu(a, horloge) && !a.rendu) {
+                lever(a), vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, false), vh::appel(jeu::FREEZE_ENTITY_POSITION, a.e, true);
+                g_tireurs.push_back({a.e, horloge + REACTION}), a.e = {};
+                if (journal && gardesDits++ < 40) journal(L"tireur récent gardé, caché, après la fermeture");
+            }
         const Entite temoin = notre(Entite{});
         for (int tour_ = 0; tour_ < 4; tour_++)
             for (Acteur& a : acteurs)
@@ -10674,9 +10722,9 @@ inline void tenirSansGarde(bool ouvert) {
     if (ouvert || g_l || g_retour.actif) nom::noter();
     else if (!nom::g_noms.empty())
         if (const int n = nom::rendre(vh::appel<Entite>(jeu::PLAYER_PED_ID)); n && journal) journal(L"ViceHook a changé de script en cours de route : le joueur rendu aussi au nom de " + std::to_wstring(n) + L" autre(s)");
-    allure::ticTenues(), g_nettoyage.tic();
-    g_oublies.tic([](uint64_t k) { return (g_l && g_l->parEntite.count(k) != 0) || (g_retour.temoin && prise::Enregistreur::cle(g_retour.temoin) == k); });
-    balayer([](uint64_t k) { return g_l && g_l->parEntite.count(k) != 0; });
+    allure::ticTenues(), g_nettoyage.tic(), laisserTireurs();
+    g_oublies.tic([](uint64_t k) { return tireurTenu(k) || (g_l && g_l->parEntite.count(k) != 0) || (g_retour.temoin && prise::Enregistreur::cle(g_retour.temoin) == k); });
+    balayer([](uint64_t k) { return tireurTenu(k) || (g_l && g_l->parEntite.count(k) != 0); });
     if (!ouvert && !g_l) g_nettoyage.suivre(vh::appel<Entite>(jeu::PLAYER_PED_ID));
     if (ouvert || g_l) oisif::tic();  // jamais de vue d'inactivité dans l'éditeur
     memoire::g_actif = g_l != nullptr;

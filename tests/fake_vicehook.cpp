@@ -12,6 +12,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -44,6 +45,16 @@ std::map<uint32_t, std::array<float, 4>> g_effets;  // la force, puis celle de c
 uint32_t g_meteo = 0;
 int g_camera = 0, g_cree = 0, g_supprime = 0, g_heure = -1;
 uint64_t modele(uint64_t e) { return 0x5A5A00000000ull | (0xAB000000u + e); }
+// FAUX_ALLEGE : un personnage rendu perd ses fiches ; repris, il les retrouve au bout de tant de millisecondes (-1 : jamais).
+const int g_allege = [] { wchar_t t[16]{}; return GetEnvironmentVariableW(L"FAUX_ALLEGE", t, 16) ? _wtoi(t) : 0; }();
+std::map<uint64_t, ULONGLONG> g_entierA;  // allégés : quand ils redeviennent entiers, 0 s'ils sont encore rendus
+int g_tirsFautifs = 0, g_alleges = 0, g_rappeles = 0;
+bool pedEntier_(uint64_t e) { const auto it = g_entierA.find(e); return it == g_entierA.end() || (it->second && GetTickCount64() >= it->second); }
+// FAUX_STRICT : l'horloge du jeu ralentit avec lui, et des témoins repensent à chaque coup de feu 0,3, 1,5 et 3 s de jeu plus tard (délais supposés).
+// Le vrai jeu tombe si le tireur existe encore sans être entier.
+double g_horloge = 0;
+std::vector<std::pair<uint64_t, double>> g_temoins;
+int g_reactions = 0, g_chutes = 0, g_absents = 0;
 bool existe(uint64_t e) {
     if (g_partis.count(e)) return false;
     return g_crees.count(e) || (e >= 1000 && e < 1010) || (e >= 1100 && e < 1105) || (e >= 1200 && e < 1220) || (e >= 1300 && e < 1310);
@@ -55,11 +66,21 @@ void WINAPI entree(void* p) {
     s->mort = true;
     for (;;) SwitchToFiber(g_tic);
 }
+DWORD g_filDuJeu = 0;
+std::atomic<long> g_horsScript{0};  // FAUX_STRICT : les appels refusés, comme le vrai, parce qu'ils ne viennent pas d'un script
+const bool g_strict = GetEnvironmentVariableW(L"FAUX_STRICT", nullptr, 0) > 0;
 DWORD WINAPI boucle(void*) {
-    g_tic = ConvertThreadToFiber(nullptr);
+    g_tic = ConvertThreadToFiber(nullptr), g_filDuJeu = GetCurrentThreadId();
     for (;;) {
         Sleep(16);
         std::lock_guard<std::mutex> l(g_verrou);
+        static ULONGLONG vu = GetTickCount64();
+        const ULONGLONG ici = GetTickCount64();
+        g_horloge += double(ici - std::exchange(vu, ici)) * g_echelle / 1000;
+        std::erase_if(g_temoins, [](const auto& x) {
+            if (g_horloge < x.second) return false;
+            return g_reactions++, g_chutes += existe(x.first) && !pedEntier_(x.first), g_absents += !existe(x.first), true;
+        });
         for (Script* s : g_scripts) {
             if (s->mort || GetTickCount64() < s->reveil) continue;
             if (!s->fibre) s->fibre = CreateFiber(1 << 20, entree, s);
@@ -98,6 +119,7 @@ __declspec(dllexport) void nativePush64(uint64_t c) {
 }
 __declspec(dllexport) uint64_t* nativeCall() {
     g_appels++;
+    if (g_strict && (!g_courant || GetCurrentThreadId() != g_filDuJeu)) { g_horsScript++; return g_ret; }
     // Un petit monde : personnages 1000 à 1009 (1000 : le joueur, au volant du véhicule 1100), véhicules 1100 à 1104,
     // objets 1200 à 1219. Les personnages et le premier véhicule tournent en rond, le reste ne bouge pas.
     auto a = [](size_t i) { return i < g_args.size() ? g_args[i] : 0; };
@@ -109,8 +131,8 @@ __declspec(dllexport) uint64_t* nativeCall() {
     switch (g_id) {
     case 0x53E25C7ADC65CCAE: { Posee& q = g_posees[e]; lireV(2, q.p); q.place = true; break; }     // SET_ENTITY_COORDS_NO_OFFSET
     case 0x0121BBE16337CEB2: { Posee& q = g_posees[e]; lireV(2, q.r); q.tourne = true; break; }    // SET_ENTITY_ROTATION
-    case 0xC9AB631CDA6A22BD: case 0xBE729DC69D64058B: { uint64_t* x = reinterpret_cast<uint64_t*>(e); g_laches += int(g_tenues.erase(*x)); *x = 0; break; }  // rendu au jeu
-    case 0xF7D1A79123E63D77: if (g_crees.count(e)) g_tenues.insert(e); break;                     // repris
+    case 0xC9AB631CDA6A22BD: case 0xBE729DC69D64058B: { uint64_t* x = reinterpret_cast<uint64_t*>(e); g_laches += int(g_tenues.erase(*x)); if (g_allege && g_crees.count(*x) && g_genre[*x] == 0) g_entierA[*x] = 0, g_alleges++; *x = 0; break; }  // rendu au jeu
+    case 0xF7D1A79123E63D77: if (g_crees.count(e)) { g_tenues.insert(e); if (auto it = g_entierA.find(e); it != g_entierA.end() && !it->second && g_allege > 0) it->second = GetTickCount64() + ULONGLONG(g_allege), g_rappeles++; } break;                     // repris
     case 0xB24B442EEC7E6F09: g_ret[0] = g_tenues.count(e); break;
     case 0xEC63BA54940423B9: g_ret[0] = 1; break;  // HAS_COLLISION_LOADED_AROUND_POSITION
     case 0xD1F0E9882BD42914: g_ret[0] = existe(e); break;                                         // DOES_ENTITY_EXIST
@@ -124,10 +146,10 @@ __declspec(dllexport) uint64_t* nativeCall() {
     case 0x805BFB3500369134: g_ret[0] = !g_caches.count(e); break;                                 // IS_ENTITY_VISIBLE
     // Le joueur tient l'objet 1205, le personnage 1004 l'objet 1206 : deux armes.
     case 0xA8FED2547BDA3A0F: g_ret[0] = g_mains.count(e) ? g_mains[e] : 0; break;                   // l'arme en main
-    case 0x650F4A03C4C6F56C: g_ret[0] = !g_mains.count(e) || !g_mains[e] || a(2) ? 0 : e == 1000 ? 1205 : e == 1004 ? 1206 : 0; break;  // et son objet
+    case 0x650F4A03C4C6F56C: g_ret[0] = !g_mains.count(e) || !g_mains[e] || a(2) ? 0 : e == 1000 ? 1205 : e == 1004 ? 1206 : g_strict && g_crees.count(e) ? 1206 : 0; break;  // et son objet
     // Le joueur tire un coup par seconde, 120 ms durant, tant qu'il a son arme. Relu, chaque coup passe par SHOOT_TRIGGER_AT_COORDS.
     case 0x32F80E5ECB9E97D7: g_ret[0] = e == 1000 && g_mains.count(e) && g_mains[e] && GetTickCount64() % 1000 < 120; break;
-    case 0xEAAB194FB3A80D82: g_coups++; g_ret[0] = 1; break;
+    case 0xEAAB194FB3A80D82: g_coups++, g_tirsFautifs += !pedEntier_(e); if (g_strict && e != 1000) for (double d : {300., 1500., 3000.}) g_temoins.push_back({e, g_horloge + d}); g_ret[0] = 1; break;
     case 0xAA86B93EC62DDFCE: g_ret[0] = 63; break;
     case 0x1D4867B52FB3052E: g_ret[0] = g_etoiles; break;
     case 0x11DC91E6D75B42D3: g_etoiles = int(a(0)); break;
@@ -163,7 +185,7 @@ __declspec(dllexport) uint64_t* nativeCall() {
     case 0x3D4E6E6637D30DF7: g_ret[0] = 19; break;    // GET_CLOCK_HOURS
     case 0x47DC2440B1E9DDCE: g_ret[0] = 42; break;    // GET_CLOCK_MINUTES
     case 0x6471F11FF69D8A77: g_ret[0] = 1000; break;  // PLAYER_PED_ID
-    case 0x582C0998B0981713: g_ret[0] = GetTickCount64() & 0x7FFFFFFF; break;  // GET_GAME_TIMER
+    case 0x582C0998B0981713: g_ret[0] = g_strict ? uint64_t(g_horloge) : GetTickCount64() & 0x7FFFFFFF; break;  // GET_GAME_TIMER
     case 0x6C660BB25792A0F9:                          // GET_ENTITY_COORDS
         if (auto it = g_posees.find(e); it != g_posees.end() && it->second.place) { vec(it->second.p[0], it->second.p[1], it->second.p[2]); break; }
         if (e >= 1000 && e < 1010) vec(float(e - 1000) + 10 * float(cos(t)), 10 * float(sin(t)), 30);
@@ -214,7 +236,8 @@ __declspec(dllexport) BOOL scriptSpawnCount(int genre, int* n, int* permis) { *n
 static BOOL creer(int genre, uint64_t m, uint64_t* o) {
     scriptWait(30);  // comme le vrai : le modèle se charge d'abord
     if (GetEnvironmentVariableW(L"FAUX_SANS_CREER", nullptr, 0)) return FALSE;
-    if ((m >> 32) != 0x5A5A) return FALSE;  // une clé de 32 bits ne suffit pas
+    static const bool vraies = GetEnvironmentVariableW(L"FAUX_CLES", nullptr, 0) > 0;  // un clip du vrai jeu
+    if (!vraies && (m >> 32) != 0x5A5A) return FALSE;  // une clé de 32 bits ne suffit pas
     if (genre < 2 && tenues(genre) >= g_permis) return FALSE;  // comme le vrai : un script n'en tient pas plus
     g_tenues.insert(g_prochain), o[0] = g_prochain++, o[1] = 0, g_crees[o[0]] = m, g_genre[o[0]] = genre, g_cree++;
     return TRUE;
@@ -280,5 +303,15 @@ __declspec(dllexport) BOOL memRead(const void* a, void* o, size_t n) { SIZE_T lu
 /// Pour le faux jeu : la dernière vitesse donnée au jeu (en millièmes, -1 si aucune), et le nombre d'appels.
 __declspec(dllexport) long fauxEchelle() { return g_echelle; }
 __declspec(dllexport) long fauxAppels() { return g_appels; }
+__declspec(dllexport) BOOL pedEntier(const uint64_t* e) { return pedEntier_(*e); }
+/// Pour le faux jeu : les personnages allégés, repris, et les coups tirés par l'un d'eux encore incomplet.
+__declspec(dllexport) const char* fauxGens() {
+    std::lock_guard<std::mutex> l(g_verrou);
+    static char t[400];
+    int restent = 0;
+    for (auto& [e, q] : g_entierA) restent += existe(e) && !pedEntier_(e);
+    snprintf(t, sizeof t, "gens : rendus %d fois, repris %d fois, encore incomplets %d ; coups %d, dont %d par un incomplet ; témoins %d, tireur incomplet (chute) %d, tireur parti %d ; appels refusés hors script %ld", g_alleges, g_rappeles, restent, g_coups, g_tirsFautifs, g_reactions, g_chutes, g_absents, g_horsScript.load());
+    return t;
+}
 __declspec(dllexport) int fauxScripts() { std::lock_guard<std::mutex> l(g_verrou); return int(g_scripts.size()); }
 }

@@ -256,6 +256,7 @@ void ordres() {
             printf("devant=%s menu_ou_editeur=%d image=%d images=%ld F12=%d F9=%d F10=%d manette_vue=%06x rapports=%ld\n", quiDevant(), u.vue && IsWindowVisible(u.vue), u.fond && IsWindowVisible(u.fond), g_images.load(), g_vues[VK_F12].load(), g_vues[VK_F9].load(), g_vues[VK_F10].load(), g_boutons.exchange(0), g_rapports.load());
         } else if (o == "monde") {
             if (HMODULE v = GetModuleHandleW(L"ViceHook.dll")) printf("monde> %s\n", reinterpret_cast<const char* (*)()>(GetProcAddress(v, "fauxMonde"))());
+            if (HMODULE v = GetModuleHandleW(L"ViceHook.dll")) printf("monde> %s\n", reinterpret_cast<const char* (*)()>(GetProcAddress(v, "fauxGens"))());
         } else if (o == "abimer") {  // abimer <véhicule>
             unsigned long long e = 0;
             s >> e;

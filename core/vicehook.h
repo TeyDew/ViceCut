@@ -68,6 +68,7 @@ inline BOOL (*timecycleVarSet)(uint32_t, float);
 inline BOOL (*timecycleVarGet)(uint32_t, float*);
 inline void (*timecycleVarClear)(uint32_t);
 inline BOOL (*poolCapacity)(int, int*, int*);  // la réserve du jeu : combien de prises, combien en tout
+inline BOOL (*pedEntier)(const uint64_t*);  // le faux jeu seulement (tests/fake_vicehook.cpp)
 inline BOOL (*scriptSpawnCount)(int, int*, int*);  // combien le script en tient, et combien le jeu lui en permet
 
 template <class F>
@@ -94,7 +95,7 @@ inline bool lier() {
     prendre(addVehiclePart, "addVehiclePart"), prendre(removeVehiclePart, "removeVehiclePart"), prendre(logLine, "logLine");
     prendre(hookInstall, "hookInstall"), prendre(hookRemove, "hookRemove"), prendre(patternFind, "patternFind");
     prendre(spawnObject, "spawnObject"), prendre(spawnVehicle, "spawnVehicle"), prendre(spawnPed, "spawnPed");
-    prendre(scriptSpawnCount, "scriptSpawnCount"), prendre(poolCapacity, "poolCapacity"), prendre(timecycleVarSet, "timecycleVarSet"), prendre(timecycleVarGet, "timecycleVarGet"), prendre(timecycleVarClear, "timecycleVarClear");
+    prendre(scriptSpawnCount, "scriptSpawnCount"), prendre(pedEntier, "pedEntier"), prendre(poolCapacity, "poolCapacity"), prendre(timecycleVarSet, "timecycleVarSet"), prendre(timecycleVarGet, "timecycleVarGet"), prendre(timecycleVarClear, "timecycleVarClear");
     if (!ok) g_dll = nullptr;
     return ok;
 }
