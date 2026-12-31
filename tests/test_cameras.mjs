@@ -9,11 +9,31 @@ const decor = { localStorage: { getItem: () => null, setItem: rien }, console, D
   document: { querySelector: () => null, getElementById: () => null, querySelectorAll: () => [] }, etat: { l: 2560, h: 1440 }, hote: { reel: true, envoyer: rien }, Projets: { prevoir: rien }, $: () => null, S: { t: 0 }, PRISES: [],
   Lumieres: { oublier: rien }, Vfx: { oublier: rien }, Lecture: { regler: rien, nommer: rien, dire: rien, vite: () => 1, joue: false, jeu: { prete: true }, envoi: 0 }, Temps: { dessiner: rien, montrer: rien }, majFiche: rien, majAnnuler: rien, majVue: rien, annoncer: rien };
 vm.createContext(decor);
-vm.runInContext(['film_data', 'speed', 'world', 'curve', 'cameras'].map((f) => readFileSync(join(ui, `${f}.js`), 'utf8')).join('\n') + '\n;globalThis.x = { FILM, Cameras, duree };', decor);
-const { FILM, Cameras } = decor.x, S = decor.S;
+vm.runInContext(['film_data', 'speed', 'world', 'curve', 'cameras'].map((f) => readFileSync(join(ui, `${f}.js`), 'utf8')).join('\n') + '\n;globalThis.x = { FILM, Cameras, duree, filmAncien };', decor);
+const { FILM, Cameras, filmAncien } = decor.x, S = decor.S;
 let rates = 0;
 const voir = (nom, oui, dit = '') => { if (!oui) rates++; console.log(`${oui ? 'ok  ' : 'RATE'} ${nom}${dit && ` : ${dit}`}`); };
 const pres = (a, b, e = 1e-4) => Math.abs(a - b) < e, copie = (x) => JSON.parse(JSON.stringify(x));
+
+// ---- « Voir les caméras » : décoché, même en vue libre ; le choix du joueur est gardé
+{
+  const garde = {}, store = decor.localStorage, regler = Cameras.regler, maj = Cameras.maj;
+  decor.localStorage = { getItem: (k) => garde[k] ?? null, setItem: (k, v) => { garde[k] = v; } }; decor.garder = rien; Cameras.regler = Cameras.maj = rien;
+  delete S.voirCameras; Cameras.libre = true;
+  voir('caméras cachées tant qu’on ne les demande pas, vue libre comprise', Cameras.voit() === false);
+  Cameras.BASCULES.voirCameras(true); delete S.voirCameras;
+  voir('cochées par le joueur : encore là à la partie suivante', Cameras.voit() === true);
+  Cameras.BASCULES.voirCameras(false); delete S.voirCameras;
+  voir('décochées par le joueur : cachées à la partie suivante', Cameras.voit() === false);
+  Cameras.libre = false; decor.localStorage = store; Cameras.regler = regler; Cameras.maj = maj;
+}
+// ---- les traces de pneus : celles du jeu, sauf si le joueur les a appuyées
+{
+  const a = (f) => filmAncien(f).appui;
+  voir('film neuf, film d’avant le réglage, ancien défaut (60) : les traces du jeu', FILM.appui === 0 && a({}) === 0 && a({ traces: 60 }) === 0);
+  voir('une force choisie avant : le même aspect, plafonné', a({ traces: 0 }) === 0 && a({ traces: 25 }) === 45 && a({ traces: 40 }) === 100 && a({ traces: 100 }) === 100, [0, 5, 25, 30, 40, 100].map((t) => a({ traces: t })).join());
+  voir('relu une deuxième fois : rien ne bouge', JSON.stringify(filmAncien(filmAncien({ traces: 25 }))) === JSON.stringify(filmAncien({ traces: 25 })) && a({ appui: 60 }) === 60 && !('traces' in filmAncien({ traces: 100 })));
+}
 
 // ---- le zoom sur une caméra vissée à une voiture qui roule à 30 m/s
 FILM.morceaux = [{ id: 'a', prise: 'A', de: 10, a: 70 }];

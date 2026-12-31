@@ -38,7 +38,8 @@ const Cameras = {
   dedans: (c, t = S.t) => t >= c.t - 1e-6 && (t < c.t + c.d - 1e-6 || c.t + c.d >= duree() - 0.01),
   /** Celle que montre le film à la tête de lecture. */
   antenne() { return FILM.cameras.find((c) => this.dedans(c)); },
-  voit() { return S.voirCameras ?? this.libre; },
+  /** Cachées tant qu'on ne les demande pas ; le choix est gardé d'une partie à l'autre. */
+  voit() { return S.voirCameras ?? globalThis.localStorage?.getItem('voir-cameras') === '1'; },
   instant(t) { const m = morceauA(t); return m ? Vitesse.prise(m, t - m.debut) : 0; },
 
   // ---------------------------------------------------------------- ce que le jeu doit savoir
@@ -605,7 +606,7 @@ const Cameras = {
     toile.setTransform(k, 0, 0, k, 0, 0); toile.clearRect(0, 0, L, H);
     this.cibles = [];
     const voit = this.voit(), lum = Lumieres.voit() && FILM.lumieres.length, art = Vfx.voit() && FILM.vfx.length;
-    if (!v || !(voit || lum || art) || S.nue || S.rendu || !Lecture.jeu?.prete || (Lecture.joue && !this.libre)) return Gizmo.vider();
+    if (!v || !(voit || lum || art || Gizmo.sujet()) || S.nue || S.rendu || !Lecture.jeu?.prete || (Lecture.joue && !this.libre)) return Gizmo.vider();
     const [dx, dy, dz] = reperes(v.r), zoom = H / 2 / Math.tan(v.champ / 2 / DEG), sc = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const loc = (p) => { const d = [p[0] - v.p[0], p[1] - v.p[1], p[2] - v.p[2]]; return [sc(d, dx), sc(d, dy), sc(d, dz)]; };
     const ecran = (q) => [L / 2 + (q[0] / q[1]) * zoom, H / 2 - (q[2] / q[1]) * zoom], PRES = 0.06;
@@ -920,7 +921,7 @@ const Cameras = {
     addEventListener('change', (ev) => { if (ev.target.dataset?.cameraReglage || ev.target.id === 'nom-camera') { this.tenu = false; this.finirGeste(); this.maj(); majGauche(); } });
   },
   BASCULES: {
-    voirCameras: (v) => { S.voirCameras = v; Cameras.regler(); Cameras.maj(); garder(); },
+    voirCameras: (v) => { S.voirCameras = v; globalThis.localStorage?.setItem('voir-cameras', v ? '1' : '0'); Cameras.regler(); Cameras.maj(); garder(); },
     camFlash: (v) => Cameras.changer((c) => { c.flash = v ? 0.6 : 0; }),
     camFlou: (v) => Cameras.changer((c) => { c.flou = v; }),
     camNette: (v) => Cameras.changer((c) => {

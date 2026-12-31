@@ -127,8 +127,9 @@ int main() {
         V(std::all_of(c.end() - 390, c.end(), [](bool x) { return x; })); V(c[0] && !c[2] && c[3998]); V(std::count(c.begin(), c.end(), true) == nb);
         const auto peu = pneus::choisir(s, q, 5000, 0); V(peu.size() == 5000 && std::all_of(peu.begin(), peu.end(), [](bool x) { return x; }));
         V(pneus::cleTrace(3, 1) != pneus::cleTrace(3, 2) && pneus::cleTrace(3, 1) != pneus::cleTrace(0x5403, 1));
-        V(pneus::renforcer(0x20FFFFFF, 0) == 0x20FFFFFF); V((pneus::renforcer(0x20FFFFFF, 1) >> 24) > 200 && (pneus::renforcer(0x20FFFFFF, 1) & 0xFFFFFF) == 0xFFFFFF); V(pneus::renforcer(0x00FFFFFF, 1) >> 24 == 0);
-        V(pneus::renforcer(0x2009582D, 1) == 0x2009582D);  // l'herbe, la boue, le sang sous la roue : comme dans le jeu, seule la gomme est renforcée
+        V(pneus::renforcer(0x20FFFFFF, 0) == 0x20FFFFFF); V((pneus::renforcer(0x20FFFFFF, 1) >> 24) == 0x54 && (pneus::renforcer(0x20FFFFFF, 1) & 0xFFFFFF) == 0xFFFFFF); V(pneus::g_force == 0);
+        for (uint32_t a = 0; a < 256; a++) V(pneus::renforcer(a << 24 | 0xFFFFFF, 0) == (a << 24 | 0xFFFFFF) && pneus::renforcer(a << 24 | 0xFFFFFF, 1) >> 24 <= 3 * a && pneus::renforcer(a << 24 | 0xFFFFFF, 0.5f) >> 24 >= a);
+        V(pneus::gomme(0x20FFFFFF, 1) && pneus::gomme(0x20FFFFFF, 2) && !pneus::gomme(0xFFFFFFFF, 0) && !pneus::gomme(0x2009582D, 1)); V(pneus::renforcer(0x00FFFFFF, 1) >> 24 == 0);  // l'herbe, la boue, le sang sous la roue : comme dans le jeu, seule la gomme est appuyée
     }
     // les rayures : une demande du jeu devient des numéros, et redevient une demande pour une autre voiture, placée et tournée autrement
     {

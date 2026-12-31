@@ -18,7 +18,7 @@ const Lecture = {
     Musique.timbrer();
     const m = this.demandee && places().find((x) => x.id === this.morceau);
     if (!m) return;
-    for (const [cle, ordre] of [['timbres', Effets.timbres().map((z) => z.join(',')).join(';')], ['cachees', Pistes.cachees(m.prise)], ['vitesse', Vitesse.ordre(m)], ['cameras', Cameras.ordre(m)], ['voirCameras', `${+Cameras.voit()} ${Cameras.envoyes.indexOf(S.camera)}`], ['lumieres', Lumieres.ordre(m)], ['voirLumieres', Lumieres.ordreVoir()], ['artifices', Vfx.ordre(m)], ['voirArtifices', Vfx.ordreVoir()], ['gizmo', Gizmo.ordre()], ['feux', Feux.ordre(m)], ['nue', `${+!!(S.nue || S.rendu)}`], ['etiquettes', Cameras.noms()], ['guide', `${+(Cameras.guide && !this.joue && !!Cameras.choisie())}`], ['monde', Monde.ordre(m)], ['traces', (FILM.traces / 100).toFixed(2)], ['effets', Effets.ordre(m)]])
+    for (const [cle, ordre] of [['timbres', Effets.timbres().map((z) => z.join(',')).join(';')], ['cachees', Pistes.cachees(m.prise)], ['vitesse', Vitesse.ordre(m)], ['cameras', Cameras.ordre(m)], ['voirCameras', `${+Cameras.voit()} ${Cameras.envoyes.indexOf(S.camera)}`], ['lumieres', Lumieres.ordre(m)], ['voirLumieres', Lumieres.ordreVoir()], ['artifices', Vfx.ordre(m)], ['voirArtifices', Vfx.ordreVoir()], ['gizmo', Gizmo.ordre()], ['feux', Feux.ordre(m)], ['nue', `${+!!(S.nue || S.rendu)}`], ['etiquettes', Cameras.noms()], ['guide', `${+(Cameras.guide && !this.joue && !!Cameras.choisie())}`], ['monde', Monde.ordre(m)], ['traces', (FILM.appui / 100).toFixed(2)], ['effets', Effets.ordre(m)]])
       if (this.dits[cle] !== ordre) { this.dits[cle] = ordre; this.dire(`${cle} ${ordre}`.trim()); }
   },
   /** Un nom, un point choisi ou la taille de l'image a changé. */

@@ -8818,7 +8818,11 @@ struct Lecteur {
     }
     /// Les caméras du film, là où elles sont à cet instant, et leur chemin.
     void tracerCameras() {
-        if (!aTracer || !cameras::g_montrer) return;
+        if (!aTracer) return;
+        if (!cameras::g_montrer) {  // cachées : il ne reste que les poignées de celle que l'on déplace
+            if (planLa == -3 && planFilm >= 0 && planFilm == cameras::g_choisie && cameras::g_vol.plan < 0 && !avance()) gizmo::tracer(dessin, CLE_FLECHE, vueFilm.p, vueFilm.r, true, false, page / dessin.pixels());
+            return;
+        }
         const float format = float(trace::g_large) / float(std::max(1, int(trace::g_haut)));
         auto chemin = [&](size_t k, uint32_t c, float a) {
             if (k >= chemins.size() || chemins[k].empty()) return;

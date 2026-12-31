@@ -213,13 +213,13 @@ inline bool relancer(const BlocFumee& b, uint8_t* entite, uint64_t piste, uint32
         return g_fautes++, g_etat = 0, false;
     }
 }
-/// Le jeu pose une gomme très légère sur le bitume. FORCE la renforce, de 0 (comme le jeu) à 1 (bien noire) ; une trace déjà franche ne change presque pas.
-inline std::atomic<float> g_force{0.6f};
+/// De 0 (les traces du jeu, telles quelles) à 1 (appuyées). Trois fois au plus : une roue qui roule marque bien moins que celle qui dérape, et ça doit se voir.
+inline std::atomic<float> g_force{0.f};
 /// Seulement la gomme, blanche pour le jeu : il teinte la trace d'une roue qui sort de l'herbe, de la boue ou du sang, à peine ; renforcée avec le reste, celle de
 /// l'herbe barrait la route d'un vert vif.
+inline bool gomme(uint32_t couleur, uint8_t genre) { return (couleur & 0xFFFFFF) == 0xFFFFFF && (genre == 1 || genre == 2); }  // genre 0 : ce ne sont pas des roues
 inline uint32_t renforcer(uint32_t couleur, float force) {
-    if ((couleur & 0xFFFFFF) != 0xFFFFFF) return couleur;
-    const float a = float(couleur >> 24) / 255, k = 1 + 15 * force * force;
+    const float a = float(couleur >> 24) / 255, k = 1 + 2 * force;
     return (couleur & 0xFFFFFF) | uint32_t(std::lround(255 * (1 - std::pow(1 - a, k)))) << 24;
 }
 /// La clé d'une trace de ViceCut. TOUR change à chaque repose : une trace effacée mais pas encore partie ne peut pas être prise pour la neuve.
@@ -331,9 +331,10 @@ inline bool retracer(const BlocTrace& b, const uint8_t* dessin, uint64_t cle, fl
     alignas(32) uint8_t o[0x200]{};
     memcpy(o, dessin, DESSIN);
     memcpy(o, &cle, 8);
+    if (!gomme(b.couleur, o[0xC])) force = 0;
     const uint32_t couleur = renforcer(b.couleur, force);
     memcpy(o + 0x20, b.p, 12), memcpy(o + 0x30, b.n, 12), memcpy(o + 0x40, &b.largeur, 4), memcpy(o + 0x48, &couleur, 4);
-    if (float x; force > 0) memcpy(&x, o + 0xB8, 4), x += (std::max(x, 0.95f) - x) * std::min(1.f, 2 * force), memcpy(o + 0xB8, &x, 4);  // l'opacité de la matière
+    if (float x; force > 0) memcpy(&x, o + 0xB8, 4), x += (std::max(x, 0.75f) - x) * force, memcpy(o + 0xB8, &x, 4);  // l'opacité de la matière
     memcpy(o + 0x60, b.p, 12), memcpy(o + 0x70, b.n, 12);
     // Elle apparaît en 0,05 s de l'horloge du jeu, qui ne tourne presque pas quand le film est arrêté : tout de suite, plutôt. Et elle ne s'efface pas toute seule.
     constexpr float VITE = 1e-5f, LONGTEMPS = 60000;

@@ -8,7 +8,7 @@ const Projets = {
   rate: false,      // le disque a refusé la dernière écriture
   attente: null,
 
-  neuf: (nom = SANS_TITRE) => ({ id: nouveau('p'), nom, morceaux: [], reperes: [], effets: [], cameras: [], lumieres: [], vfx: [], couches: [], feux: [], sons: [], voix: 100, format: '16:9', ips: '60', t: 0, modifie: Date.now(), dosage: 2, traces: 60 }),
+  neuf: (nom = SANS_TITRE) => ({ id: nouveau('p'), nom, morceaux: [], reperes: [], effets: [], cameras: [], lumieres: [], vfx: [], couches: [], feux: [], sons: [], voix: 100, format: '16:9', ips: '60', t: 0, modifie: Date.now(), dosage: 2, appui: 0 }),
   /** Un film où rien n'a été fait ne laisse pas de fichier derrière lui. */
   vierge: (f) => !f.morceaux.length && !f.reperes.length && !f.effets.length && !f.cameras?.length && !f.lumieres?.length && !f.vfx?.length && !f.sons?.length && /^Film sans titre( \d+)?$/.test(f.nom),
   tous() { return [FILM, ...this.liste.filter((f) => f.id !== FILM.id).sort((a, b) => b.modifie - a.modifie)]; },
