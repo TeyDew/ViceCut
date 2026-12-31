@@ -46,6 +46,24 @@ inline bool fonctionDe(const uint8_t* b, const uint8_t* p, const uint8_t*& de, c
     return g <= taille && d < g && (de = b + d, fin = b + g, true);
 }
 
+/// N octets tels que le fichier de ce module les donne, avant que le programme n'y touche.
+inline bool dOrigine(const uint8_t* b, const uint8_t* a, void* vers, DWORD n) {
+    const auto* e = reinterpret_cast<const IMAGE_NT_HEADERS*>(b + reinterpret_cast<const IMAGE_DOS_HEADER*>(b)->e_lfanew);
+    const IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(e);
+    const size_t ici = size_t(a - b);
+    for (int i = 0; i < e->FileHeader.NumberOfSections; i++) {
+        if (ici < s[i].VirtualAddress || ici + n > size_t(s[i].VirtualAddress) + s[i].SizeOfRawData) continue;
+        wchar_t nom[MAX_PATH];
+        const DWORD l = GetModuleFileNameW(reinterpret_cast<HMODULE>(const_cast<uint8_t*>(b)), nom, MAX_PATH);
+        if (!l || l == MAX_PATH) return false;
+        const HANDLE f = CreateFileW(nom, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return false;
+        DWORD lus = 0;
+        const bool oui = SetFilePointer(f, LONG(s[i].PointerToRawData + (ici - s[i].VirtualAddress)), nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER && ReadFile(f, vers, n, &lus, nullptr);
+        return CloseHandle(f), oui && lus == n;
+    }
+    return false;
+}
 inline std::wstring variable(const wchar_t* nom) {
     wchar_t t[1024];
     const DWORD n = GetEnvironmentVariableW(nom, t, 1024);

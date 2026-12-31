@@ -651,7 +651,7 @@ function echap() {
   else if (S.rendu) Export.fermer();
   else if (S.nue) ACTIONS.nue();
   else if (Cameras.cueille) Cameras.cueillir(null);
-  else if (Cameras.libre) Cameras.sortir();
+  else if (Cameras.libre) ACTIONS.vueLibre('');
   else if (Scene.montre) Scene.montrer(null);
   else if (S.camera) Cameras.choisir(null);
   else if (S.lumiere) Lumieres.choisir(null);

@@ -105,7 +105,8 @@ inline const uint8_t* reglages(const uint8_t* de, const uint8_t* p) {
     return nullptr;
 }
 using lanceur::mot;
-/// Les quatre réglages, sans tenir compte des registres ni de l'ordre des lectures. P : là où la fonction nomme l'intensité.
+/// Les quatre réglages, sans tenir compte des registres ni de l'ordre des lectures. P : là où la fonction nomme l'intensité. Lus avec
+/// des voisins, on les reconnaît à leurs valeurs d'origine : l'intensité à 1, la peau à -1.
 inline const uint8_t* quatreReglages(const uint8_t* b, const uint8_t* p) {
     const auto* e = reinterpret_cast<const IMAGE_NT_HEADERS*>(b + reinterpret_cast<const IMAGE_DOS_HEADER*>(b)->e_lfanew);
     const IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(e);
@@ -125,7 +126,13 @@ inline const uint8_t* quatreReglages(const uint8_t* b, const uint8_t* p) {
         while (i + n < lus.size() && lus[i + n] == lus[i] + 4 * n) n++;
         if (n >= 4) {
             if (r) return nullptr;
-            r = lus[i + n - 4];  // un voisin peut les précéder
+            for (size_t j = 0; j + 4 <= n; j++) {
+                float o[4];
+                if (n > 4 && (!lanceur::dOrigine(b, lus[i + j], o, sizeof o) || o[0] != 1 || o[3] != -1)) continue;
+                if (r) return nullptr;
+                r = lus[i + j];
+            }
+            if (!r) return nullptr;
         }
         i += n;
     }
@@ -277,10 +284,11 @@ inline bool chercher(HMODULE module) {
     g_marche = reinterpret_cast<volatile LONG64*>(const_cast<uint8_t*>(etat)), g_part = reinterpret_cast<volatile LONG*>(const_cast<uint8_t*>(part));
     return *g_marche >= 0 && *g_marche < 16;
 }
+inline bool essayer(HMODULE m) {
+    __try { return chercher(m); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 inline bool trouver() {
-    if (!g_etat) {
-        __try { g_etat = lanceur::chercher([](HMODULE m) { return chercher(m); }) ? 1 : -1; } __except (EXCEPTION_EXECUTE_HANDLER) { g_etat = -1; }
-    }
+    if (!g_etat) g_etat = lanceur::chercher([](HMODULE m) { return essayer(m); }) ? 1 : -1;
     return g_etat > 0;
 }
 /// Allumé, à cette intensité (0 à 1). Faux : cette version de tequila ne le permet pas.

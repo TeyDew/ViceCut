@@ -6,8 +6,9 @@
 static volatile LONG g_faux;
 static int g_attendue;
 static std::atomic<bool> g_parFenetre{true}, g_finir{false};
+static std::atomic<int> g_double{0};
 static LRESULT CALLBACK recevoir(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_KEYDOWN && !(l & 0x40000000) && g_parFenetre && int(w) == g_attendue) InterlockedIncrement(&g_faux);
+    if (m == WM_KEYDOWN && !(l & 0x40000000) && g_parFenetre && int(w) == g_attendue) InterlockedExchangeAdd(&g_faux, g_double-- > 0 ? 2 : 1);
     return DefWindowProcW(h, m, w, l);
 }
 static void ecrire(const std::wstring& f, const char* t) {
@@ -65,6 +66,9 @@ int wmain(int n, wchar_t** v) {
         sprintf_s(d, "%s, mode %ld : éteint puis rendu", fenetre ? "par la fenêtre" : "par le clavier", mode);
         voir(d, eteint && g_faux % 12 == mode);
     }
+    g_parFenetre = true, g_faux = 2, g_double = 1, eteindre();
+    const bool eteint = g_faux % 12 == 0 && !g_reste;
+    rendre(), voir("une touche comptée deux fois : éteint quand même, puis rendu", eteint && g_faux % 12 == 2);
     g_attendue = VK_F8, g_faux = 2, eteindre();
     voir("la touche ne fait rien : le mode du joueur est remis, la page est prévenue", g_faux == 2 && g_reste);
     rendre(), voir("  et rendre n’y touche pas", g_faux == 2);

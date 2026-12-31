@@ -141,11 +141,12 @@ const Cameras = {
     if (this.libre) return true;
     this.garde = null;
     if (!Lecture.jeu?.prete) { annoncer(FILM.morceaux.length ? 'Le clip s’ouvre encore : attends qu’il soit prêt.' : 'Pose d’abord un clip dans le film.'); return false; }
+    if (Lecture.joue) Lecture.lire();
     this.libre = true; this.dire('libre 1 neuve'); this.regler(); this.maj();  // droite, sans zoom ni flou, d'où que l'on parte
     return true;
   },
   garde: null,       // d'où l'on regardait quand le même clip se rouvre (une piste ajoutée, cachée ou retirée)
-  retenir() { const v = this.vue; this.garde = this.libre && !this.pilote && v?.plan === -3 ? { ...v } : null; },
+  retenir() { if (!this.libre) return; const v = this.vue; this.garde = this.libre && !this.pilote && v?.plan === -3 ? { ...v } : null; },
   retrouver() {
     const v = this.garde; this.garde = null;
     if (!v || this.libre || S.nue || S.rendu || !Lecture.jeu?.prete) return;

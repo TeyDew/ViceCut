@@ -78,8 +78,15 @@ const Export = {
     const r = this.reglages, k = +FILM.ips, e = r.force / 100 / 24, par = (v) => Math.max(1, Math.ceil(v / c - 1e-6)) * c, dense = [720, 1440, 4320][rang], mini = [8, 16, 32][rang];
     if (!r.flou || !r.force) return { sous: 0, expo: 1, ouvert: 1 };
     if (voulus) {
-      const large = Math.max(1, e * k), sous = Math.max(1, Math.floor(Math.min(voulus / large, this.INSTANTS) / c + 1e-6)) * c;
-      return { sous, expo: large > 1 ? Math.max(sous, Math.round((e * k * sous) / c) * c) : sous, ouvert: e * k > 0.999 ? 1 : +(e * k).toFixed(4) };
+      const large = Math.max(1, e * k), n = voulus / c, ouvert = e * k > 0.999 ? 1 : +(e * k).toFixed(4);
+      let mieux = null;
+      for (let m = 1; m <= this.INSTANTS / c; m++) {  // des comptes entiers : le plus près du nombre voulu, sans trahir le temps de pose
+        const g = Math.max(m, Math.round(large * m));
+        if (g * c > this.INSTANTS) break;
+        const perte = Math.abs(g / n - 1) + 2 * Math.abs(g / m / large - 1);
+        if (!mieux || perte < mieux.perte - 1e-9) mieux = { perte, sous: m * c, expo: g * c };
+      }
+      return { sous: mieux.sous, expo: mieux.expo, ouvert };
     }
     if (e * k > 0.999) { const sous = par(Math.max(dense / k, mini / (e * k))); return { sous, expo: Math.max(sous, Math.round((e * k * sous) / c) * c), ouvert: 1 }; }
     const sous = par(Math.max(dense * e, mini)); return { sous, expo: sous, ouvert: +(e * k).toFixed(4) };
@@ -136,7 +143,7 @@ const Export = {
         ${this.reglagesDe('Images par seconde', 'ips', FILM.ips, this.CADENCES)}
         ${this.reglagesDe('Qualité', 'rQualite', r.qualite, this.QUALITES, 'Haute laisse à chaque image le temps de se poser et garde plus de détails dans la nuit, la fumée et les mouvements rapides. Le rendu est un peu plus long, le fichier deux fois plus lourd. Maximale sert surtout avec le flou de mouvement : trois fois plus d’instants, pour une roue vue de près ou ce qui frôle la caméra. Dans tous les cas le DLSS et les images générées sont coupés : chaque image vient entièrement du jeu.')}<p class="r-alerte r-long" id="r-long" hidden></p>
         <div class="r-son">${bascule('Flou de mouvement', 'rFlou', r.flou, 'Ce qui bouge laisse une traînée, comme devant une vraie caméra. Rien n’est étalé après coup : le jeu calcule beaucoup d’instants pour chaque image, et la vidéo en montre la moyenne.')}
-          ${r.flou ? `<label class="reglage"><span>Échantillons${info('Combien d’images du jeu sont fondues dans chaque image de la vidéo. Plus il y en a, plus la traînée est lisse, et plus le rendu est long. Changer de qualité remet le nombre conseillé.')}</span><output id="r-instants-dit">${this.poses().expo}</output><input type="range" id="r-instants" min="8" max="${this.INSTANTS}" step="8" value="${this.poses().expo}" aria-label="Échantillons par image du flou de mouvement"></label>
+          ${r.flou ? `<label class="reglage"><span>Échantillons${info('Combien d’images du jeu sont fondues dans chaque image de la vidéo. Plus il y en a, plus la traînée est lisse, et plus le rendu est long. Changer de qualité remet le nombre conseillé.')}</span><output id="r-instants-dit">${this.poses().expo}</output><input type="range" id="r-instants" min="${Math.max(8, 4 * this.prises() ** 2)}" max="${this.INSTANTS}" step="${Math.max(8, this.prises() ** 2)}" value="${this.poses().expo}" aria-label="Échantillons par image du flou de mouvement"></label>
             <label class="reglage"><span>Intensité${info('Le temps pendant lequel la caméra reste ouverte. 50 % : le flou du cinéma. Au-dessus, les gestes rapides se fondent.')}</span><output id="r-force-dit">${r.force} %</output><input type="range" id="r-force" min="5" max="100" step="5" value="${r.force}" aria-label="Intensité du flou de mouvement"></label>` : ''}</div>
         <div class="r-son">${bascule('DLSS 5', 'rNeuronal', r.neuronal, 'L’intelligence artificielle de NVIDIA redessine la lumière, la peau, les cheveux et les matières. ViceCut l’allume pour le rendu, puis remet ton choix du menu F10. Il faut une carte RTX et les fichiers du DLSS 5 installés dans Tequila.')}
           ${r.neuronal ? `<label class="reglage"><span>Intensité${info('La force de ce que le DLSS 5 change. 100 % : tout ce qu’il propose. Plus bas, l’image reste plus proche du jeu.')}</span><output id="r-dose-dit">${r.dose} %</output><input type="range" id="r-dose" min="5" max="100" step="5" value="${r.dose}" aria-label="Intensité du DLSS 5"></label>` : ''}</div>
@@ -167,13 +174,14 @@ const Export = {
     $('#r-lancer').disabled = this.manque();
     this.bande();
   },
+  resteCompteur() { return this.compteur === false ? '<p class="r-alerte">Le compteur d’images de Tequila est resté affiché : il se voit sans doute dans la vidéo.</p>' : ''; },
   pendant() {
     const c = this.cours;
     return `<header class="p-tete"><div><h2>${echapper(c.nom)}.mp4</h2><p>${this.fois(c.taille)}, ${c.ips} images par seconde</p></div></header>
       <div class="p-corps r-suivi"><div class="r-reste"><b id="r-reste"></b><span id="r-etape"></span></div>
         <progress id="r-barre" max="${c.total}" value="0" aria-label="Avancement"></progress>
         <dl class="faits"><dt>Image</dt><dd id="r-n"></dd><dt>Vitesse</dt><dd id="r-v"></dd><dt>Depuis le début</dt><dd id="r-d"></dd></dl>
-        <p class="r-note">Le jeu calcule chaque image sans se presser : ce que tu vois est la vidéo, au ralenti et sans le son. Laisse le jeu affiché jusqu’au bout.</p></div>
+        <p class="r-note">Le jeu calcule chaque image sans se presser : ce que tu vois est la vidéo, au ralenti et sans le son. Laisse le jeu affiché jusqu’au bout.</p>${this.resteCompteur()}</div>
       <footer class="r-pied">${this.arret ? `<p class="r-alerte grave">Arrêter maintenant ? Ce qui est déjà rendu sera perdu.</p><div class="deux"><button class="bt" data-act="continuerRendu">Continuer</button><button class="bt danger" data-act="arreterRendu">Arrêter</button></div>`
         : '<button class="bt large" data-act="demanderArret">Annuler le rendu</button>'}</footer>`;
   },
@@ -182,7 +190,7 @@ const Export = {
     return `<header class="p-tete"><div><h2>La vidéo est prête</h2></div><button class="bt nu" title="Revenir au montage (Échap)" aria-label="Revenir au montage" data-act="fermerRendu">${icone('fermer', 16)}</button></header>
       <div class="p-corps r-suivi"><p class="r-fichier">${echapper(c.fichier.split('\\').at(-1))}</p>
         <dl class="faits"><dt>Taille</dt><dd>${this.fois(c.taille)}</dd><dt>Durée</dt><dd>${Temps.court(c.total / c.ips)}</dd><dt>Images</dt><dd>${nombre(c.total)}, ${c.ips} par seconde</dd><dt>Poids</dt><dd>${this.octets(c.octets)}</dd><dt>Rendue en</dt><dd>${this.mis(c.mis)}</dd></dl>
-        <p class="r-note">${echapper(c.fichier.slice(0, c.fichier.lastIndexOf('\\')))}</p>${this.compteur === false ? '<p class="r-alerte">Le compteur d’images de Tequila est resté affiché : il se voit sans doute dans la vidéo.</p>' : ''}</div>
+        <p class="r-note">${echapper(c.fichier.slice(0, c.fichier.lastIndexOf('\\')))}</p>${this.resteCompteur()}</div>
       <footer class="r-pied"><button class="bt rose large" data-act="montrerVideo">${icone('dossier')}Ouvrir le dossier</button><div class="deux"><button class="bt" data-act="autreRendu">Autre rendu</button><button class="bt" data-act="fermerRendu">Revenir au montage</button></div></footer>`;
   },
   rate() {
@@ -310,7 +318,7 @@ const Export = {
     const [mot, ...reste] = m.split(' '), suite = reste.join(' '), c = this.cours, g = this.guet;
     if (mot === 'taille') { this.ecran = +reste[0] ? reste.map(Number) : null; if (S.rendu === 'reglages') this.chiffres(); return; }
     if (mot === 'natif') { this.natif = reste[0] === '1'; if (S.rendu === 'reglages') this.chiffres(); return; }
-    if (mot === 'compteur') { this.compteur = reste[0] === '1'; if (S.rendu === 'reglages') this.chiffres(); return; }
+    if (mot === 'compteur') { const v = reste[0] === '1', neuf = v !== this.compteur; this.compteur = v; if (S.rendu === 'reglages') this.chiffres(); else if (S.rendu === 'cours' && neuf) this.cote(), this.avancement(); return; }
     if (mot === 'dlss5') { this.dlss5 = reste[0] === '1'; if (S.rendu === 'reglages') this.chiffres(); return; }
     if (S.rendu !== 'cours') {  // un aperçu
       if (g && (mot === 'rate' || g.mot === mot)) { this.guet = null; if (mot === 'rate') g.non(new Error(suite)); else g.oui(suite); }

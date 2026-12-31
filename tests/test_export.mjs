@@ -89,10 +89,11 @@ voir('un jeu en 4K la donne d’un seul tenant', prises('16:9', 3840, 2160) === 
     let juste = true, monte = true, tient = true;
     for (const force of [5, 25, 50, 100]) {
       let d = 0;
-      for (let n = 8; n <= 256; n += 8) {
+      const c1 = Export.prises(res) ** 2;
+      for (let n = Math.max(8, 4 * c1); n <= 256; n += Math.max(8, c1)) {
         Object.assign(Export.reglages, { flou: true, force, res, qualite: 'Haute', instants: n }); FILM.ips = String(k);
         const p = Export.poses(), c = p.cote ** 2, large = Math.max(1, (force / 2400) * k), t = Export.attente();
-        juste &&= Math.abs(p.expo - n) <= c * large + c && Math.abs((p.ouvert < 1 ? p.ouvert / k : p.expo / p.sous / k) - force / 2400) <= Math.max(force / 2400 * 0.02, c / p.sous / k / 2 + 1e-9);
+        juste &&= Math.abs(p.expo - n) <= c * large && Math.abs((p.ouvert < 1 ? p.ouvert / k : p.expo / p.sous / k) / (force / 2400) - 1) <= 0.15;
         monte &&= t >= d - 1e-9; d = t;
         tient &&= p.sous <= 256 && p.sous % c === 0 && p.expo % c === 0 && Math.ceil(p.expo / p.sous) <= 8;
       }

@@ -89,10 +89,11 @@ inline bool chercher(HMODULE module) {
     g_mode = reinterpret_cast<volatile LONG*>(const_cast<uint8_t*>(mode));
     return g_module = module, *g_mode >= -1 && *g_mode < 100000;
 }
+inline bool essayer(HMODULE m) {
+    __try { return chercher(m); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 inline bool trouver() {
-    if (!g_etat) {
-        __try { g_etat = lanceur::chercher([](HMODULE m) { return chercher(m); }) ? 1 : -1; } __except (EXCEPTION_EXECUTE_HANDLER) { g_etat = -1; }
-    }
+    if (!g_etat) g_etat = lanceur::chercher([](HMODULE m) { return essayer(m); }) ? 1 : -1;
     return g_etat > 0;
 }
 inline int laTouche();
@@ -152,7 +153,9 @@ inline bool envoyer() {
     const HWND h = fenetre();
     const LONG avant = *g_mode;
     const LPARAM l = 1 | LPARAM(MapVirtualKeyW(UINT(g_vk), MAPVK_VK_TO_VSC)) << 16;
-    if (!h || !PostMessageW(h, WM_KEYDOWN, WPARAM(g_vk), l)) return false;
+    DWORD_PTR rien;
+    if (!h || !SendMessageTimeoutW(h, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 1000, &rien)) return false;  // figée, elle compterait la touche bien après nous
+    if (!PostMessageW(h, WM_KEYDOWN, WPARAM(g_vk), l)) return false;
     for (int i = 0; i < 80 && *g_mode == avant; i++) Sleep(10);
     PostMessageW(h, WM_KEYUP, WPARAM(g_vk), l | 0xC0000000);
     return *g_mode != avant && ++g_frappes;
@@ -183,9 +186,15 @@ inline bool appuyer(int n) {
 /// Ce mode-là, en une frappe : le nombre est mis juste avant, et la touche y mène, panneau compris.
 inline bool versLe(LONG mode) {
     if (!(g_vk = laTouche())) return false;
-    const LONG avant = InterlockedExchange(g_mode, TOUR + mode - 1);
-    if (g_module != GetModuleHandleW(nullptr) ? envoyer() || appuyer(1) : appuyer(1) || envoyer()) return *g_mode % TOUR == mode;
-    return InterlockedCompareExchange(g_mode, avant, TOUR + mode - 1), false;
+    const LONG avant = *g_mode;
+    const bool natif = g_module != GetModuleHandleW(nullptr);
+    for (int i = 0; i < 3; i++) {  // une touche comptée deux fois mène un cran trop loin : on recommence
+        InterlockedExchange(g_mode, TOUR + mode - 1);
+        if (!(natif ? envoyer() || appuyer(1) : appuyer(1) || envoyer())) break;
+        if (*g_mode % TOUR == mode) return true;
+    }
+    InterlockedExchange(g_mode, avant);
+    return false;
 }
 inline void eteindre() {
     std::lock_guard<std::mutex> g(g_verrou);

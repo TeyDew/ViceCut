@@ -89,5 +89,9 @@ voir('blanc à la fin du film', pres(Cameras.voile(60 - 1 / 60), -1) && pres(Cam
   Cameras.vue = { plan: -3, p: [1, 2, 3], r: [0.1, 0, 0.5], champ: 40 }; Cameras.retenir(); Cameras.quitter(); dits.length = 0; Cameras.retrouver();
   voir('le même clip rouvert : la vue libre reprend où elle était', Cameras.libre && dits.join() === 'libre 1 1 2 3 0.1 0 0.5 40', dits.join());
   Cameras.quitter(); Cameras.retrouver(); voir('  une seule fois', !Cameras.libre);
+  Cameras.libre = true; Cameras.vue = { plan: -3, p: [1, 2, 3], r: [0, 0, 0], champ: 40 }; Cameras.retenir(); Cameras.quitter(); Cameras.vue = null; Cameras.retenir(); Cameras.retrouver();
+  voir('  même rouvert deux fois de suite', Cameras.libre); Cameras.sortir();
+  Cameras.retenir(); Cameras.retrouver(); voir('  et Film l’oublie', !Cameras.libre);
+  let pauses = 0; L.joue = true; L.lire = () => { pauses++; L.joue = false; }; Cameras.entrer(); voir('entrer en vue libre met en pause', pauses === 1 && Cameras.libre); Cameras.sortir();
 }
 console.log(rates ? `${rates} RATÉS` : 'TOUT BON'); process.exit(rates ? 1 : 0);

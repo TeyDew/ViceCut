@@ -278,6 +278,7 @@ inline void apercu(const film::Reglages& r) {
     CreateDirectoryW(dossier.c_str(), nullptr);
     g_ouvert = g_apercu = true;
     if (!film::ouvrir(r, [](const uint8_t* i, size_t n) { return g_vue.assign(i, i + n), true; }, suivreVue)) return rater(film::g_erreur), annuler();
+    dire(compteur::g_reste ? "compteur 0" : "compteur 1");
     dire("ouvert");
 }
 /// Le DLSS coupé tant que la page est là ; ses images d'aperçu partent avec elle.
@@ -307,7 +308,7 @@ inline void ouvrir(const film::Reglages& r, const std::string& codec, uint32_t d
     if (!g_codeur.lancer(o, true)) return ranger(), rater("le programme qui écrit la vidéo ne se lance pas");
     g_ouvert = true;
     if (!film::ouvrir(r, [](const uint8_t* i, size_t n) { return g_codeur.ecrire(i, n); }, suivre)) return rater(film::g_erreur), annuler();
-    if (compteur::g_reste) dire("compteur 0");
+    dire(compteur::g_reste ? "compteur 0" : "compteur 1");
     if (journal) {
         wchar_t t[300];
         const wchar_t* s = son ? L"" : L", sans le son";
