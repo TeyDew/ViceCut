@@ -9379,9 +9379,9 @@ struct Lecteur {
         }
         const Vec vers{b.b[0] + d[0] * k, b.b[1] + d[1] * k, b.b[2] + d[2] * k};
         if (w) vh::appel(jeu::SHOOT_TRIGGER_AT_COORDS, a.e, vers, true, 0.0f, 0, 1.0f);
-        else {  // celle-ci s'arrête à son arrivée : elle va jusqu'à ce que la vraie a touché, souvent derrière le point visé
+        else {  // celle-ci s'arrête à son arrivée : elle va jusqu'à ce que la vraie a touché, souvent derrière le point visé ; sans dégât, personne ne saignerait
             const float suite = l > 0.1f ? std::max(0.f, ((b.impact[0] - b.b[0]) * d[0] + (b.impact[1] - b.b[1]) * d[1] + (b.impact[2] - b.b[2]) * d[2]) / l) / l : 0;
-            vh::appel(jeu::SHOOT_SINGLE_BULLET_BETWEEN_COORDS, Vec{de[0], de[1], de[2]}, Vec{vers.x + d[0] * suite, vers.y + d[1] * suite, vers.z + d[2] * suite}, 0, true, b.arme, a.e, false, -1.0f, true), tirsSansArme++;
+            vh::appel(jeu::SHOOT_SINGLE_BULLET_BETWEEN_COORDS, Vec{de[0], de[1], de[2]}, Vec{vers.x + d[0] * suite, vers.y + d[1] * suite, vers.z + d[2] * suite}, 1, true, b.arme, a.e, false, -1.0f, true), tirsSansArme++;
         }
         dernierTir = GetTickCount64(), tirsLa++;
         a.tireA = vh::appel<int>(jeu::GET_GAME_TIMER), a.garde = true, a.gardeDit = a.allegeDit = false;
