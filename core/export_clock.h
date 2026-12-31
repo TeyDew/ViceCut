@@ -42,11 +42,48 @@ inline std::atomic<long> g_images{0};
 /// Le temps presque arrêté, comme quand l'éditeur met en pause : jamais nul, le jeu divise par lui.
 constexpr float ARRET = 1.0f / 60000;
 
+/// Ce que le jeu lira à sa prochaine image. Ses ralentis, il les a déjà lus quand il nous demande l'heure.
+inline void regler(float pas) {
+    const float passe = std::max(1.0f / 60, pas), v = pas / passe;
+    g_passe = passe;
+    for (int i = 0; i < 7; i++) g_ralentis[i] = v;
+    g_pas = pas;
+}
+// Mode de secours : ViceCut n'est là qu'à certaines images du jeu (frame_tick.h). Le pas d'un passage, vécu par chacune d'elles, faisait vivre le jeu 1,1 à 1,2 fois
+// trop vite. Il se partage entre les images que l'on attend d'ici au passage suivant ; ce qui manque ou dépasse est rendu peu à peu. Le donner à une seule et
+// arrêter les autres serait plus simple, mais un temps qui s'arrête et repart fait éclater les cheveux et les robes (export_frames.h).
+inline std::atomic<bool> g_secours{false};     // voulu
+inline bool g_partage;                         // en cours
+inline float g_voulu;                          // le pas demandé au dernier passage
+inline double g_reste, g_borne;                // demandé et pas encore vécu ; au plus
+inline double g_rythme = 1;                    // images du jeu d'un passage à l'autre, en moyenne
+inline int g_vues;                             // depuis le dernier passage
+constexpr float DOUCEUR = 1.25f;               // d'une image du jeu à la suivante
+constexpr double LARGE = 10;                   // en pas
+/// À chaque image du jeu : elle vit le pas réglé, on prépare la suivante.
+inline void partager() {
+    g_reste -= g_pas, g_vues++;
+    const double pas = g_voulu / g_rythme * std::clamp(1 + g_reste / (LARGE * g_voulu), 0.0, 1.5);
+    regler(std::max(1e-6f, std::clamp(float(pas), g_pas / DOUCEUR, g_pas * DOUCEUR)));
+}
+inline void demander(float pas) {
+    if (!std::exchange(g_partage, true)) g_reste = g_borne = g_voulu = 0, g_vues = 0, regler(float(pas / g_rythme));
+    if (g_vues) g_rythme += (std::min(double(g_vues), 3 * g_rythme + 2) - g_rythme) * 0.05, g_reste += pas, g_vues = 0;
+    else g_reste += pas - g_voulu;
+    g_voulu = pas, g_borne = std::max(LARGE * pas, g_borne * 0.98), g_reste = std::clamp(g_reste, -g_borne, g_borne);
+}
+
 inline BOOL WINAPI heure(LARGE_INTEGER* t) {
     if (_ReturnAddress() != g_retour) return g_vraie(t);
     g_dedans++;
     const BOOL r = g_vraie(t);
-    if (r && g_pas > 0) t->QuadPart = *g_heure + int64_t(std::ceil(double(g_passe) * g_frequence)), g_images++;
+    if (r && g_pas > 0) {
+        t->QuadPart = *g_heure + int64_t(std::ceil(double(g_passe) * g_frequence)), g_images++;
+        if (g_secours && g_verrou.try_lock()) {  // sans attendre : `rendre` le garde tant que quelqu'un est ici
+            if (g_partage && g_pas > 0) partager();
+            g_verrou.unlock();
+        }
+    }
     g_dedans--;
     return r;
 }
@@ -111,14 +148,15 @@ inline void mener(float pas) {
             for (int i = 0; i < 7; i++) g_ralentis0[i] = g_ralentis[i];
             g_mini0 = *g_mini, *g_mini = 1e-6f;
         }
-        const float passe = std::max(1.0f / 60, pas), v = pas / passe;
-        g_passe = passe;
-        for (int i = 0; i < 7; i++) g_ralentis[i] = v;
-    } else if (std::exchange(g_tenus, false)) {
+        if (g_secours) return demander(pas);
+        g_partage = false, regler(pas);
+        return;
+    }
+    if (std::exchange(g_tenus, false)) {
         for (int i = 0; i < 7; i++) g_ralentis[i] = i == 1 ? 0.001f : g_ralentis0[i];  // le script remet le sien aussitôt
         *g_mini = g_mini0;
     }
-    g_pas = pas;
+    g_partage = false, g_pas = pas;
 }
 /// Une fois l'heure mise, avant que l'image se dessine : les cheveux suivent la montre du dessin, qui avance d'un soixantième de seconde par image du jeu,
 /// donc bien plus vite que le film ; ils volaient. Pendant l'export, elle avance du même pas que les autres.

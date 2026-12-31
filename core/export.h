@@ -11,6 +11,7 @@
 #pragma once
 #include "film_audio.h"
 #include "export_frames.h"
+#include "frame_tick.h"
 #include "music_mix.h"
 
 #include <sstream>
@@ -252,6 +253,7 @@ inline void suivre() {
         wchar_t t[240];
         swprintf_s(t, L"export : %ld images écrites en %.1f s ; %ld attentes, %ld images du jeu sautées, %ld vues deux fois, %ld refaites", n, double(GetTickCount64() - g_debut) / 1000, long(film::g_attentes), long(film::g_trous), long(film::g_doubles), long(film::g_videes));
         journal(t);
+        if (cadence::g_secours) swprintf_s(t, L"export : mode de secours, un passage toutes les %.1f images du jeu", cadence::g_rythme), journal(t);
         if (film::g_reprises) swprintf_s(t, L"export : une autre caméra a pris l'image %ld fois, instants refaits", long(film::g_reprises)), journal(t);
     }
     dire("passe " + std::to_string(n));
@@ -288,6 +290,7 @@ inline void couperDlss(bool oui) {
         const bool mis = natif::mettre();
         if (journal && !mis) journal(L"export : le DLSS ne se laisse pas couper dans cette version de tequila");
         dire(compteur::possible() ? "compteur 1" : "compteur 0");
+        dire(cadence::g_secours ? "rythme 0" : "rythme 1");
         return dire(mis ? "natif 1" : "natif 0");
     }
     if (!g_ouvert) neuronal::rendre(), natif::rendre(), compteur::rendre();
@@ -310,6 +313,8 @@ inline void ouvrir(const film::Reglages& r, const std::string& codec, uint32_t d
     g_ouvert = true;
     if (!film::ouvrir(r, [](const uint8_t* i, size_t n) { return g_codeur.ecrire(i, n); }, suivre)) return rater(film::g_erreur), annuler();
     dire(compteur::g_reste ? "compteur 0" : "compteur 1");
+    dire(cadence::g_secours ? "rythme 0" : "rythme 1");
+    if (journal && cadence::g_secours) journal(std::wstring(L"export en mode de secours, ViceCut ne passe pas à chaque image du jeu : ") + rythme::g_pourquoi);
     if (journal) {
         wchar_t t[300];
         const wchar_t* s = son ? L"" : L", sans le son";

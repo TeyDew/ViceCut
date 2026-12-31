@@ -6,6 +6,7 @@
 // Sans elle (autre version du jeu), le script fait tout lui-même, moins souvent.
 #pragma once
 #include "engine.h"
+#include "hooks.h"
 
 #include <atomic>
 
@@ -18,6 +19,9 @@ inline std::atomic<long> g_images{0};
 inline std::atomic<bool> g_arret{false};
 inline void (*g_image)();          // ce qu'il y a à faire à chaque image
 inline ULONGLONG g_vu;             // le dernier passage
+constexpr int REPRIS = 1 << 30;    // le détour appartient à une ancienne copie du mod, on s'y est mis à sa place
+inline relais::Reprise g_reprise;
+inline const wchar_t* g_pourquoi = L"pas encore cherchée";  // ce qui manque quand le crochet n'est pas posé
 
 inline uint64_t __fastcall passe(uint64_t a) {
     g_dedans++;
@@ -30,25 +34,32 @@ inline uint64_t __fastcall passe(uint64_t a) {
 /// Depuis le script. Vrai quand le crochet est posé.
 inline bool accrocher(HMODULE m) {
     if (g_crochet > 0) return true;
-    if (g_crochet < 0 || !vh::hookInstall || !vh::hookRemove || !vh::patternFind) return false;
-    g_crochet = -1;
+    if (!vh::hookInstall || !vh::hookRemove || !vh::patternFind) return g_pourquoi = L"cette version de ViceHook ne pose pas de détour", false;
     int n = 0;
-    void* p = vh::patternFind("41 57 41 56 56 57 53 48 81 EC A0 00 00 00 89 CB E8 ? ? ? ? E8 ? ? ? ? 80 3D ? ? ? ? 01 C6 05 ? ? ? ? 00 "
-                              "75 ? 48 8B 0D ? ? ? ? 44 0F B7 05", &n);
-    if (!p || n != 1) return false;
+    void* p = relais::chercher("41 57 41 56 56 57 53 48 81 EC A0 00 00 00 89 CB E8 ? ? ? ? E8 ? ? ? ? 80 3D ? ? ? ? 01 C6 05 ? ? ? ? 00 "
+                               "75 ? 48 8B 0D ? ? ? ? 44 0F B7 05", &n);
+    if (!p || n != 1) return g_pourquoi = n > 1 ? L"plusieurs fonctions du jeu lui ressemblent" : L"la boucle des scripts du jeu est introuvable, autre version du jeu ?", false;
     const int id = vh::hookInstall(m, p, reinterpret_cast<void*>(&passe), reinterpret_cast<void**>(&g_vraie), nullptr, 0);
-    if (id <= 0) return false;
-    g_crochet = id;
-    return true;
+    if (id > 0) return g_crochet = id, true;
+    if (relais::reprendre(p, reinterpret_cast<void*>(&passe), reinterpret_cast<void**>(&g_vraie), g_reprise)) return g_crochet = REPRIS, true;
+    return g_pourquoi = L"la boucle des scripts du jeu est déjà prise par un autre mod ou une ancienne copie", false;
 }
 /// Vrai quand l'image s'occupe de tout ; faux : au script de le faire.
 inline bool tient() { return g_crochet > 0 && g_vu && GetTickCount64() - g_vu < 1000; }
+/// Une fois par passage du script. Vrai quand on ne peut plus compter sur le crochet : jamais posé, ou muet depuis longtemps. Une image qui dure ne suffit pas.
+inline bool perdu() {
+    static int sans;
+    if (g_crochet <= 0) return true;
+    sans = tient() ? 0 : sans + 1;
+    if (sans < 30) return false;
+    return g_pourquoi = L"le jeu n'appelle plus la boucle détournée", true;
+}
 
 /// Depuis un autre fil que celui du jeu, une fois le script fini : le script tourne à l'intérieur de `passe`.
 inline bool decrocher() {
     if (g_crochet <= 0) return true;
     g_arret = true;
-    vh::hookRemove(g_crochet);
+    if (!relais::rendre(g_reprise)) vh::hookRemove(g_crochet);
     g_crochet = 0;
     for (int i = 0; i < 400 && g_dedans; i++) Sleep(5);
     Sleep(50);  // le temps de sortir des dernières instructions, après le décompte

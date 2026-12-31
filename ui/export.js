@@ -23,6 +23,7 @@ const Export = {
   tour: 0, guet: null,
   dlss5: null,        // le DLSS 5 se laisse-t-il allumer ; null : on ne l’a pas encore essayé
   compteur: null,     // le compteur d'images de Tequila se laisse-t-il éteindre
+  rythme: null,       // ViceCut passe-t-il à chaque image du jeu ; sinon, l’export répartit le temps
   natif: null,        // le jeu a-t-il pu couper le DLSS ; null : il ne l'a pas encore dit
   vue: null,          // l'aperçu : { cle, change, etat, url, loupe } tant qu'il est allumé
 
@@ -179,7 +180,7 @@ const Export = {
         ${this.reglagesDe('Compression', 'rCodec', this.codec(), this.codecs(), this.codecs().length > 1 ? 'H.265 : plus léger à image égale. H.264 : se lit partout, même sur un vieil appareil.' : 'En 4K au-delà de 60 images par seconde, seul le H.265 se lit bien.')}
         <div class="r-son">${bascule('Son du film', 'rSon', r.son)}</div>
       </div>
-      <footer class="r-pied"><dl class="faits" id="r-faits"></dl><p class="r-alerte" id="r-alerte" hidden></p>
+      <footer class="r-pied"><dl class="faits" id="r-faits"></dl><p class="r-alerte" id="r-alerte" hidden></p><p class="r-alerte" id="r-secours" hidden>ViceCut ne suit pas chaque image du jeu : la vidéo se fera en mode de secours. Cheveux, vêtements et fumée seront peut-être un peu moins précis. La raison est dans journal.txt, dans le dossier de ViceCut.</p>
         <button class="bt rose large" id="r-lancer" data-act="lancerRendu">${icone('rendu')}Rendre la vidéo</button></footer>`;
   },
   /** Les chiffres qui suivent les réglages, sans toucher au nom que l'on écrit. */
@@ -204,7 +205,7 @@ const Export = {
         : this.natif === false && d.reduction && !['native', 'natif', 'off'].includes(d.reduction) ? 'ViceCut n’a pas pu couper le DLSS dans cette version de Tequila : mets-le sur « Native » dans le menu F10 pour l’image la plus fine.'
           : this.dlss5 === false && this.reglages.neuronal ? 'ViceCut ne peut pas allumer le DLSS 5 dans cette version de Tequila : la vidéo se fera sans.'
             : this.compteur === false ? 'Le compteur d’images de Tequila est affiché, et ViceCut ne peut pas l’éteindre : cache-le avant le rendu, sinon il sera dans la vidéo.' : '';
-    const a = $('#r-alerte'); a.hidden = !dit; a.textContent = ''; a.innerHTML = dit; a.classList.toggle('grave', this.manque());
+    const a = $('#r-alerte'); a.hidden = !dit; a.textContent = ''; a.innerHTML = dit; a.classList.toggle('grave', this.manque()); $('#r-secours').hidden = this.rythme !== false;
     $('#r-lancer').disabled = this.manque();
     this.bande();
   },
@@ -351,6 +352,7 @@ const Export = {
   recevoir(m) {
     const [mot, ...reste] = m.split(' '), suite = reste.join(' '), c = this.cours, g = this.guet;
     if (mot === 'taille') { this.ecran = +reste[0] ? reste.map(Number) : null; if (S.rendu === 'reglages') this.chiffres(); return; }
+    if (mot === 'rythme') { this.rythme = reste[0] === '1'; if (S.rendu === 'reglages') this.chiffres(); return; }
     if (mot === 'natif') { this.natif = reste[0] === '1'; if (S.rendu === 'reglages') this.chiffres(); return; }
     if (mot === 'compteur') { const v = reste[0] === '1', neuf = v !== this.compteur; this.compteur = v; if (S.rendu === 'reglages') this.chiffres(); else if (S.rendu === 'cours' && neuf) this.cote(), this.avancement(); return; }
     if (mot === 'dlss5') { this.dlss5 = reste[0] === '1'; if (S.rendu === 'reglages') this.chiffres(); return; }
