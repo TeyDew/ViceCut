@@ -78,6 +78,7 @@ int main(int argc, char** argv) {
         alignas(16) static uint8_t entite[0x200], rendu[0x600];
         static bool dessine;
         static int demandes;
+        static char file[16];
         const auto resoudre = std::exchange(place::g_resoudre, [](const Entite*) -> uint8_t* { return entite; });
         const auto fonction = std::exchange(listes::g_rendu, [](uint32_t) -> uint8_t* { return dessine ? rendu : nullptr; });
         const int etat = std::exchange(place::g_etat, 1), sue = std::exchange(listes::g_plaque, 0);
@@ -86,10 +87,21 @@ int main(int argc, char** argv) {
         memcpy(rendu + 8, &lien, 8), entite[0x30] = 2;
         vh::vehiclePlateGet = [](Entite, char* t, int) -> BOOL { if (dessine) for (int i = 0; i < 9; i++) t[i] = i == 8 ? 0 : rendu[0x508 + i] ? char(rendu[0x508 + i]) : ' ';
             return dessine; };
-        vh::vehiclePlateSet = [](Entite, const char* t) -> BOOL { demandes++; return dessine && !rendu[0x508] ? (memcpy(rendu + 0x508, t, 8), true) : false; };
+        vh::vehiclePlateSet = [](Entite, const char* t) -> BOOL {
+            int64_t x;
+            demandes++, memcpy(&x, rendu + 0x508, 8);
+            if (!dessine) return strcpy_s(file, t), true;  // il garde la demande et dit oui
+            if (x) return false;
+            char m[8];
+            memset(m, ' ', 8);
+            for (size_t i = 0; i < 8 && t[i]; i++) m[i] = char(toupper(uint8_t(t[i])));
+            return memcpy(rendu + 0x508, m, 8), true;
+        };
         const auto ecrite = [](const char* t) { return !memcmp(rendu + 0x508, t, 8) && !rendu[0x507] && !rendu[0x510]; };
-        lecture::plaquer({}, "AB1  23C");
-        verifier(demandes == 1 && !rendu[0x508], "pas encore dessiné : ViceHook garde la demande");
+        listes::g_essais = 0;
+        for (int i = 0; i < 6; i++) lecture::plaquer({}, "AB1  23C");
+        verifier(demandes == 6 && !rendu[0x508] && !strcmp(file, "AB1  23C"), "pas encore dessiné : ViceHook garde la demande");
+        verifier(!listes::g_plaque, "six copies pas encore dessinées : la lecture des plaques n'est pas abandonnée");
         dessine = true;
         lecture::plaquer({}, "AB1  23C");
         verifier(ecrite("AB1  23C"), "sans plaque : ViceHook l'écrit");
@@ -109,7 +121,7 @@ int main(int argc, char** argv) {
         listes::g_plaque = 1, listes::g_plaqueSure = false;
         vh::vehiclePlateGet = [](Entite, char* t, int) -> BOOL { return strcpy_s(t, 16, "XX0  00X"), true; };
         verifier(!listes::replaquer({}, "GH7  89I") && ecrite("VICE 6  "), "ViceHook lit autre chose que nous : rien d'écrit");
-        place::g_resoudre = resoudre, listes::g_rendu = fonction, place::g_etat = etat, listes::g_plaque = sue, vh::vehiclePlateGet = nullptr, vh::vehiclePlateSet = nullptr, listes::g_plaqueSure = false;
+        place::g_resoudre = resoudre, listes::g_rendu = fonction, place::g_etat = etat, listes::g_plaque = sue, listes::g_essais = 0, vh::vehiclePlateGet = nullptr, vh::vehiclePlateSet = nullptr, listes::g_plaqueSure = false;
     }
     SetConsoleOutputCP(65001);
     const char vide[16] = "        ", texte[16] = "AB1  23C", autre[16] = "CD4  56E", nul[16] = "";

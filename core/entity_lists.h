@@ -206,8 +206,9 @@ inline bool plaque(const Entite& v, char (&texte)[16]) {
     if (g_plaque < 0 || !g_rendu || place::g_etat != 1) return false;
     if (g_plaque == 0) {
         char autre[16]{};
-        if (!vh::vehiclePlateGet || !vh::vehiclePlateGet(v, autre, sizeof autre)) {  // pas encore de plaque : au suivant
-            if (++g_essais >= 5) g_plaque = -1;
+        if (!vh::vehiclePlateGet || !vh::vehiclePlateGet(v, autre, sizeof autre)) {  // pas encore dessiné : au suivant, sauf si nous, nous le voyons
+            if (plaqueGarde(v, texte) && ++g_essais >= 5) g_plaque = -1;
+            texte[0] = 0;
             return false;
         }
         g_plaque = plaqueGarde(v, texte) && !memcmp(texte, autre, 8) ? 1 : -1;

@@ -6272,6 +6272,7 @@ struct Lecteur {
                 occupes[size_t(libre)] = 1;
                 if (!habille && q.habits != i) p.nu = habillable(p);
                 if (q.entiere) posesA = -1;
+                if (!habille && p.genre == prise::Voiture && q.habits != i) plaquer(q.e, p.plaqueA(t)), q.habits = i;
                 if (!habille || q.habits == i) { p.acteur = libre; continue; }
                 Demande x{session, i, modele, p.genre, q.p, 0, tenue};
                 x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.deja = q.e, x.arme = arme, x.monture = p.monture, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
