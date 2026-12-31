@@ -226,6 +226,7 @@ struct Piste {
     std::vector<std::pair<float, int>> enMain;         // et l'objet qu'il tient depuis tel instant ; -1 : rien (voir manier)
     ULONGLONG rangeeA = 0;      // une arme rangée : quand la chercher de nouveau sur lui
     uint32_t chargeurDe = 0;    // cet objet est un chargeur de cette arme
+    std::vector<std::pair<float, float>> vides;  // une arme : de quand à quand elle n'a plus de chargeur, l'ancien parti et le neuf encore dans la main
     bool forgee = false;        // une arme que le jeu refuse de lui donner : refaite à part, à la place exacte de la prise
     std::vector<std::pair<uint64_t, float>> laches;  // les armes qu'il a lâchées : leur modèle, et quand
     int chapeauDe = -1;         // cet objet est le couvre-chef de cette piste
@@ -580,24 +581,47 @@ inline int chargeurs(Prise& P) {
     std::vector<int> armes;
     for (size_t k = 0; k < P.pistes.size(); k++) if (const Piste& a = P.pistes[k]; a.genre == prise::Objet && a.arme && a.porteurArme >= 0 && !a.cles.empty()) armes.push_back(int(k));
     const auto candidat = [](const Piste& p) { return p.genre == prise::Objet && !p.ecartee && !p.arme && !p.lancee && !p.morceau && p.racine < 0 && uint32_t(p.modele) != LED && p.eclatDe < 0 && p.chapeauDe < 0 && p.chapeauComme < 0 && !p.cles.empty(); };
-    for (const Piste& p : P.pistes) {
-        if (!candidat(p) || p.debut <= 0.3f) continue;
-        uint32_t arme = 0;
-        float mieux = 0.6f * 0.6f;
+    const auto contre = [&](const Piste& p, float& mieux) {  // l'arme tenue la plus proche de lui quand il naît
+        int la = -1;
         for (const int k : armes) {
             const Piste& a = P.pistes[size_t(k)];
             if (p.modele == a.modele || p.debut < a.debut || p.debut >= a.fin || tenue(P, P.pistes[size_t(a.porteurArme)], p.debut) != k) continue;
             Vec w, u;
             placeEn(a, p.debut, w, u);
-            if (const float d = d2(w, vec(p.cles.front().p)); d < mieux) mieux = d, arme = a.arme;
+            if (const float d = d2(w, vec(p.cles.front().p)); d < mieux) mieux = d, la = k;
         }
-        if (!arme) continue;
+        return la;
+    };
+    for (const Piste& p : P.pistes) {
+        if (!candidat(p) || p.debut <= 0.3f) continue;
+        float mieux = 0.6f * 0.6f;
+        const int la = contre(p, mieux);
+        if (la < 0) continue;
+        const uint32_t arme = P.pistes[size_t(la)].arme;
         Vu& v = vus[p.modele];
         v.ailleurs |= v.arme && v.arme != arme, v.arme = arme, v.pres = std::min(v.pres, mieux);
     }
     int n = 0;
     for (Piste& p : P.pistes)
         if (const auto v = candidat(p) ? vus.find(p.modele) : vus.end(); v != vus.end() && !v->second.ailleurs && v->second.pres < 0.15f * 0.15f) p.chargeurDe = v->second.arme, n++;
+    // Une recharge en fait naître deux à moins d'une seconde : l'ancien quitte l'arme, le neuf y rentre et disparaît. Entre les deux l'arme est vide. L'ancien est
+    // celui qui traîne par terre ; rangé dans une poche, il ne dure pas plus que l'autre, et c'est le plus près de l'arme à sa naissance.
+    struct Ne { const Piste* p; int arme; float d; };
+    std::vector<Ne> nes;
+    for (const Piste& p : P.pistes)
+        if (p.chargeurDe && p.debut > 0.3f) {
+            float d = 0.6f * 0.6f;
+            if (const int k = contre(p, d); k >= 0) nes.push_back({&p, k, d});
+        }
+    for (size_t i = 0; i < nes.size(); i++)
+        for (size_t j = i + 1; j < nes.size(); j++) {
+            const Ne *a = &nes[i], *b = &nes[j];
+            if (a->arme != b->arme || std::fabs(a->p->debut - b->p->debut) > 1) continue;
+            const bool traineA = a->p->fin - a->p->debut > 4, traineB = b->p->fin - b->p->debut > 4;
+            if (traineA && traineB) continue;
+            if (traineA != traineB ? traineB : b->d < a->d) std::swap(a, b);
+            if (b->p->fin > a->p->debut) P.pistes[size_t(a->arme)].vides.push_back({a->p->debut, b->p->fin});
+        }
     return n;
 }
 /// Une arme ramassée sur quelqu'un reste pour le jeu le même objet. Donnée pour tout le clip à celui qui la prend en dernier, il l'avait dans le dos bien avant, et
@@ -7438,7 +7462,38 @@ struct Lecteur {
         std::copy(a.seule.begin(), a.seule.end(), w.os.begin());
         if (squelette::Voulue* o = ancienne.chercher(s); !o || !o->passee) squelette::remettre(s, w.os.data(), n);
     }
-    long chargeursLa = 0;
+    /// L'arme de quelqu'un qui recharge : sa pièce AAP_Mag réduite à rien tant que son chargeur est ailleurs, puis remise comme elle était.
+    void viderArme(Acteur& a, bool vide, squelette::Banque& b, squelette::Banque& ancienne) {
+        uint8_t* s = vide || !a.osAvant.empty() ? squelette::deGarde(a.e) : nullptr;
+        if (!s) return;
+        static std::vector<Os> vu(squelette::MAX_OS);
+        int pr = 0;
+        if (a.osAvant.empty()) {
+            const int m = squelette::lire(a.e, vu.data(), int(vu.size()), &pr);
+            a.osAvant.assign(vu.begin(), vu.begin() + m);
+        }
+        squelette::Partie q[squelette::MAX_PARTIES];
+        const int os = osChargeur(a.e), parts = squelette::parties(a.e, q);
+        int n = 0, fin = -1;
+        for (int i = 0; i < parts; i++) {
+            if (n == os) fin = n + q[i].os;
+            n += q[i].os;
+        }
+        if (fin < 0 || n != int(a.osAvant.size())) return a.osAvant.clear();
+        squelette::Voulue& w = b.ajouter(s);
+        if (int(w.os.size()) < n) w.os.resize(size_t(n));
+        w.n = n, w.objet = false;
+        for (int i = 0; i < n; i++) {
+            Os& o = w.os[size_t(i)] = Os{{0, 0, 0, 1}, {0, 0, 0}};
+            if (i < os || i >= fin) continue;
+            if (vide) o.libre = o.parti = true;
+            else o = a.osAvant[size_t(i)];
+        }
+        if (squelette::Voulue* o = ancienne.chercher(s); !o || !o->passee || !vide) squelette::remettre(s, w.os.data(), n);
+        if (!vide) a.osAvant.clear();
+        armesVides += vide;
+    }
+    long chargeursLa = 0, armesVides = 0;
     long assisesPosees = 0;
     void gestes() {
         // Rien n'a bougé (en pause) : les poses en place suffisent, revues de temps en temps.
@@ -7453,6 +7508,10 @@ struct Lecteur {
             Piste& p = P->pistes[ip];
             const bool muette = p.genre == prise::Voiture && (p.poses.empty() || p.poses[0].t > tv + 0.5f);
             if (p.chargeurDe && p.joue >= 0 && acteurs[size_t(p.joue)].piste == int(ip)) { isolerChargeur(acteurs[size_t(p.joue)], b, ancienne); continue; }
+            if (!p.vides.empty() && p.joue >= 0 && acteurs[size_t(p.joue)].piste == int(ip) && acteurs[size_t(p.joue)].e) {
+                viderArme(acteurs[size_t(p.joue)], std::any_of(p.vides.begin(), p.vides.end(), [&](const auto& x) { return tv >= x.first && tv < x.second; }), b, ancienne);
+                continue;
+            }
             if ((p.poses.empty() && !muette) || p.joue < 0 || !vivante(p, tv)) continue;
             Acteur& a = acteurs[size_t(p.joue)];
             if (a.piste != int(ip)) continue;

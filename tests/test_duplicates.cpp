@@ -160,6 +160,30 @@ int main() {
         manier(Q);
         verifier(chargeurs(Q) == 3 && Q.pistes[size_t(bon)].chargeurDe == 0x5DD5E66D && Q.pistes[size_t(main)].chargeurDe && Q.pistes[size_t(parTerre)].chargeurDe && !Q.pistes[size_t(ecarte)].chargeurDe && !Q.pistes[size_t(loin)].chargeurDe && !Q.pistes[size_t(autre)].chargeurDe, "un chargeur, reconnu contre l'arme tenue");
     }
+    // Une recharge : l'arme est vide entre le départ de l'ancien chargeur et la fin du neuf, que l'ancien traîne par terre ou finisse dans une poche.
+    {
+        Prise Q;
+        Q.duree = 60;
+        const auto objet = [&](uint64_t modele, float x, float debut, float fin) {
+            Piste p;
+            p.genre = prise::Objet, p.modele = modele, p.debut = p.vue = debut, p.fin = fin;
+            p.cles.push_back(Cle{debut, {x, 0, 0}, {0, 0, 0}});
+            Q.pistes.push_back(p);
+            return int(Q.pistes.size()) - 1;
+        };
+        Piste q;
+        q.genre = prise::Ped, q.fin = 60, q.cles.push_back(Cle{0, {0, 0, 0}, {0, 0, 0}});
+        Q.pistes.push_back(q);
+        const int arme = objet(1, 0, 0, 60);
+        Q.pistes[size_t(arme)].arme = 0x5DD5E66D, Q.pistes[size_t(arme)].porteurArme = 0, Q.pistes[size_t(arme)].nomsArme.push_back({0, 0x5DD5E66D});
+        objet(3, 0.29f, 10, 11), objet(3, 0.3f, 10.4f, 40);     // le vieux, tombé, n'est pas le plus près
+        objet(3, 0.4f, 20, 21.3f), objet(3, 0.05f, 20.5f, 21.8f);  // le vieux, dans une poche, dure plus que le neuf
+        objet(3, 0.05f, 30, 31);                                   // seul : rien à vider
+        manier(Q), chargeurs(Q);
+        const auto& v = Q.pistes[size_t(arme)].vides;
+        const auto est = [](const auto& x, float de, float a) { return std::fabs(x.first - de) < 0.001f && std::fabs(x.second - a) < 0.001f; };
+        verifier(v.size() == 2 && est(v[0], 10.4f, 11) && est(v[1], 20.5f, 21.3f), "une arme n'a plus de chargeur pendant la recharge");
+    }
     printf("%d ECHEC\n", rates);
     fflush(stdout), ExitProcess(UINT(rates));  // sans défaire le lecteur : il n'a pas de jeu
 }
