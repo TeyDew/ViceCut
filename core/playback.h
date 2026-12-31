@@ -3678,10 +3678,10 @@ struct Acteur {
     bool decor = false;             // un vrai objet de la carte, bousculé : tenu comme s'il était à nous
     Entite teint{};                 // l'objet que l'on a peint comme son original (teindre)
     int aspect = -1;                // celui de sa piste qu'il porte (Piste::aspects)
-    int aspectFois = 0, aspectTotal = 0;  // combien de fois de suite, puis en tout, il a fallu y revenir
+    int aspectFois = 0, aspectMuet = 0, aspectTotal = 0;  // combien de fois de suite il a fallu y revenir, ou le jeu ne disait rien de lui ; et en tout
     bool aspectBon = true;          // vérifié depuis qu'on le lui a donné
     ULONGLONG aspectA = 0;
-    void vetir(int etape) { aspect = etape, aspectFois = aspectTotal = 0, aspectBon = false, aspectA = GetTickCount64() + 700; }
+    void vetir(int etape) { aspect = etape, aspectFois = aspectMuet = aspectTotal = 0, aspectBon = false, aspectA = GetTickCount64() + 700; }
     int epaveDe = -1;               // une épave préparée d'avance : pour quelle piste
     float sol = 0;                  // … et à quelle hauteur elle attend
     int invisible = 0;              // le joueur, à montrer : depuis combien de passages le jeu le garde caché
@@ -4822,6 +4822,7 @@ struct Lecteur {
     bool aChange(Piste& p) {
         if (P->version < 7 || P->tournage || p.cles.empty()) return false;
         if (p.genre == prise::Voiture) {
+            if (repeinte(p)) return true;
             if (p.voitures.empty() || !neuves()) return false;
             p.vivant = prise::etatDuVehicule(p.e);
             return tropAbime(p) || brule(p.e);
@@ -4832,6 +4833,14 @@ struct Lecteur {
         // Pris de peur, au combat ou à terre : le jeu lui garde son geste sous celui de la prise. Un conducteur affalé, mort, tenait son volant.
         const bool agite = !mort && (vh::appel<bool>(jeu::IS_PED_FLEEING, p.e) || vh::appel<bool>(jeu::IS_PED_IN_COMBAT, p.e, Entite{}) || vh::appel<bool>(jeu::IS_PED_DUCKING, p.e) || vh::appel<bool>(jeu::IS_PED_RAGDOLL, p.e));
         return agite || mort != bool(q.mort) || vh::appel<int>(jeu::GET_ENTITY_HEALTH, p.e) < q.vie || (brule(p.e) && !q.mort);
+    }
+    /// Son aspect change dans le clip, ou une autre pièce tient depuis la place d'une des siennes : ça ne se rend pas à un vrai.
+    static bool repeinte(const Piste& p) {
+        if (!p.aspects.empty()) return true;
+        uint32_t t[256];
+        const aspect::Pieces la(t, t + std::clamp(vh::getVehicleParts ? vh::getVehicleParts(p.e, t, 256) : 0, 0, 256));
+        const aspect::Pieces moins = aspect::difference(p.pieces, la), plus = aspect::difference(la, p.pieces);
+        return !la.empty() && std::any_of(moins.begin(), moins.end(), [&](uint32_t x) { return aspect::libre(x, plus) == 0; });
     }
     /// Le feu l'a-t-il noirci ? Le bit que lit la fonction du jeu.
     static bool brule(const Entite& e) { return vh::appel<bool>(jeu::IS_ENTITY_CONSUMED_BY_FIRE, e); }
@@ -6602,7 +6611,7 @@ struct Lecteur {
     }
     /// L'export l'attend : une peinture qui change à l'image se verrait.
     bool aspectEnRoute(const Acteur& a) const {
-        return a.genre == prise::Voiture && a.cree && !a.aspectBon && !a.rendu && !a.cuite && a.aspectFois < 3 && a.habits >= 0 && !P->pistes[size_t(a.habits)].pieces.empty() && !(g_essai & 4);
+        return a.genre == prise::Voiture && a.cree && !a.aspectBon && !a.rendu && !a.cuite && a.aspectFois + a.aspectMuet < 3 && a.habits >= 0 && !P->pistes[size_t(a.habits)].pieces.empty() && !(g_essai & 4);
     }
     /// Chaque véhicule a-t-il toujours les pièces de la prise ? Le jeu les dit là dès qu'on les demande, montées ou pas : on y revient donc un peu après.
     void tenirAspects() {
@@ -6618,10 +6627,11 @@ struct Lecteur {
             const float quand = epave ? p.mort : tv;
             const int x = aspect::etape(p.aspects, quand);
             if (a.aspect != x) {
+                if (a.aspectMuet && m < a.aspectA) continue;
                 const float de = a.aspect < 0 ? -1e9f : p.aspects[size_t(a.aspect)].t;
                 if (const char* q = p.plaqueA(quand); vh::vehiclePlateSet && memcmp(q, p.plaqueA(de), 8)) vh::vehiclePlateSet(a.e, q);
                 lus++;
-                if (ajuster(a.e, p.piecesA(quand), &p.piecesA(de)) < 0) continue;
+                if (ajuster(a.e, p.piecesA(quand), &p.piecesA(de)) < 0) { a.aspectMuet++, a.aspectA = m + 300; continue; }
                 a.vetir(x), aspectsChanges++;
                 continue;
             }
@@ -6629,8 +6639,10 @@ struct Lecteur {
             lus++;
             if (!epave && entamee(p)) { a.aspectBon = true, a.aspectA = m + 2000; continue; }
             const int reste = ajuster(a.e, p.piecesA(quand), nullptr, a.aspectFois >= 2);
-            if (!reste) { a.aspectBon = true, a.aspectFois = 0, a.aspectA = m + 8000; continue; }
-            aspectsRepris += reste > 0 && !a.aspectFois, a.aspectTotal++, a.aspectA = m + (a.aspectFois < 4 ? 700ull << a.aspectFois++ : 8000ull);
+            if (!reste) { a.aspectBon = true, a.aspectFois = a.aspectMuet = 0, a.aspectA = m + 8000; continue; }
+            a.aspectTotal++;
+            if (reste < 0) { a.aspectMuet++, a.aspectA = m + 700; continue; }
+            a.aspectMuet = 0, aspectsRepris += !a.aspectFois, a.aspectA = m + (a.aspectFois < 4 ? 700ull << a.aspectFois++ : 8000ull);
         }
     }
     std::string direAspects(bool tous) const {  // labo

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <map>
 #include <mutex>
 #include <set>
@@ -72,6 +73,38 @@ bool existe(uint64_t e) {
     return g_crees.count(e) || (e >= 1000 && e < 1010) || (e >= 1100 && e < 1105) || (e >= 1200 && e < 1220) || (e >= 1300 && e < 1310);
 }
 
+// FAUX_PIECES : les véhicules ont des pièces, une par emplacement. Demandées, elles se disent là aussitôt ; elles se montent à l'image d'après, dans l'ordre
+// des demandes. Une copie arrive avec une peinture au sort, parfois encore en attente ; une vraie finit de se monter une seconde et demie après sa première lecture.
+const bool g_avecPieces = GetEnvironmentVariableW(L"FAUX_PIECES", nullptr, 0) > 0;
+constexpr uint32_t PEINTURES[]{0x07446F7B, 0xE99C8FA2, 0x7EDEED60, 0x75C3687D};
+struct Monte { std::vector<uint32_t> la, plus, moins; ULONGLONG tardive = 0; };
+std::map<uint64_t, Monte> g_montes;
+uint32_t emplacement(uint32_t x) { return std::find(std::begin(PEINTURES), std::end(PEINTURES), x) != std::end(PEINTURES) ? 0 : x >> 8; }
+Monte& monte(uint64_t e) {
+    const auto [it, neuf] = g_montes.try_emplace(e);
+    Monte& m = it->second;
+    if (neuf) {
+        for (uint32_t k = 1; k <= 12; k++) m.la.push_back(k << 8 | uint32_t(e * k % 5));
+        (g_crees.count(e) && e % 2 ? m.plus : m.la).push_back(PEINTURES[e % 4]);
+        if (!g_crees.count(e)) m.tardive = GetTickCount64() + 1500;
+    }
+    return m;
+}
+void monter() {
+    for (auto& [e, m] : g_montes) {
+        if (m.tardive && GetTickCount64() >= m.tardive) m.tardive = 0, m.plus.push_back(0x4001);
+        for (uint32_t x : m.moins) std::erase(m.la, x);
+        for (uint32_t x : m.plus) if (std::none_of(m.la.begin(), m.la.end(), [&](uint32_t y) { return emplacement(x) == emplacement(y); })) m.la.push_back(x);
+        m.plus.clear(), m.moins.clear();
+    }
+}
+std::vector<uint32_t> dites(const Monte& m) {
+    std::vector<uint32_t> r;
+    for (uint32_t x : m.la) if (std::find(m.moins.begin(), m.moins.end(), x) == m.moins.end()) r.push_back(x);
+    for (uint32_t x : m.plus) if (std::find(r.begin(), r.end(), x) == r.end()) r.push_back(x);
+    return r;
+}
+
 void WINAPI entree(void* p) {
     auto s = static_cast<Script*>(p);
     s->main();
@@ -93,6 +126,7 @@ DWORD WINAPI boucle(void*) {
             if (g_horloge < x.second) return false;
             return g_reactions++, g_chutes += existe(x.first) && !pedEntier_(x.first), g_absents += !existe(x.first), true;
         });
+        monter();
         for (Script* s : g_scripts) {
             if (s->mort || GetTickCount64() < s->reveil) continue;
             if (!s->fibre) s->fibre = CreateFiber(1 << 20, entree, s);
@@ -258,6 +292,19 @@ static BOOL creer(int genre, uint64_t m, uint64_t* o) {
     g_tenues.insert(g_prochain), o[0] = g_prochain++, o[1] = 0, g_crees[o[0]] = m, g_genre[o[0]] = genre, g_cree++;
     compterPlaces();
     return TRUE;
+}
+__declspec(dllexport) int getVehicleParts(const uint64_t* e, uint32_t* t, int cap) {
+    if (!g_avecPieces || !existe(e[0])) return 0;
+    const auto v = dites(monte(e[0]));
+    const int n = std::min(int(v.size()), cap);
+    std::copy_n(v.begin(), n, t);
+    return n;
+}
+__declspec(dllexport) BOOL addVehiclePart(const uint64_t* e, uint32_t x) { return g_avecPieces && existe(e[0]) ? monte(e[0]).plus.push_back(x), TRUE : FALSE; }
+__declspec(dllexport) BOOL removeVehiclePart(const uint64_t* e, uint32_t x) {
+    if (!g_avecPieces || !existe(e[0])) return FALSE;
+    Monte& m = monte(e[0]);
+    return std::erase(m.plus, x), m.moins.push_back(x), TRUE;
 }
 __declspec(dllexport) BOOL spawnPed(uint64_t m, const float*, float, uint64_t* o) { return creer(0, m, o); }
 __declspec(dllexport) BOOL spawnVehicle(uint64_t m, const float*, float, uint64_t* o) { return creer(1, m, o); }
