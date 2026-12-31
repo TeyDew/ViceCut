@@ -137,15 +137,17 @@ inline void decalageSuivant(long n) {
 /// Avec le flou. Une image du film : le temps où l'obturateur est fermé (SAUTS images du jeu), ou la vue qui se pose après un changement de plan (g_coupe),
 /// puis ses instants, tous gardés.
 struct Suite { double de, a; int sauts, n; };
-/// L'obturateur fermé, sans image à garder, on va plus vite, mais peu à peu : les N premiers de ces M pas, en longueurs d'instant.
+constexpr float RAMPE = 1.25f;                 // le pas du jeu : au plus tant de fois plus long, ou plus court, que celui d'avant
+/// L'obturateur fermé, sans image à garder, on va plus vite, mais peu à peu : les N premiers de ces M pas, en longueurs d'instant. Pas plus vite que
+/// RAMPE : le temps du jeu ne suivait pas, et avec un petit angle la fumée et les cheveux vivaient au ralenti.
 inline double monte(int n, int m) {
     double r = 0;
-    for (int j = 0; j < n; j++) r += std::pow(1.5, std::min(j + 1, m - j));
+    for (int j = 0; j < n; j++) r += std::pow(double(RAMPE), std::min(j + 1, m - j));
     return r;
 }
 inline int sautsPour(double instants) {
     int m = 1;
-    while (m < 60 && monte(m, m) < instants) m++;
+    while (m < 90 && monte(m, m) < instants) m++;
     return m;
 }
 inline Suite suiteDe(size_t i) {
@@ -173,7 +175,6 @@ inline void commencer() {  // le premier de la vidéo après une mise en route :
 // d'un coup les faisait éclater : cheveux dressés, peau à travers la robe, motifs qui scintillent (vu et refait ; le tremblement d'une chemise passe
 // de 3 pixels à 0,4). Le temps ne s'arrête donc plus : une image du film se partage en pas égaux, même pendant que la scène se tient immobile, et d'un
 // pas à un autre on passe peu à peu, comme le jeu le fait lui-même au ralenti.
-constexpr float RAMPE = 1.25f;                 // au plus tant de fois plus long, ou plus court, que le pas d'avant
 inline float g_pasDit = 1.0f / 60;             // le dernier pas donné
 inline void dire(float pas) { cadence::mener(g_pasDit = pas); }
 inline void versLe(float pas) { dire(std::clamp(pas, g_pasDit / RAMPE, g_pasDit * RAMPE)); }

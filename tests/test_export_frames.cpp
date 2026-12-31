@@ -105,7 +105,8 @@ int main() {
     // Avec le flou : chaque image est faite des bons instants, à pas réguliers, tous du même plan, et le jeu avance toujours d'un pas du film.
     struct Flou { const char* nom; double ips; int cote, sous, expo; float ouvert; int retard, coupe; };
     const Flou flous[] = {{"flou, 60, un peu plus d'une image", 60, 2, 16, 20, 1, 40, -1}, {"flou, 24, la moitié du temps", 24, 2, 20, 20, 0.5f, 60, -1}, {"flou, 144, trois images", 144, 2, 8, 24, 1, 30, -1},
-                          {"flou, 60, la vidéo en retard", 60, 1, 8, 10, 1, 200, -1},     {"flou, 60, un changement de plan", 60, 2, 16, 20, 1, 40, 20}, {"flou, 24, changement de plan", 24, 1, 10, 10, 0.5f, 40, 20}};
+                          {"flou, 60, la vidéo en retard", 60, 1, 8, 10, 1, 200, -1},     {"flou, 60, un changement de plan", 60, 2, 16, 20, 1, 40, 20}, {"flou, 24, changement de plan", 24, 1, 10, 10, 0.5f, 40, 20},
+                          {"flou, 144, 180° en 64 instants", 144, 2, 64, 64, 0.5f, 100, -1},  {"flou, 144, 45° en 48 instants", 144, 2, 48, 48, 0.125f, 100, -1}, {"flou, 60, 5° en 12 instants", 60, 2, 12, 12, 0.0139f, 60, -1}};
     for (const Flou& c : flous) {
         printf("-- %s\n", c.nom);
         film::g_r = {}, film::g_r.ips = c.ips, film::g_r.cote = c.cote, film::g_r.sous = c.sous, film::g_r.expo = c.expo, film::g_r.ouvert = c.ouvert;
@@ -160,7 +161,7 @@ int main() {
         voir("quatre-vingts images, chacune finie une fois", fins == 80, "%.0f", fins);
         voir("chacune faite des instants où l'obturateur est ouvert", bons == 80, "%.0f", bons);
         voir("à pas réguliers", reguliers == 80, "%.0f", reguliers);
-        voir("le jeu avance du même temps que le film", pire < (c.retard > 100 ? 0.25 : 12 * pas / c.sous), "au pire %.6f s", pire);
+        voir("le jeu avance du même temps que le film", pire < (c.retard > 100 ? 0.25 : c.ouvert < 0.4f ? pas : 12 * pas / c.sous), "au pire %.6f s", pire);
         if (c.coupe >= 0) voir("la vue a sauté", coupe);
     }
     // La scène n'est pas prête une image sur trois : le temps du film attend là où il est. Il avançait puis revenait, et toutes les fumées repartaient de zéro.

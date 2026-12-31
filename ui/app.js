@@ -18,7 +18,7 @@ let PRISES = [];     // les résumés des prises enregistrées, les plus récent
 function lire() { try { return JSON.parse(sessionStorage.getItem('vicecut')) || {}; } catch { return {}; } }
 const garder = () => sessionStorage.setItem('vicecut', JSON.stringify(S));
 const $ = (s, r = document) => r.querySelector(s);
-const remplir = (r) => r.style.setProperty('--p', `${((r.value - r.min) / (r.max - r.min)) * 100}%`);
+const remplir = (r) => r.style.setProperty('--p', `${((r.value - r.min) / (r.max - r.min || 1)) * 100}%`);
 function glisser(e, suivre, fin) {
   e.preventDefault();
   if (e.target.closest?.('.t-piste .bloc, #t-regle')) { Temps.tient = true; Temps.guider(true); }
