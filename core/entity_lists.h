@@ -42,6 +42,14 @@ inline int placesDeScript() {
     }
 }
 
+inline int placesPrises() {
+    __try {
+        return placesDeScript() < 0 ? -1 : int((**g_tenues).occupees);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 // Le numéro par lequel un script désigne une entité, script ou pas : 1 850 en tout. En ville le jeu en prend 750, une relecture 200 de plus. Sans numéro
 // libre, il s'arrête net (quatre sauts d'affilée dans un clip, chacun recréant sa rue avant que l'ancienne ait rendu les siens).
 inline Entete** g_numeros;

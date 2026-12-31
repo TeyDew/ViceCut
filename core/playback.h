@@ -2675,6 +2675,16 @@ inline void retenirFragile(uint64_t modele) {
 inline std::unordered_map<uint64_t, ULONGLONG> g_refuses;
 inline std::deque<Entite> g_nees;  // nos dernières créations
 inline int g_refus = 0, g_deSuite = 0;
+// Les places de script (listes::placesDeScript) : sans aucune de libre, le jeu s'arrête net, et il en prend aussi pour lui, sur ses propres fils. Avec 32
+// visées, il n'en est resté que 27, puis 16, puis zéro : on en vise le double, on ne crée plus rien sous la moitié, et on ne reprend plus rien au jeu sous
+// 40. Moins que ce qu'on vise : ce qui attend d'être retiré finit ainsi par l'être.
+constexpr int LIBRES = 32, AISE = 64, MENAGE = 40;
+inline int g_freinees = 0, g_prises = 0, g_auPlusJuste = 1 << 20;
+inline bool aLEtroit() {
+    const int f = listes::placesDeScript();
+    if (f >= 0) g_auPlusJuste = std::min(g_auPlusJuste, f);
+    return f >= 0 && f - enAttente < MENAGE;
+}
 /// Ceux qui venaient de tirer quand le clip s'est fermé : cachés, ils partent à cette heure du jeu (Lecteur::garderTireurs).
 inline std::vector<std::pair<Entite, int>> g_tireurs;
 inline bool tireurTenu(uint64_t k) { return std::any_of(g_tireurs.begin(), g_tireurs.end(), [&](const auto& x) { return prise::Enregistreur::cle(x.first) == k; }); }
@@ -2688,13 +2698,14 @@ inline bool rompre(const Entite& sauf) {
     if (x) vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, x, true, true), g_deSuite = 0;
     return bool(x);
 }
-inline bool prendre(const Entite& e, const wchar_t* qui) {
+inline bool prendre(const Entite& e, const wchar_t* qui, bool presse = false) {
     if (vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) return true;
+    if (!presse && aLEtroit()) return g_freinees++, false;
     const uint64_t c = prise::Enregistreur::cle(e);
     if (const auto it = g_refuses.find(c); it != g_refuses.end() && GetTickCount64() < it->second) return false;
     if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e) || (g_deSuite >= 2 && !rompre(e))) return false;
     vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, e, true, true);
-    if (vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) return g_deSuite = 0, g_refuses.erase(c), true;
+    if (vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) return g_deSuite = 0, g_prises++, g_refuses.erase(c), true;
     g_refuses[c] = GetTickCount64() + 2000;
     g_deSuite++, rompre(e);
     if (g_refus++ < 20 && journal) journal(std::wstring(L"le jeu refuse de nous laisser une entité (") + qui + L")");
@@ -2710,6 +2721,11 @@ inline bool supprimer(Entite e) {
     Entite x = e;
     vh::appel(jeu::DELETE_ENTITY, &x);
     return !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e);
+}
+/// En attendant que le jeu nous laisse le retirer : ni vu, ni touché, et il ne tombe pas.
+inline void ecarter(const Entite& e, int genre) {
+    vh::appel(jeu::SET_ENTITY_VISIBLE, e, false);
+    if (genre < 2) vh::appel(jeu::SET_ENTITY_COLLISION, e, false, false, false), vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true);
 }
 inline void cacherTireur(const Entite& e, int m) {
     vh::appel(jeu::STOP_ENTITY_FIRE, e, true, true);
@@ -2831,6 +2847,7 @@ struct Recreee {
         });
         for (const Entite& e : l) {
             const bool partie = supprimer(e);
+            if (!partie && aLEtroit()) continue;
             if (journal) journal(std::wstring(L"voiture du joueur recréée par le jeu à côté de la sienne : ") + (partie ? L"retirée" : L"le jeu la garde"));
             if (!partie) avant.insert(prise::Enregistreur::cle(e));  // on n'insiste pas
         }
@@ -2988,7 +3005,6 @@ inline void livrer(const Demande& d, Entite e, bool ok, bool neuf, int manque = 
 }
 inline uint64_t cleDe(const Entite& e) { return prise::Enregistreur::cle(e); }
 constexpr int NUMEROS = 160;  // des numéros d'entités laissés au jeu, en plus : sa rue en redemande pendant qu'un clip se charge
-constexpr int LIBRES = 16, AISE = 32;  // places de script à laisser au jeu : jamais moins ; et ce qu'on vise
 /// Une fois arrivées toutes les créations en cours, restera-t-il moins de MINI places ?
 inline bool serre(int mini) {
     const int f = listes::placesDeScript(), n = listes::numerosLibres();
@@ -3269,6 +3285,33 @@ struct Oublies {
     }
 };
 inline Oublies g_oublies;
+
+/// Ce que notre script tient encore, une fois le clip fermé : une fuite se verrait d'une ouverture à l'autre.
+struct Places {
+    ULONGLONG a = 0;
+    void ouvrir() {
+        g_freinees = g_prises = 0, g_auPlusJuste = 1 << 20;
+        compter(L"à l'ouverture"), a = 0;
+    }
+    void fermer() { a = GetTickCount64() + 3000; }
+    void tic() { if (a && GetTickCount64() >= a) a = 0, compter(L"trois secondes après la fermeture"); }
+    static void compter(const wchar_t* quand) {
+        const int f = listes::placesDeScript();
+        if (f < 0 || !journal) return;
+        static std::vector<Entite> l(4096);
+        int n[3]{}, menu = 0;
+        for (int g = 0; g < 3 && !g_scripts.empty(); g++)
+            for (int i = 0, k = std::clamp(listes::toutes(g, l.data(), int(l.size())), 0, int(l.size())); i < k; i++) {
+                const Entite& e = l[size_t(i)];
+                if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e) || !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e) || !g_scripts.count(vh::appel<uint64_t>(A_QUEL_SCRIPT, e))) continue;
+                (g_duMenu.count(cleDe(e)) ? menu : n[g])++;
+            }
+        wchar_t t[260];
+        swprintf(t, 260, L"places de script %ls : %d libres, %d prises, dont par nous %d personnages, %d véhicules, %d objets et %d véhicules du menu", quand, f, listes::placesPrises(), n[0], n[1], n[2], menu);
+        journal(t);
+    }
+};
+inline Places g_places;
 
 // ---------------------------------------------------------------- le lecteur
 inline int g_suivi = -1;  // labo : la piste dont on note chaque passage (image, instant, écart à ce qu'on veut, écart à ce qu'on avait mis, place lue)
@@ -4376,7 +4419,7 @@ struct Lecteur {
             prendreEnMain(a);
             a.gele = a.bouge = true;
             vh::appel(jeu::FREEZE_ENTITY_POSITION, v, true);
-            if (!vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) && prendre(v, L"emprunt")) empruntes.push_back(v);
+            if (!vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) && prendre(v, L"emprunt", true)) empruntes.push_back(v);
         }
     }
 
@@ -4384,6 +4427,7 @@ struct Lecteur {
         foyer::relacher();  // un clip après l’autre : figé par nous, il passerait pour figé par le jeu
         if (!P->cams.empty()) regard = vec(P->cams.front().p);
         session++, g_refuses.clear();
+        g_places.ouvrir();
         aFaire.clear(), livrees.clear(), rattrapages.clear();
         for (const Piste& p : P->pistes) if (p.genre < 2 && !p.ecartee && P->version > 1) g_modelesDemandes.insert(p.modele);
         for (Mesure* m : {&g_naissance[0], &g_naissance[1], &g_annonce}) *m = {};
@@ -4872,7 +4916,10 @@ struct Lecteur {
         });
         std::erase_if(coffres, [&](const Entite& e) {
             if (defait(e)) return true;
-            if (!porteur(e)) return cacherPourDeBon(e), supprimer(e), coffresCaches++, true;
+            if (!porteur(e)) {
+                if (visible(e)) cacherPourDeBon(e), coffresCaches++;
+                return supprimer(e) || !aLEtroit();
+            }
             return false;
         });
         if (chargement >= chargements.size()) {
@@ -6044,10 +6091,28 @@ struct Lecteur {
     /// Le jeu n'a presque plus de places pour les entités des scripts : les plus lointains lui sont rendus.
     ULONGLONG soulageA = 0;
     int serreAuPlus = 1 << 20;
+    std::wstring quiEnPrend;  // à ce moment-là
+    void compterPlaces(int f) {
+        if (f >= serreAuPlus) return;
+        serreAuPlus = f;
+        int n[3]{}, debris_ = 0, attendent = 0;
+        for (const Acteur& a : acteurs) if (a.cree && a.e && !a.rendu) n[a.genre]++;
+        for (const Livree& l : livrees) attendent += l.e && l.neuf;
+        auto aNous = [](const Entite& e) { return vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e) && vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e); };
+        for (const Entite& e : dansDebris) debris_ += aNous(e);
+        const int trop = int(std::count_if(enTrop.begin(), enTrop.end(), aNous)), tireurs = int(g_tireurs.size());
+        int copies = copiesJumeaux;
+        for (const laisse::Fil& f : fils) for (const Entite& e : f.e) copies += bool(e);
+        const int nous = n[0] + n[1] + n[2] + debris_ + attendent + trop + tireurs + copies;
+        wchar_t t_[300];
+        swprintf(t_, 300, L"à %.1f s : %d personnages, %d véhicules, %d objets, %d dans des débris, %d livrés, %d en cours, %d à retirer, %d tireurs, %d copies de la carte et laisses, %d au jeu ou à d'autres", double(t), n[0], n[1], n[2],
+                 debris_, attendent, enAttente, trop, tireurs, copies, std::max(0, listes::placesPrises() - nous));
+        quiEnPrend = t_;
+    }
     void soulager() {
         const int f = listes::placesDeScript();
         if (f < 0) return;
-        serreAuPlus = std::min(serreAuPlus, f);
+        compterPlaces(f);
         if (!serre(AISE) || GetTickCount64() < soulageA) return;
         soulageA = GetTickCount64() + 200;  // la place se libère un peu après
         int tenus[2]{};
@@ -6167,7 +6232,7 @@ struct Lecteur {
         for (Piste& p : P->pistes) if (p.acteur == v) p.acteur = -1;
         parEntite.erase(cle(a.e));
         if (a.garde && a.genre == prise::Ped) lever(a), cacherTireur(a.e, a.tireA + REACTION);  // un autre joue son rôle, lui attend caché (garderTireurs)
-        else if (!supprimer(a.e)) vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, false), enTrop.push_back(a.e);
+        else if (!supprimer(a.e)) ecarter(a.e, a.genre), enTrop.push_back(a.e);
         a.e = {}, a.cree = a.garde = false, a.tireA = -1, occupes[size_t(v)] = 1;
         crees[a.genre]--, departs++, g_otes++;
     }
@@ -6928,7 +6993,7 @@ struct Lecteur {
         for (Jumeau& j : jumeaux) {
             const bool pres = d2(vec(j.p), regard) < 120 * 120;
             if (!j.copie) {
-                if (!pres || copiesJumeaux >= COPIES || tics < j.essaye || !paquetCache(j.modele, j.p, 3)) continue;
+                if (!pres || copiesJumeaux >= COPIES || tics < j.essaye || serre(LIBRES) || !paquetCache(j.modele, j.p, 3)) continue;
                 j.essaye = tics + 20;
                 if (!vh::appel<bool>(jeu::HAS_MODEL_LOADED, j.modele)) { vh::appel(jeu::REQUEST_MODEL, j.modele, false); continue; }
                 if (!vh::spawnObject || !vh::spawnObject(j.modele, vec(j.p), &j.copie) || !j.copie) { j.copie = {}; continue; }
@@ -10012,7 +10077,10 @@ struct Lecteur {
             if (!p.mues.empty() && habillable(p)) continue;
             if (a.chutes) {
                 const Entite c = vh::appel<Entite>(jeu::GET_PED_LAST_DROPPED_HAT, a.e);
-                if (c && !(c == a.chute) && std::none_of(acteurs.begin(), acteurs.end(), [&](const Acteur& q) { return q.e == c; })) a.chute = c, supprimer(c);
+                if (c && !(c == a.chute) && std::none_of(acteurs.begin(), acteurs.end(), [&](const Acteur& q) { return q.e == c; })) {
+                    if (supprimer(c) || !aLEtroit()) a.chute = c;
+                    else vh::appel(jeu::SET_ENTITY_VISIBLE, c, false);
+                }
             }
             const Piste::Tombe* du = nullptr;
             bool apres = false;
@@ -10454,7 +10522,7 @@ struct Lecteur {
     void nouerFils() {
         if (!filsCherches && charge) chercherFils();
         for (laisse::Fil& f : fils) {
-            if (f.la || !laisse::g_oui || tics < f.essaye || place::g_etat != 1) continue;
+            if (f.la || !laisse::g_oui || tics < f.essaye || serre(LIBRES) || place::g_etat != 1) continue;
             const Acteur *p = tenant(f.poignee), *c = tenant(f.chien);
             if (!p || !c || d2(c->p, regard) > 90 * 90) continue;
             f.essaye = tics + 20;
@@ -10830,10 +10898,10 @@ struct Lecteur {
         std::vector<Entite> aRetirer, aReposer;
         auto souffler = [&] {
             const bool su = allege::details(details, detailsMax_);
-            if (reprises < (su ? std::max(4, detailsMax_ - 100 - details) : 40)) return;
+            if (reprises < (su ? std::max(4, detailsMax_ - 100 - details) : 40) && !aLEtroit()) return;
             for (int i = 0; i < 12; i++) {
                 vh::appel(jeu::SET_TIME_SCALE, 0.001f), vh::scriptWait(0), attentes++;
-                if (!su || (allege::details(details, detailsMax_) && details < detailsMax_ - 140)) break;
+                if (!aLEtroit() && (!su || (allege::details(details, detailsMax_) && details < detailsMax_ - 140))) break;
             }
             reprises = 0;
         };
@@ -10854,7 +10922,7 @@ struct Lecteur {
                 if (a.cree && a.e && a.rendu == bool(tour_ & 1) && (a.genre == prise::Ped) == (tour_ < 2)) {
                     if (temoin && a.e == temoin) { a.e = {}, supprimes++; continue; }
                     if (a.rendu) souffler(), reprises++;
-                    if (!supprimer(a.e)) restes++, vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, false), aRetirer.push_back(a.e);
+                    if (!supprimer(a.e)) restes++, ecarter(a.e, a.genre), aRetirer.push_back(a.e);
                     a.e = {}, supprimes++;
                 }
         for (Acteur& a : acteurs)
@@ -10945,6 +11013,9 @@ struct Lecteur {
                     (choisi.images ? L" ; contours : " + std::to_wstring(choisi.images) + L" images, " + std::to_wstring(choisi.cout / double(choisi.images)).substr(0, 5) + L" ms, au pire " +
                                          std::to_wstring(choisi.pire).substr(0, 5) + L", " + std::to_wstring(silhouette::g_fautes) + L" fautes"
                                    : std::wstring()));
+        if (journal && serreAuPlus < 1 << 20)
+            journal(L"places de script : " + std::to_wstring(std::min(serreAuPlus, g_auPlusJuste)) + L" libres au plus juste ; " + quiEnPrend + L" ; " + std::to_wstring(g_prises) + L" prises au jeu, " + std::to_wstring(g_freinees) + L" remises à plus tard");
+        g_places.fermer();
         if (annoncer && !P->tournage) annoncer("lecture 0 " + std::to_string(P->numero));
     }
 };
@@ -11228,6 +11299,7 @@ inline void tenirSansGarde(bool ouvert) {
             if (GetTickCount64() > r.fin || (r.vu && GetTickCount64() - r.vu > 2000)) r.fin = 0;
         }
         g_jumelle.surveiller(vh::appel<Entite>(jeu::PLAYER_PED_ID));
+        g_places.tic();
         g_recreee.surveiller(), g_revenants.tic(), g_fantomes.tic();
         foyer::tic();
         g_moi.tic();
