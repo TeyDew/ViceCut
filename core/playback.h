@@ -291,6 +291,7 @@ struct Piste {
     std::vector<float> passages;  // quand quelqu'un y monte ou en descend
     bool repose = false;        // un véhicule garé : on a regardé s'il touche le sol (reposer)
     int racine = -1;            // un objet de la carte : son original (Prise::racines)
+    bool deLaCarte = false;     // un arbre ou un buisson que la prise a seulement frôlé : c'est celui de la carte que l'on voit
     int bris = -1;              // un morceau d'un objet de la carte : l'original d'où il semble venir (rattacher)
     float taille = SANS_TAILLE; // celle que la prise a notée, moins un (place::lireTaille)
     size_t ajoutees = 0;        // les clés que `enraciner` a mises devant
@@ -2014,7 +2015,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
         if (!vegetaux::en(p.modele) && !(vegetaux::arbre(p.modele) && droit())) continue;
         Racine& q = P->racines[size_t(p.racine)];
         if (std::any_of(p.cles.begin(), p.cles.end(), [&](const Cle& c) { return decor::carre(c.p, q.p) > 0.4f * 0.4f; })) continue;
-        p.ecartee = true, p.racine = -1, q.piste = -1, q.t = 1e9f, q.rangee = true;
+        p.ecartee = p.deLaCarte = true, p.racine = -1, q.piste = -1, q.t = 1e9f, q.rangee = true;
     }
     for (size_t i = 0; i < P->pistes.size(); i++)
         if (P->pistes[i].genre == prise::Ped && P->pistes[i].joueur)
@@ -4755,6 +4756,7 @@ struct Lecteur {
             if (p.joueur && !role && meme(p.modele, mienne)) { p.acteur = acteurDe(moi, 0, mienne), role = true; continue; }
             if (p.joueur) p.joueur = false, p.copie = true, muer(p);
             if (P->tournage && P->memeJeu && p.e) duClip.insert(cle(p.e));
+            if (p.deLaCarte) continue;  // relu juste après la prise, son numéro mène encore au vrai palmier : pris pour acteur d'une piste écartée, il était caché
             if (!P->memeJeu || !p.e || cle(p.e) == cle(moi) || (P->tournage && p.genre != prise::Objet)) continue;
             if (p.genre == prise::Objet && !p.poses.empty() && !p.orpheline && p.eclatDe < 0) continue;  // l'original est resté cassé : il en faut un neuf, dont on plie les os
             if (auto it = la_.find(cle(p.e)); it != la_.end() && meme(p.modele, it->second) && !(aChange(p) && ++changes) && prises_.try_emplace(it->first, p.couche).first->second == p.couche)
