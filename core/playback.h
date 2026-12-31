@@ -161,6 +161,8 @@ struct Piste {
     int memeArme = -1;          // ramassée ou lâchée : la piste de cette arme chez son premier porteur
     uint64_t chez = 0;          // le modèle de ce premier porteur : le jeu choisit les pièces d'une arme selon celui à qui il la donne
     float canon = 0;            // jusqu'où va son canon d'après ses balles, 0 : elles ne le disent pas (provenances)
+    std::vector<monture::Piece> monture;  // ses pièces, quand la prise les dit (weapon_parts.h)
+    std::vector<std::pair<uint32_t, std::vector<monture::Piece>>> montures;  // telles que la prise les donne, par nom d'arme
     uint32_t lancee = 0;        // un objet qui se lance (seLance) : rejoué comme un objet, plus comme une arme
     int armeDe = -1, essaisArme = 0;  // l'acteur à qui on l'a demandée, et combien de fois en vain
     bool armeRangee = false;    // un personnage qui n'a pas toujours son arme en main : elle attend, rangée, le moment de la prise
@@ -1419,6 +1421,7 @@ inline void provenances(Prise& P) {
         const int k = premiere(int(i)), qui = P.pistes[size_t(k)].porteurArme;
         if (qui >= 0 && P.pistes[size_t(qui)].genre == prise::Ped) p.chez = P.pistes[size_t(qui)].modele;
         if (const auto v = l.find(k); v != l.end() && v->second.size() >= 3) p.canon = milieu(v->second);
+        for (const int j : {k, int(i)}) for (const auto& [arme, l_] : P.pistes[size_t(j)].montures) if (arme == nom(int(i))) p.monture = l_;
     }
 }
 /// Rend combien de douilles, puis combien de flammes, manquaient.
@@ -1723,6 +1726,13 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
                     const int a_qui = P->parId[qui];
                     if (o_->porteurs.empty() || o_->porteurs.back().second != a_qui) o_->porteurs.push_back({t, a_qui});
                     o_->nomsArme.push_back({t, arme}), o_->arme = arme, o_->porteurArme = a_qui;
+                }
+            break;
+        case prise::Monture:
+            if (uint32_t arme = 0; prendre(d, n, k, id) && prendre(d, n, k, arme))
+                if (Piste* p = piste(id)) {
+                    p->montures.push_back({arme, {}});
+                    for (monture::Piece q; prendre(d, n, k, q.ou) && prendre(d, n, k, q.quoi);) p->montures.back().second.push_back(q);
                 }
             break;
         case prise::Tir:

@@ -245,6 +245,7 @@ int main() {
         for (int i = 0; i < 2; i++) { Piste q; q.genre = prise::Ped, q.fin = 10, q.id = uint32_t(i + 1), q.modele = uint64_t(100 + i), q.cles.push_back(Cle{0, {0, 0, 0}, {0, 0, 0}}), Q.parId[q.id] = i, Q.pistes.push_back(q); }
         const uint32_t M4 = 0x298D4E30, SUITE = autreNom ? 0x5875B5DC : M4;
         Piste a = piste(prise::Objet, 0, 1, 10, [](float, float* p, float*) { p[0] = 1; });
+        a.montures = {{M4, {{1, 11}, {2, 22}}}, {0x5875B5DC, {{3, 33}}}};
         a.id = 3, a.modele = 9, a.arme = SUITE, a.porteurArme = 1, a.nomsArme = {{1.f, M4}, {6.f, SUITE}}, a.porteurs = {{1.f, 0}, {6.f, 1}};
         Q.parId[3] = 2, Q.pistes.push_back(a);
         passer(Q), manier(Q);
@@ -255,6 +256,7 @@ int main() {
         const Piste &un = Q.pistes[2], &deux = Q.pistes.back();
         if (!autreNom) verifier(un.chez == 100 && deux.chez == 100 && std::fabs(un.canon - 0.374f) < 0.002f && un.canon == deux.canon, "une arme ramassee garde ses pieces : celles de son premier porteur");
         else verifier(un.chez == 100 && un.canon == 0 && deux.chez == 101 && std::fabs(deux.canon - 0.374f) < 0.002f, "un autre nom : ce n'est plus la meme arme");
+        verifier(un.monture.size() == 2 && deux.monture.size() == (autreNom ? 1u : 2u) && un.monture[0].quoi == 11, "chaque arme a les pieces dites a son nom");
     }
     // Les chargeurs : né contre l'arme de celui qui la tient, oui ; loin d'elle, ou contre une arme que personne ne tient, non.
     {

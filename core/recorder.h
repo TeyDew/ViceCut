@@ -53,6 +53,7 @@
 #include "bodywork.h"
 #include "vfx.h"
 #include "vehicle_glass.h"
+#include "weapon_parts.h"
 #include "vicehook.h"
 
 #include <algorithm>
@@ -72,7 +73,7 @@
 #include <vector>
 
 namespace prise {
-enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Taille = 46 };
+enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46 };
 /// Un bloc Allure : le numéro du personnage, ce que c'est, puis les données (appearance.h).
 enum : uint8_t { AllurePieces = 0, AllureCrasse = 1, AllureTaches = 2, AllureCorps = 3, AllureNom = 4 };
 enum Genre : uint8_t { Ped = 0, Voiture = 1, Objet = 2 };
@@ -1025,6 +1026,23 @@ struct Enregistreur {
             for (uint64_t c : tourVoitures)
                 if (auto q = suivis.find(c); q != suivis.end() && q->second.id == avant) { placesDe(q->second); break; }
     }
+    /// Les pièces de l'arme en main (weapon_parts.h), une fois pour chaque objet et chaque nom : le jeu nomme parfois déjà l'arme suivante. Il ne les dit pas
+    /// toujours du premier coup.
+    struct Monte { int essais = 0; ULONGLONG a = 0; bool dite = false; };
+    std::unordered_map<uint64_t, Monte> montures;
+    void monturesDe(const Suivi& s, uint32_t objet, uint32_t arme) {
+        if (!objet) return;
+        Monte& n = montures[uint64_t(objet) << 32 | arme];
+        const ULONGLONG m = GetTickCount64();
+        if (n.dite || n.essais >= 20 || m - n.a < 100) return;
+        n.a = m, n.essais++;
+        const std::vector<monture::Piece> l = monture::lire(s.e, arme);
+        if (l.empty()) return;
+        n.dite = true;
+        std::vector<uint32_t> d{objet, arme};
+        for (const monture::Piece& p : l) d.push_back(p.ou), d.push_back(p.quoi);
+        blocOctets(Monture, d.data(), d.size() * 4);
+    }
     /// L'arme qu'il tient : son nom, et quel objet de la prise c'est. Sans le nom, on ne pourrait la refaire qu'en ébauche.
     /// Dit à chaque changement, retours compris, et quand il n'a plus rien en main (objet 0) : sans ça, la relecture ne savait pas laquelle de ses armes il tenait.
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> armes;  // porteur -> l'objet et l'arme déjà dits
@@ -1032,6 +1050,7 @@ struct Enregistreur {
         const uint32_t arme = vh::appel<uint32_t>(jeu::GET_PED_CURRENT_HELD_WEAPON, s.e);
         const auto o = arme ? suivis.find(cle(vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, s.e, 0))) : suivis.end();
         const struct { uint32_t objet, porteur, arme; } d{o == suivis.end() || o->second.genre != Objet ? 0 : o->second.id, s.id, arme};
+        monturesDe(s, d.objet, arme);
         const auto deja = armes.find(s.id);
         if (deja == armes.end() ? !d.objet : deja->second.first == d.objet && (!d.objet || deja->second.second == arme)) return;
         armes[s.id] = {d.objet, arme};
