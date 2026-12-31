@@ -126,6 +126,20 @@ struct Arrache {
         return r;
     }
 };
+/// Les os d'un rétroviseur tombé qui restent au pied, un par bit ; OU : leurs places à la rupture, LA : sur la voiture entière (nul si on ne les lit pas).
+inline uint64_t piedDuFil(const std::vector<Os>& ou, const float (*la)[3]) {
+    const auto carre = [](const float* a, const float* b) { float e = 0; for (int j = 0; j < 3; j++) e += (a[j] - b[j]) * (a[j] - b[j]); return e; };
+    float bout = 0;  // plus le rétroviseur est grand, plus son pied l'est : 4 cm sur la Coquette, dont le fil restait
+    for (const Os& o : ou) bout = std::max(bout, carre(o.p, ou[0].p));
+    const float pres = std::max(0.03f * 0.03f, std::min(0.05f * 0.05f, bout * 0.2f * 0.2f));
+    // Le fil est dessiné entre le premier os et le deuxième, si loin qu'il en soit : 8 et 15 cm sur la voiture de la station, dont les deux fils
+    // restaient. Vu dans le jeu : le deuxième au pied, plus de fil, et le rétroviseur tombé se voit toujours.
+    uint64_t pied = 2;
+    // Un second os peut être posé pile sur le pied, et partir avec la glace : le fil allait jusqu'à lui, trente-sept mètres. Sur la voiture, il y est.
+    for (size_t k = 0; k < ou.size(); k++) if (carre(ou[k].p, ou[0].p) < pres || (la && carre(la[k], la[0]) < 0.01f * 0.01f)) pied |= uint64_t(1) << k;
+    // Un seul os suffit à montrer ce qui est tombé (la voiture de police). Sans aucun, le rétroviseur ne se verrait plus nulle part.
+    return pied == (ou.size() < 64 ? (uint64_t(1) << ou.size()) - 1 : ~uint64_t(0)) ? 0 : pied;
+}
 inline std::atomic<int> g_fil{0};  // labo : ce qui reste au pied du rétroviseur
 
 /// Une entité de la prise, de son arrivée à son départ.
@@ -5206,24 +5220,8 @@ struct Lecteur {
             const int g = vh::appel<int>(jeu::GET_ENTITY_BONE_INDEX_BY_NAME, a.e, vfx::joaat("mirror_l")), d = vh::appel<int>(jeu::GET_ENTITY_BONE_INDEX_BY_NAME, a.e, vfx::joaat("mirror_r"));
             const auto pied = std::find_if(m.os.begin(), m.os.end(), [&](uint16_t o) { return int(o) == g || int(o) == d; });
             if (pied != m.os.begin()) continue;  // parti avec toute la portière, il emporte son fil
-            uint64_t bits = 0;
-            size_t loin = 0;
-            float bout = 0;  // plus le rétroviseur est grand, plus son pied l'est : 4 cm sur la Coquette, dont le fil restait
-            for (const Os& o : m.ou) { float e = 0; for (int j = 0; j < 3; j++) e += (o.p[j] - m.ou[0].p[j]) * (o.p[j] - m.ou[0].p[j]); bout = std::max(bout, e); }
-            const float pres = std::max(0.03f * 0.03f, std::min(0.05f * 0.05f, bout * 0.2f * 0.2f));
-            // Un second os peut être posé pile sur le pied, et partir avec la glace : le fil allait jusqu'à lui, trente-sept mètres. Sur la voiture, il y est.
             float la[64][3];
-            const bool lus = squelette::placesDe(a.e, m.os.data(), int(m.os.size()), la);
-            for (size_t k = 0; k < m.os.size(); k++) {
-                float e = 0;
-                for (int j = 0; j < 3; j++) e += (m.ou[k].p[j] - m.ou[0].p[j]) * (m.ou[k].p[j] - m.ou[0].p[j]);
-                float s = lus ? 0.f : 1.f;
-                for (int j = 0; j < 3 && lus; j++) s += (la[k][j] - la[0][j]) * (la[k][j] - la[0][j]);
-                if (e < pres || s < 0.01f * 0.01f) bits |= uint64_t(1) << k; else loin++;
-            }
-            // Le fil est dessiné entre le premier os et le deuxième, si loin qu'il en soit : 8 et 15 cm sur la voiture de la station, dont les deux fils
-            // restaient. Vu dans le jeu : le deuxième au pied, plus de fil, et le rétroviseur tombé se voit toujours.
-            if (loin >= 2) m.tiennent = bits | 2;
+            m.tiennent = piedDuFil(m.ou, squelette::placesDe(a.e, m.os.data(), int(m.os.size()), la) ? la : nullptr);
         }
     }
     /// Les roues qui se sont détachées avec leur pneu, une par bit : au même moment, la prise s'est mise à les dire crevées.
