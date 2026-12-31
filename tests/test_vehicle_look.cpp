@@ -121,6 +121,9 @@ int main(int argc, char** argv) {
         lecture::Piste tard = p[1];
         tard.aspects = {{5, {101, 202, 305}}, {12, {101, 305}}}, memcpy(tard.aspects[0].plaque, tard.plaque, 16), memcpy(tard.aspects[1].plaque, tard.plaque, 16), g_vraie = {101, 305};
         verifier(!L::repeinte(tard), "une pièce montée en retard ou perdue n'est pas une repeinte");
+        const auto places = std::exchange(aspect::g_places, {});
+        verifier(L::repeinte(p[0]) && (g_vraie = {103, 202}, !L::repeinte(p[1])), "places oubliées : dans le doute, une copie pour un changement du clip, pas pour le reste");
+        aspect::g_places = places;
         auto C = lecture::charger(ou, "essai-aspect", raison);
         lecture::fusionner(*P, *C, 5, 1);
         verifier(P->pistes.size() == 12 && P->pistes[6].aspects[0].t == 14, "dans une piste ajoutée, les changements suivent son décalage");

@@ -135,9 +135,9 @@ inline void ranger(Pieces& pieces, char (&plaque)[16], std::vector<Etape>& v, fl
         else q = &e->pieces, d = e->plaque, ++e;
     }
 }
-/// De AVANT à APRES, une pièce a-t-elle pris la place d'une autre ? Une perdue, ou une montée en retard, ne repeint rien.
-inline bool remplace(const Pieces& avant, const Pieces& apres) {
+/// De AVANT à APRES, une pièce a-t-elle pris la place d'une autre ? Une perdue, ou une montée en retard, ne repeint rien. DOUTE : la réponse quand leurs places sont inconnues.
+inline bool remplace(const Pieces& avant, const Pieces& apres, bool doute) {
     const Pieces parties = difference(avant, apres), venues = difference(apres, avant);
-    return std::any_of(parties.begin(), parties.end(), [&](uint32_t x) { return libre(x, venues) == 0; });
+    return std::any_of(parties.begin(), parties.end(), [&](uint32_t x) { const int k = libre(x, venues); return k == 0 || (k < 0 && doute); });
 }
 }  // namespace aspect

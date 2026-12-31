@@ -4839,12 +4839,12 @@ struct Lecteur {
         const aspect::Pieces* de = &p.pieces;
         const char* plaque = p.plaque;
         for (const aspect::Etape& e : p.aspects) {
-            if (memcmp(plaque, e.plaque, 8) || aspect::remplace(*de, e.pieces)) return true;
+            if (memcmp(plaque, e.plaque, 8) || aspect::remplace(*de, e.pieces, true)) return true;
             de = &e.pieces, plaque = e.plaque;
         }
         if (p.piecesPretees) return false;
         uint32_t t[256];
-        return aspect::remplace(p.pieces, {t, t + std::clamp(vh::getVehicleParts ? vh::getVehicleParts(p.e, t, 256) : 0, 0, 256)});
+        return aspect::remplace(p.pieces, {t, t + std::clamp(vh::getVehicleParts ? vh::getVehicleParts(p.e, t, 256) : 0, 0, 256)}, false);
     }
     /// Le feu l'a-t-il noirci ? Le bit que lit la fonction du jeu.
     static bool brule(const Entite& e) { return vh::appel<bool>(jeu::IS_ENTITY_CONSUMED_BY_FIRE, e); }
