@@ -148,6 +148,7 @@ struct Piste {
     bool nu = false;            // venu de trop loin pour qu'on l'habille : il le sera en approchant
     bool oublie = false;        // le jeu l'a retiré loin de l'image : on attend de le voir pour le refaire
     int rattrape = 0;           // combien de fois on a dû s'y reprendre pour ses vêtements (rattraper)
+    int recouvre = 0;           // et pour les reposer d'un bloc
     int incomplet = 0;          // combien il lui en manque encore, tant qu'on y travaille
     ULONGLONG rattrapeA = 0;    // pas d'autre regard avant
     ULONGLONG guette = 0;       // l'export l'attend, depuis quand ; LASSE : en vain, le film continue sans lui
@@ -225,6 +226,7 @@ struct Piste {
     bool forgee = false;        // une arme que le jeu refuse de lui donner : refaite à part, à la place exacte de la prise
     std::vector<std::pair<uint64_t, float>> laches;  // les armes qu'il a lâchées : leur modèle, et quand
     int chapeauDe = -1;         // cet objet est le couvre-chef de cette piste
+    int chapeauComme = -1;      // on ne sait pas de qui il est tombé, mais cette piste a perdu le même
     std::vector<Riche> riches;  // (Lecteur::completer)
     int jumeau = -2;            // une autre piste du même corps, vue de près ; -2 : pas encore cherchée
     bool richesVues = false;
@@ -341,6 +343,8 @@ struct Prise {
     bool avecEffets = false;                                    // cette prise les garde tous, même si elle n'en a pas
     bool avecDouilles = false;                                  // … et ses douilles aussi (0.5.4)
     bool avecFlammes = false;                                   // … et la flamme de ses coups de feu (0.6.1)
+    void marquer(uint8_t m) { if (m == 3) avecGestes = true; else avecDouilles = true, avecFlammes |= m >= 2; }
+    bool avecGestes = false;                                    // … et ceux d'un geste, posés dans le décor (après la 0.6.1)
     std::vector<float> tracesT;                                // les traces de pneus, dans l'ordre, et l'instant de chacune
     std::vector<pneus::BlocTrace> traces;
     std::vector<uint8_t> tracesDe;                             // de quelle couche est chacune ; vide : toutes du clip
@@ -625,9 +629,16 @@ inline int revenus(Prise& P) {
 }
 /// Une casquette tombée. Refaite d'après son seul modèle, elle était blanche et lisse, et la vraie restait sur la tête. Une petite pièce que quelqu'un
 /// ne porte plus jamais, et un objet né à côté de lui au même moment : c'est elle.
+/// Trois policiers perdent leur casquette et leurs lunettes dans la même explosion, au milieu des bouts de leur voiture : le plus proche ne suffit pas. La même
+/// pièce donne presque toujours le même objet : ce que chacune donne le plus souvent dans la prise dit lequel est le sien, et ce qui reste va au plus proche.
 inline void chapeaux(Prise& P) {
+    struct Perte { int ped; uint32_t marque; float t; };
+    struct Paire { int perte, objet; float note; bool pres; };
+    std::vector<Perte> pertes;
+    std::unordered_set<uint64_t> autos;
     for (size_t i = 0; i < P.pistes.size(); i++) {
         Piste& p = P.pistes[i];
+        if (p.genre == prise::Voiture) autos.insert(p.modele);
         if (p.genre != prise::Ped || p.joueur || p.formes.size() < 2 || p.cles.empty()) continue;
         struct Vu { uint32_t marque; int os; float dernier; };
         std::vector<Vu> vus;
@@ -641,22 +652,60 @@ inline void chapeaux(Prise& P) {
                 else it->dernier = r.t;
             }
         }
-        for (const Vu& v : vus) {
-            if (v.dernier > dernier - 0.1f || v.os > 20) continue;
-            int qui = -1;
-            float mieux = 1e9f;
-            for (size_t k = 0; k < P.pistes.size(); k++) {
-                const Piste& o = P.pistes[k];
-                if (o.genre != prise::Objet || o.ecartee || o.morceau || o.arme || o.lancee || o.chapeauDe >= 0 || o.eclatDe >= 0 || o.cles.empty() || o.debut < v.dernier - 0.5f || o.debut > v.dernier + 1) continue;
-                Vec w, u;
-                placeEn(p, o.debut, w, u);
-                // L'instant compte autant que la distance : une chose tombée une seconde après, plus près d'elle, passait pour la casquette de la caissière ; la
-                // sienne volait, et elle en gardait une sur la tête.
-                const float d = d2(w, vec(o.cles.front().p)), dt = o.debut - v.dernier, note = d + 6 * dt * dt;
-                if (d < 1.8f * 1.8f && note < mieux) mieux = note, qui = int(k);
-            }
-            if (qui >= 0) p.tombes.push_back({v.marque, P.pistes[size_t(qui)].debut, qui}), P.pistes[size_t(qui)].chapeauDe = int(i);
+        for (const Vu& v : vus) if (v.dernier <= dernier - 0.1f && v.os <= 20) pertes.push_back({int(i), v.marque, v.dernier});
+    }
+    if (pertes.empty()) return;
+    std::vector<int> objets;
+    for (size_t k = 0; k < P.pistes.size(); k++) {
+        const Piste& o = P.pistes[k];
+        if (o.genre == prise::Objet && !o.ecartee && !o.morceau && !o.arme && !o.lancee && o.chapeauDe < 0 && o.eclatDe < 0 && !o.cles.empty() && !autos.count(o.modele) && (o.racine < 0 || !P.racines[size_t(o.racine)].identifiant)) objets.push_back(int(k));
+    }
+    constexpr float TOT = 0.5f, TARD = 1, PRES = 1.8f, TRES_TARD = 3, LOIN = 4;  // plus tard ou plus loin : seulement si l'on sait déjà ce que donne cette pièce
+    std::vector<Paire> paires;
+    std::map<std::pair<uint32_t, uint64_t>, std::pair<int, float>> souvent;  // cette pièce, cet objet : combien de fois, et à quel point
+    for (size_t i = 0; i < pertes.size(); i++) {
+        std::map<uint64_t, float> ici;
+        for (const int k : objets) {
+            const Piste& o = P.pistes[size_t(k)];
+            const float dt = o.debut - pertes[i].t;
+            if (dt < -TOT || dt > TRES_TARD) continue;
+            Vec w, u;
+            placeEn(P.pistes[size_t(pertes[i].ped)], o.debut, w, u);
+            // L'instant compte autant que la distance : une chose tombée une seconde après, plus près d'elle, passait pour la casquette de la caissière ; la
+            // sienne volait, et elle en gardait une sur la tête.
+            const float d = d2(w, vec(o.cles.front().p)), note = d + 6 * dt * dt;
+            if (d >= LOIN * LOIN) continue;
+            const bool pres = dt <= TARD && d < PRES * PRES;
+            paires.push_back({int(i), k, note, pres});
+            if (pres) if (const auto [it, neuf] = ici.try_emplace(o.modele, note); !neuf) it->second = std::min(it->second, note);
         }
+        for (const auto& [m, note] : ici) { auto& x = souvent[{pertes[i].marque, m}]; x.first++, x.second += note; }
+    }
+    std::unordered_map<uint32_t, std::pair<uint64_t, int>> donne;  // ce que donne chaque pièce, et combien de fois on l'a vu
+    for (const auto& [q, x] : souvent) {
+        const auto it = donne.find(q.first);
+        if (it == donne.end() || x.first > it->second.second || (x.first == it->second.second && x.second < souvent[{q.first, it->second.first}].second)) donne[q.first] = {q.second, x.first};
+    }
+    std::sort(paires.begin(), paires.end(), [](const Paire& a, const Paire& b) { return a.note < b.note; });
+    std::vector<char> pris(pertes.size());
+    for (int tour = 0; tour < 2; tour++)
+        for (const Paire& x : paires) {
+            const Perte& v = pertes[size_t(x.perte)];
+            Piste& o = P.pistes[size_t(x.objet)];
+            if (pris[size_t(x.perte)] || o.chapeauDe >= 0) continue;
+            const auto it = donne.find(v.marque);
+            const bool sien = it != donne.end() && it->second.first == o.modele, sur = it != donne.end() && it->second.second > 1;
+            if (!tour ? !sien || !(x.pres || sur) : !x.pres) continue;
+            pris[size_t(x.perte)] = 1, o.chapeauDe = v.ped;
+            P.pistes[size_t(v.ped)].tombes.push_back({v.marque, o.debut, x.objet});
+        }
+    // La même casquette, tombée de quelqu'un que la prise n'a pas vu la perdre : elle a au moins les couleurs de celle d'un autre.
+    for (const int k : objets) {
+        Piste& o = P.pistes[size_t(k)];
+        float mieux = 1e9f;
+        if (o.chapeauDe < 0)
+            for (const int j : objets)
+                if (const Piste& q = P.pistes[size_t(j)]; q.chapeauDe >= 0 && q.modele == o.modele && std::fabs(q.debut - o.debut) < mieux) mieux = std::fabs(q.debut - o.debut), o.chapeauComme = q.chapeauDe;
     }
 }
 /// Ce que quelqu'un perd en route. Pour le jeu, une tête emportée par une balle, une casquette et des lunettes qui tombent sont des pièces de sa tenue qui s'en vont,
@@ -865,14 +914,32 @@ inline int reprendreRacines(Prise& P) {
     return combien;
 }
 /// L'original du poteau cassé est parfois lui-même dans la prise, immobile : sans cela il resterait debout après le choc.
-inline void unSeul(Prise& P, int racine) {
-    const uint64_t id = P.racines[size_t(racine)].identifiant;
+/// Mais s'il s'y casse lui-même, os par os, c'est lui qu'il faut montrer : un de ses morceaux, découvert après et dit venir de lui, prenait sa place. Un tas de
+/// palmes s'envolait d'un seul bloc, puis passait sous le sol avec ce morceau. Faux : cette racine-là ne sert plus.
+inline bool unSeul(Prise& P, int racine) {
+    Racine& elle = P.racines[size_t(racine)];
+    const uint64_t id = elle.identifiant;
+    if (!id) return true;
+    const auto oublier = [](Racine& q) { q.identifiant = 0, q.piste = -1, q.t = 1e9f, q.exacte = false, q.rangee = true; };
+    if (elle.piste >= 0 && P.pistes[size_t(elle.piste)].arraches.empty())
+        for (size_t i = 0; i < P.racines.size(); i++) {
+            Racine& q = P.racines[i];
+            if (int(i) == racine || q.identifiant != id || q.piste < 0 || q.piste == elle.piste) continue;
+            const Piste& p = P.pistes[size_t(q.piste)];
+            if (p.ecartee || p.poses.empty() || p.arraches.empty()) continue;
+            Piste& bout = P.pistes[size_t(elle.piste)];
+            q.t = std::min(q.t, elle.t);
+            if (bout.poses.empty()) bout.ecartee = true;  // il n'en dit que la place, et sa copie serait l'objet entier
+            bout.racine = -1, oublier(elle);
+            return false;
+        }
     for (size_t i = 0; i < P.racines.size(); i++) {
         Racine& q = P.racines[i];
-        if (int(i) == racine || q.identifiant != id || !id) continue;
+        if (int(i) == racine || q.identifiant != id) continue;
         if (q.piste >= 0) P.pistes[size_t(q.piste)].ecartee = true, P.pistes[size_t(q.piste)].racine = -1;
         q.identifiant = 0, q.piste = -1, q.t = 1e9f, q.rangee = true;
     }
+    return true;
 }
 
 /// Un objet qui éclate (une pompe à essence) laisse plusieurs débris du même modèle, chacun n'étant qu'un bout de lui. On faisait tenir au
@@ -1411,7 +1478,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
             break;
         case prise::Effet:
             if (!n) P->avecEffets = true;
-            if (n == 1) P->avecDouilles = true, P->avecFlammes = d[0] >= 2;
+            if (n == 1) P->marquer(d[0]);
             if (vfx::BlocEffet b; n == sizeof b) {
                 memcpy(&b, d, sizeof b);
                 const auto q = P->parId.find(b.porteur);
@@ -1559,7 +1626,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
     for (size_t i_ = 0; i_ < P->racines.size(); i_++) {
         Racine& q = P->racines[i_];
         if (!q.exacte || q.piste < 0) continue;
-        unSeul(*P, int(i_));
+        if (!unSeul(*P, int(i_))) continue;
         if (const auto [quand, d] = touche(*P, q.p, q.t - 1.2f, q.t + 0.05f); d < 2.6f) q.t = std::min(q.t, quand);
     }
     if (const int n = revenus(*P); n && journal) journal(std::to_wstring(n) + L" objets que le jeu avait remis à leur place après un choc : ceux de la carte");
@@ -1678,7 +1745,7 @@ inline void fusionner(Prise& P, Prise& Q, float a, int n) {
         reposer(p.poses), reposer(p.toles), reposer(p.rayures);
         for (visage::Ref& x : p.mine.refs) x.t += a, x.ou += ou;
         for (Ouvertures& o : p.portes) o.t += a;
-        for (int* k : {&p.porteur, &p.porteurArme, &p.chapeauDe}) if (*k >= 0) *k += np;
+        for (int* k : {&p.porteur, &p.porteurArme, &p.chapeauDe, &p.chapeauComme}) if (*k >= 0) *k += np;
         for (Piste::Tour& x : p.conduite) x.de += a, x.a += a, x.ped += np;
         if (p.racine >= 0) p.racine += nr;
         if (p.bagage >= 0) p.bagage += int(P.bagages.size());
@@ -2611,6 +2678,7 @@ inline int preparer(Entite e, const Demande& d) {  // rend combien de ses vêtem
     if (d.genre != prise::Ped) return 0;
     vh::appel(jeu::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, e, true);
     if (allure::Cle k; allure::liste(e, &k, 1) == 1 && k.k[8] != 3) allure::g_nes[d.modele] = k;
+    if (vh::pedBodySet) for (const VhCorps& c : d.corps) vh::pedBodySet(e, c.numero, c.valeur);  // sa corpulence d'abord : sa tenue se pose dessus
     const int ecart = d.enScene && !d.nom && !allure::connue(d.modele, d.porte) ? -1 : allure::cataloguer(e, d.modele, d.porte, d.nom, d.enScene, [&] { return d.session == session; });
     if (ecart && (ecart > 0 || !allure::mettreTenue(e, d.tenue)) && !d.porte.empty()) {
         // Le jeu n'a plus sa tenue (il a redémarré, ou n'en gardait plus) : pièce par pièce.
@@ -2622,11 +2690,13 @@ inline int preparer(Entite e, const Demande& d) {  // rend combien de ses vêtem
         h.motifs(g_motifs), h.fini();
         // D'un bloc, toujours : mises une à une, les pièces ne cachent pas le corps qu'elles couvrent. Un Jason ajouté par une piste montrait le sien au travers de son
         // pantalon, et le débardeur d'un passant entrait dans son torse. Une copie du joueur passe avant les passants : ses pièces sont les plus nombreuses.
-        for (int tour = 0; tour < 2 && d.session == session; tour++) {
+        // Une pièce perdue en route et remise à part découvre de nouveau le corps : une copie du joueur a donc droit à plus d'essais.
+        const bool copie = !d.corps.empty();
+        for (int tour = 0, perdues = 1; tour < (copie ? 4 : 2) && perdues && d.session == session; tour++) {
             const std::vector<allure::Piece> avant = allure::pieces(e);
-            if (h.couvrir(!d.corps.empty() || d.porte.size() >= size_t(allure::LISTE))) {
+            perdues = 0;
+            if (h.couvrir(copie || d.porte.size() >= size_t(allure::LISTE))) {
                 const ULONGLONG de = GetTickCount64();
-                int perdues = 0;
                 while (d.session == session && (perdues = allure::Habilleur::absentes(avant, allure::pieces(e))) && GetTickCount64() - de < 1500) vh::scriptWait(0);
                 if (perdues && d.session == session) {  // ce qui s'est perdu en route est remis, pièce par pièce
                     allure::g_perdues += perdues, h.lancer(e, d.porte);
@@ -2638,7 +2708,6 @@ inline int preparer(Entite e, const Demande& d) {  // rend combien de ses vêtem
         pasChargees_ = g_motifs[1] - avantCa;
         manque = std::max(0, h.manque), g_piecesUn++, g_piecesManque += manque, g_piecesTrop += h.trop, g_piecesVoulues += int(d.porte.size()), g_piecesMs += int(GetTickCount64() - h.commence);
     }
-    if (vh::pedBodySet) for (const VhCorps& c : d.corps) vh::pedBodySet(e, c.numero, c.valeur);
     if (d.arme && vh::giveWeapon) {
         vh::giveWeapon(e, d.arme);
         if (d.rangee) vh::appel(jeu::SET_CURRENT_PED_WEAPON, e, MAINS_NUES, true, 0, false, false);
@@ -2959,7 +3028,7 @@ struct Acteur {
     int essaisAssis = 0;
     int siegePour = -1;             // la piste pour laquelle on compte ces essais
     bool enSiege = false;           // le jeu l'a vraiment assis là, et quand le revoir
-    long siegeA = 0;
+    long siegeA = 0, assisLe = 0;   // … et depuis quel passage on le lui demande
     Vec attendu{};                  // où la prise le veut, à la dernière vérification
     EtatVoiture degats;             // ce qu'on lui a déjà cassé
     long repasser = 0;              // réparée : au quantième passage on lui recasse ce qui n'a pas pris, et combien de fois encore
@@ -4258,14 +4327,22 @@ struct Lecteur {
         if (P->tournage) return;
         for (Acteur& a : acteurs) {
             if (a.genre != prise::Ped || a.cree || !a.e || a.piste < 0 || !P->pistes[size_t(a.piste)].joueur) continue;
-            if (!a.montre || a.auto_ != -1 || vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, a.e)) { a.invisible = 0; continue; }
+            const Acteur* const v = a.auto_ >= 0 ? &acteurs[size_t(a.auto_)] : nullptr;
+            if (!a.montre || (a.auto_ != -1 && !(v && v->e && v->montre && a.enSiege)) || vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, a.e)) { a.invisible = 0; continue; }
             const ULONGLONG m = GetTickCount64();
             if (++a.invisible < 3 || m - a.ramene < 1000) continue;
-            a.ramene = m, a.pose = false, ramenes++;
-            const bool vu = passerParVoiture(a.e);
-            if (ramenes <= 3 && journal) journal(std::wstring(L"le joueur du clip était resté caché : ") + (vu ? L"remontré" : L"toujours caché"));
+            a.ramene = m, ramenes++;
+            // Assis, sa voiture le ramène avec elle : la montrer montre ceux qu'elle porte.
+            if (v) remontrer(a.e), remontrer(v->e);
+            else a.pose = false;
+            const bool vu = v ? vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, a.e) : passerParVoiture(a.e);
+            if (ramenes <= 3 && journal) journal(std::wstring(L"le joueur du clip était resté caché") + (v ? L" au volant : " : L" : ") + (vu ? L"remontré" : L"toujours caché"));
         }
     }
+    /// Celui que l'on voyait monter reste visible le temps que le jeu l'asseye : caché quelques images, il clignotait à la portière, et le joueur, lui, ne
+    /// revenait plus. Un nouveau venu, ou celui que le jeu ne veut toujours pas asseoir, attend caché : il serait debout au milieu de la route.
+    static constexpr long LE_TEMPS_DE_S_ASSEOIR = 12;
+    bool resteVisible(const Acteur& a, const Piste& p) const { return a.montre && (p.joueur || tics - a.assisLe < LE_TEMPS_DE_S_ASSEOIR); }
     static bool passerParVoiture(const Entite& moi);
     static void remontrer(const Entite& e) { vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), vh::appel(jeu::SET_ENTITY_VISIBLE, e, true); }
     /// Un nouveau venu ne se voit qu'une fois que le temps du jeu a coulé un peu : arrivé après l'arrêt, il restait invisible jusqu'à la
@@ -4876,8 +4953,8 @@ struct Lecteur {
     }
     int macules = 0, tachesRefaites = 0, porteA = -1;
     allure::Habilleur habit;
-    ULONGLONG costumeA = 0;
-    int costumeFois = 0;
+    ULONGLONG costumeA = 0, couvreA = 0;
+    int costumeFois = 0, couvreFois = 0;  // les essais pour sa tenue, et pour la poser d'un bloc quand le jeu a refusé
     /// La tenue que le joueur portait à cet instant de la prise.
     void costumer() {
         if (g_moi.e && g_moi.h.occupe()) g_moi.h.phase = 0;  // la prise d'avant la lui rendait : celle-ci reprend la main
@@ -4887,7 +4964,7 @@ struct Lecteur {
             const int i = std::max(0, int(it - p.tenues.begin()) - 1);
             const Entite e = acteurs[size_t(p.acteur)].e;
             if (i != porteA) {
-                porteA = i, costumeFois = 0, costumeA = 0;
+                porteA = i, costumeFois = couvreFois = 0, costumeA = couvreA = 0;
                 std::vector<allure::Piece> v = p.tenues[size_t(i)].second;
                 if (p.sansLot) {  // les lots des mêmes pièces, sinon le plus courant : presque toutes ses affaires viennent du même
                     habit.lots = g_moi.lots;
@@ -4912,7 +4989,13 @@ struct Lecteur {
                     habit.lancer(e, std::vector<allure::Piece>(habit.veut));
                 }
             }
-            if (!habit.occupe()) return;
+            if (!habit.occupe()) {
+                if (const ULONGLONG m = GetTickCount64(); couvreFois < 6 && m > couvreA && allure::liste(e) > 1) {
+                    couvreA = m + 500, couvreFois++;
+                    if (habit.tasser()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
+                }
+                return;
+            }
             if (!habit.tic()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;  // changer un vêtement emporte ses taches
             // Mises une à une, les pièces ne cachent pas toutes le corps qu'elles couvrent : la peau dépassait d'un short. D'un seul bloc, si, même
             // quand une pièce manque.
@@ -5379,8 +5462,8 @@ struct Lecteur {
             crees[p.genre]++, enVol[p.genre]++, p.demandee = true, p.enScene = false, p.nu = !tenue && porte(p, d).empty() && habillable(p), attendus++, attendusPres += d < PRES * PRES, attendusVus += vu_;
             p.couleDe = coule;
             Demande x{session, i, modele, p.genre, o, r.z, tenue};
-            if (p.chapeauDe >= 0 && P->pistes[size_t(p.chapeauDe)].tombes.size()) {
-                const Piste& q = P->pistes[size_t(p.chapeauDe)];
+            if (const int chez = p.chapeauDe >= 0 ? p.chapeauDe : p.chapeauComme; chez >= 0 && P->pistes[size_t(chez)].tombes.size()) {
+                const Piste& q = P->pistes[size_t(chez)];
                 x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
@@ -5703,7 +5786,15 @@ struct Lecteur {
             const std::vector<allure::Piece> t = allure::pieces(a.e);
             if (t.empty() && !allure::corps(a.e)) continue;
             p.rattrapeA = m + 1500, p.incomplet = allure::Habilleur::absentes(tenueA(p, tv), t);
-            if (!p.incomplet) continue;
+            if (!p.incomplet) {  // rien ne manque, mais une pièce a été mise à part : le corps se voit au travers
+                if (p.copie && p.recouvre < RATTRAPAGES && allure::liste(a.e) > 1) {
+                    p.recouvre++;
+                    allure::Habilleur h;
+                    h.e = a.e, h.presse = true;
+                    if (h.couvrir(true)) acteurs[i].taches = -2, p.rattrapeA = m + 300;
+                }
+                continue;
+            }
             const int manque = p.incomplet;
             if (p.rattrape >= RATTRAPAGES) p.incomplet = 0;  // l'export ne l'attend plus, mais on lui en redemande encore de temps en temps
             if (p.rattrape >= JAMAIS) continue;
@@ -6890,7 +6981,7 @@ struct Lecteur {
         q.identifiant = c.v.identifiant, q.piste = k, q.t = std::min(c.t, p.vue), q.exacte = true;
         memcpy(q.p, c.v.p, 12), memcpy(q.r, r_, 12);
         P->racines.push_back(q);
-        unSeul(*P, int(P->racines.size()) - 1);
+        if (!unSeul(*P, int(P->racines.size()) - 1)) { racinesVues = P->racines.size(); return; }
         enraciner(*P, k, int(P->racines.size()) - 1);
         parIdentifiant[q.identifiant] = int(P->racines.size()) - 1, racinesVues = P->racines.size(), recollees++;
         if (journal) journal(L"objet cassé : la piste " + std::to_wstring(p.id) + L", vue à " + std::to_wstring(p.vue) + L" s, vient de l'original touché à " + std::to_wstring(c.t) + L" s");
@@ -8807,7 +8898,7 @@ struct Lecteur {
     void fumer() {
         vfx::Tableau tab;
         if (!charge || !place::g_resoudre) return;
-        if (vfx::g_horloge && tab.lire() && !P->tournage) vfx::fermer(tab, P->avecEffets ? vfx::Fermee : avance() || film::g_tourne ? vfx::Ouverte : vfx::SansBrefs);
+        if (vfx::g_horloge && tab.lire() && !P->tournage) vfx::g_gestes = P->avecGestes, vfx::fermer(tab, P->avecEffets ? vfx::Fermee : avance() || film::g_tourne ? vfx::Ouverte : vfx::SansBrefs);
         const bool sans = P->fumees.empty() && P->particules.empty();
         if (sans && magie.l.empty() && aCouper.empty() && flocons.empty() && artifices::g_version == magieVue) return;
         if (!vfx::g_horloge || !tab.lire()) return sans ? void() : fumerSimplement();
@@ -8876,7 +8967,7 @@ struct Lecteur {
     }
     void eteindre() {
         vfx::Tableau tab;
-        vfx::quiJoue(nullptr, 0), vfx::g_fermee = vfx::Ouverte, vfx::g_fige = false;
+        vfx::quiJoue(nullptr, 0), vfx::g_fermee = vfx::Ouverte, vfx::g_gestes = false, vfx::g_fige = false;
         if (!tab.lire()) return vfx::rendreTeintes();
         for (vfx::Effet& e : P->particules) vfx::cesser(tab, e.vie);
         for (Prise::Roue& q : P->roues) vfx::cesser(tab, q.vie);
@@ -9593,7 +9684,7 @@ struct Lecteur {
                         if (a.auto_ != -1) lever(a);
                         figer(a, false);
                         vh::appel(jeu::SET_PED_INTO_VEHICLE, a.e, acteurs[size_t(v)].e, int(q->place));
-                        a.auto_ = v, a.place = q->place, a.bouge = true, a.pose = false, a.enSiege = false, a.siegeA = 0;
+                        a.auto_ = v, a.place = q->place, a.bouge = true, a.pose = false, a.enSiege = false, a.siegeA = 0, a.assisLe = tics;
                     }
                     // Le jeu refuse parfois, sans le dire, d'asseoir quelqu'un dans une voiture à peine arrivée : un conducteur restait debout au milieu de la route, et sa
                     // voiture partait vide. On regarde donc s'il y est ; d'ici là il ne se voit pas.
@@ -9618,7 +9709,7 @@ struct Lecteur {
                     chronoTic(30, ev), vitrer(a, p), chronoTic(31, ev), rayer(a, p, int(i)), chronoTic(32, ev), salir(a, p), chronoTic(33, ev);
                     allumer(a, p, int(i)), chronoTic(34, ev), tournoyer(a, p, int(i)), chronoTic(35, ev), donnerTole(a, p), chronoTic(36, ev), portieres(a, p), chronoTic(37, ev);
                 }
-                montrer(a, g == 1 ? !sansPilote(p) && (!p.seul || reduit(a, int(i))) : g == 0 ? a.auto_ == -1 || a.enSiege : !(encoreDebout(p) || (sienne(p) && !bougeA(p, tv)) || sansPorteur(p) || p.original || cassee(p, a)));
+                montrer(a, g == 1 ? !sansPilote(p) && (!p.seul || reduit(a, int(i))) : g == 0 ? a.auto_ == -1 || a.enSiege || resteVisible(a, p) : !(encoreDebout(p) || (sienne(p) && !bougeA(p, tv)) || sansPorteur(p) || p.original || cassee(p, a)));
                 if (g == 1) chronoTic(38, ev);
             }
             chronoTic(g == 1 ? 10 : g == 0 ? 11 : 12, et);

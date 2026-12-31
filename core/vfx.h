@@ -110,13 +110,14 @@ inline void quiJoue(const uint32_t* numeros, int n) {
     g_nJoues = n;
 }
 // ---------------------------------------------------------------- lesquels sont ceux de la prise
-enum Sorte : uint8_t { Jamais = 1, Porte = 2, Partout = 3 };  // Porte : seulement sur quelqu'un de la prise
+enum Sorte : uint8_t { Jamais = 1, Porte = 2, Partout = 3, Geste = 4 };  // Porte : seulement sur quelqu'un de la prise ; Geste : fait par une animation, sur quelqu'un ou à côté
 inline bool commence(const char* s, const char* d) { return !strncmp(s, d, strlen(d)); }
 inline Sorte trier(const char* n) {
     // Les coups de feu sont retirés pour de vrai par la relecture : leurs impacts et le sang en viennent. Ni la flamme, ni la fumée du canon, ni la traînée, ni la
     // douille : le jeu ne les fait que pour un tir venu de la manette ou d'un personnage qui vise, jamais pour celui qu'un script demande.
     for (const char* d : {"weap_bul", "weap_heist", "blood_entry", "blood_exit", "lens_", "focus_mode", "water_sim", "region_", "env_", "int_", "sp_"}) if (commence(n, d)) return Jamais;
-    for (const char* d : {"ent_amb_", "ent_wtr_", "wtr_", "wind_", "anm_", "ent_anm_"}) if (commence(n, d)) return Porte;
+    for (const char* d : {"ent_amb_", "ent_wtr_", "wtr_", "wind_"}) if (commence(n, d)) return Porte;
+    for (const char* d : {"anm_", "ent_anm_"}) if (commence(n, d)) return Geste;
     return Partout;
 }
 
@@ -136,14 +137,15 @@ inline relais::Reprise g_reprisePorte;
 enum : int { Ouverte, SansBrefs, Fermee };  // SANSBREFS : une vieille prise à l'arrêt, dont les voitures font elles-mêmes leurs effets
 inline std::atomic<int> g_fermee{Ouverte};
 inline std::atomic<long> g_bloques{0}, g_nes{0};
-inline std::atomic<uint64_t> g_verdicts[1024];  // le numéro d'un effet, puis 1 : laissé, 2 : la prise les garde, 3 : il vient d'un coup de feu
+inline std::atomic<uint64_t> g_verdicts[1024];  // le numéro d'un effet, puis 1 : laissé, 2 : la prise les garde, 3 : il vient d'un coup de feu, 4 : d'un geste
 inline int juger(uint32_t effet) {
     __try {
         uint32_t rang = 0xFFFFFFFF;
         g_rang(&rang, effet);
         const uint8_t* r = g_recette(rang);
         const char* s = r ? *reinterpret_cast<const char* const*>(r + 0x20) : nullptr;
-        return !s ? 0 : trier(s) == Partout ? 2 : trier(s) == Jamais ? 3 : 1;
+        const Sorte q = s ? trier(s) : Sorte{};
+        return !s ? 0 : q == Partout ? 2 : q == Jamais ? 3 : q == Geste ? 4 : 1;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return g_fautes++, 0; }
 }
 inline int verdict(uint32_t effet) {
@@ -159,7 +161,8 @@ inline int verdict(uint32_t effet) {
     }
     return 0;
 }
-inline bool deLaPrise(uint32_t effet) { return verdict(effet) == 2; }
+inline std::atomic<bool> g_gestes{false};  // la prise relue garde aussi ceux des gestes posés dans le décor
+inline bool deLaPrise(uint32_t effet) { const int v = verdict(effet); return v == 2 || (v == 4 && g_gestes.load(std::memory_order_relaxed)); }
 /// Les derniers effets que le jeu a demandés pendant une relecture, pour les essais : par où, et si on l'a laissé faire.
 inline std::atomic<bool> g_noter{false};
 inline std::atomic<uint64_t> g_notes[512];  // l'effet, la porte, laissé ou non
@@ -445,7 +448,7 @@ inline bool accrocher(HMODULE m) {
     return g_horloge = true;
 }
 inline bool decrocher() {
-    g_nJoues = 0, g_horloge = false, g_fermee = Ouverte;
+    g_nJoues = 0, g_horloge = false, g_fermee = Ouverte, g_gestes = false;
     if (g_crochetPorte > 0 && !relais::rendre(g_reprisePorte)) vh::hookRemove(g_crochetPorte);
     g_crochetPorte = 0, g_porte = nullptr;
     if (g_relais && g_relais->crochet > 0) vh::hookRemove(g_relais->crochet);
