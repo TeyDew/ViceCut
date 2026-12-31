@@ -26,8 +26,8 @@ inline bool deService(const char* plaque) {
     for (int i = 0; i < PLAQUE; i++) if (plaque[i] < '0' || plaque[i] > '9') return false;
     return true;
 }
-/// Celle qui redonne ce numéro. Le jeu refuse et retire parfois un numéro : aucune graine n'y mène alors, et on prend la plus proche, par la gauche, où se
-/// lit le numéro du pare-chocs. D'une autre plaque : toujours la même.
+/// Celle qui redonne ce numéro. Le jeu refuse parfois son premier tirage et recommence : faute de savoir lesquels, on prend alors la plus proche, par la
+/// gauche, où se lit le numéro du pare-chocs. D'une autre plaque : toujours la même.
 inline uint16_t de(const char* plaque) {
     if (!deService(plaque)) {
         uint32_t h = 2166136261u;

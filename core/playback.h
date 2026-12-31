@@ -3079,6 +3079,10 @@ inline bool monter(const Demande& d, const Entite& q) {
     for (int i = 0; i < 60 && vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, q, 0); i++) if (!passer()) return false;
     return fait;
 }
+inline void plaquer(const Entite& e, const char* texte) {
+    graine::poser(e, texte);
+    if (vh::vehiclePlateSet) vh::vehiclePlateSet(e, texte);
+}
 inline void habiller(Entite e, const Demande& d) {
     uint32_t t[256];
     std::vector<uint32_t> veut = d.pieces;
@@ -3089,10 +3093,7 @@ inline void habiller(Entite e, const Demande& d) {
         if (d.plaque.empty() || d.plaqueInventee) listes::plaque(d.comme, plaque);
     }
     const std::string texte = aspect::lisible(plaque) ? plaque : d.plaque;
-    if (aspect::lisible(texte.c_str())) {
-        graine::poser(e, texte.c_str());
-        if (vh::vehiclePlateSet) vh::vehiclePlateSet(e, texte.c_str());
-    }
+    if (aspect::lisible(texte.c_str())) plaquer(e, texte.c_str());
     std::erase_if(veut, suspectes::est);
     if (veut.empty() || !vh::getVehicleParts || !vh::addVehiclePart || !vh::removeVehiclePart) return;
     auto a = [&](uint32_t x) { return std::find(veut.begin(), veut.end(), x) != veut.end(); };
@@ -6658,7 +6659,7 @@ struct Lecteur {
             if (a.aspect != x) {
                 if (a.aspectMuet && m < a.aspectA) continue;
                 const float de = a.aspect < 0 ? -1e9f : p.aspects[size_t(a.aspect)].t;
-                if (const char* q = p.plaqueA(quand); vh::vehiclePlateSet && memcmp(q, p.plaqueA(de), 8)) vh::vehiclePlateSet(a.e, q);
+                if (const char* q = p.plaqueA(quand); memcmp(q, p.plaqueA(de), 8)) plaquer(a.e, q);
                 lus++;
                 if (ajuster(a.e, p.piecesA(quand), &p.piecesA(de)) < 0) { a.aspectMuet++, a.aspectA = m + 300; continue; }
                 a.vetir(x), aspectsChanges++;
