@@ -33,6 +33,7 @@
 #include "mannequins.h"
 #include "added_track.h"
 #include "fixed_props.h"
+#include "fragments.h"
 #include "props.h"
 #include "spawn_requests.h"
 #include "script_owner.h"
@@ -3283,7 +3284,8 @@ struct Acteur {
     int tireA = -1;                 // son dernier coup de feu, à l'horloge du jeu
     bool garde = false, gardeDit = false, allegeDit = false;  // les témoins de ce coup de feu pensent encore à lui (garderTireurs)
     ULONGLONG grossierDe = 0;       // depuis quand il attend ses détails, à l'arrêt
-    int sansOs = 0;                 // un objet : depuis combien de passages on attend son squelette
+    int sansOs = 0, osPour = -1;    // un objet : depuis combien de passages on attend son squelette, et pour quelle piste
+    bool brise = false;             // cassé exprès pour qu'il en ait un (fragments.h)
     int tetu = 0;                   // images de suite où il n'est pas resté là où on l'a mis
     long regeler = 0;               // sansGel : quand réessayer de le figer
     float derive = 0; int derives = 0;  // labo : de combien le jeu l'a déplacé entre deux passages, au pire, et combien de fois
@@ -4898,11 +4900,25 @@ struct Lecteur {
     }
     /// Ceux dont ViceCut décide s'ils se voient : tout, sauf les objets de la carte auxquels personne n'a touché.
     static bool aNous(const Acteur& a) { return a.genre != prise::Objet || a.cree || a.decor; }
+    /// Couché ou en morceaux dans la prise, sans que l'objet lui-même ait bougé.
+    bool tombeParSesOs(Piste& p) const { return p.poses.size() > 1 && p.porteur < 0 && !p.arme && renversee(*P, p); }
     /// Un objet : ni chute ni choc, il ne bouge que comme la prise le dit.
     void tenirObjet(Acteur& a) {
-        if (a.gele || !(a.cree || a.decor)) return;
-        // Un objet cassable ne reçoit son squelette qu'avec sa physique, un instant après sa naissance. Figé avant, il n'en a jamais et reste debout.
-        if (a.cree && a.piste >= 0 && !P->pistes[size_t(a.piste)].poses.empty() && a.sansOs < 150 && !squelette::deGarde(a.e)) { a.sansOs++; return; }
+        if (!(a.cree || a.decor)) return;
+        int casser = -1;
+        if (a.cree && a.piste >= 0) {
+            Piste& p = P->pistes[size_t(a.piste)];
+            if (std::exchange(a.osPour, a.piste) != a.piste) a.sansOs = a.gele ? fragments::ATTENTE : 0;
+            // Un objet cassable ne reçoit son squelette qu'avec sa physique, un instant après sa naissance. Figé avant, il n'en a jamais et reste debout.
+            if (!p.poses.empty() && a.sansOs < fragments::ASSEZ && !squelette::deGarde(a.e)) {
+                if (tombeParSesOs(p)) casser = fragments::composant(a.sansOs);
+                if (a.sansOs++ < fragments::ATTENTE || (casser < 0 && !a.gele)) return;
+            }
+        }
+        if (!a.gele) figerObjet(a);
+        if (casser >= 0) a.brise = true, vh::appel(buissons::CASSER, a.e, casser);
+    }
+    void figerObjet(Acteur& a) {
         a.gele = true, a.gele0 = !a.cree && vh::appel<bool>(jeu::IS_ENTITY_FROZEN, a.e);
         vh::appel(jeu::FREEZE_ENTITY_POSITION, a.e, true);
         a.choc0 = a.cree || !vh::appel<bool>(jeu::GET_ENTITY_COLLISION_DISABLED, a.e);
@@ -5897,6 +5913,7 @@ struct Lecteur {
     static bool convient(const Acteur& a, const Piste& p) {
         if (a.genre == prise::Voiture && a.cree && p.voitures.empty() && porteDUneAutre(a)) return false;
         if (a.genre == prise::Objet && !p.chargeurDe && a.cree && a.entiere) return false;  // elle montrerait toute l'arme
+        if (a.brise && p.poses.empty()) return false;
         return (!a.brulure && a.cuite < 2) && (a.genre != prise::Voiture || (p.version ? a.version == p.version : !version::rare(a.version)));
     }
     /// Les acteurs arrivés en retard, que ViceHook n'attend plus ou n'a pas vus.
@@ -6274,7 +6291,7 @@ struct Lecteur {
             Vec o, r;
             placeA(p, o, r);
             const float d = std::sqrt(d2(o, regard)), vue = d * loupe;
-            char manque = 0;  // a : absent, d : demandé, n : nu, v : il lui manque des vêtements, f : en fondu, r : pas prêt à être dessiné
+            char manque = 0;  // a : absent, d : demandé, n : nu, v : il lui manque des vêtements, f : en fondu, r : pas prêt à être dessiné, c : pas encore cassé
             if (vue < (p.genre == prise::Voiture ? 220.f : p.genre == prise::Ped ? 110.f : 40.f) && (d < 12 || dansLeCadre(o)) && !(p.invente && vue > 60)) {
                 const int k = p.joue;
                 if (p.acteur < 0 && p.doublure < 0) manque = p.demandee ? 'd' : p.complet && m - p.complet < 1000 ? 0 : 'a';
@@ -6287,6 +6304,7 @@ struct Lecteur {
                         const ULONGLONG de = std::max(a.ne, a.montreA);
                         manque = (a.vuDe != de ? m - de < 6000 : m - a.vuA < 500) ? 'f' : 0;
                     }
+                    if (!manque && a.cree && a.genre == prise::Objet && a.sansOs < fragments::ASSEZ && attendSesOs(p, a)) manque = 'c';
                     if (!manque && a.cree && a.genre == prise::Ped && vue < 60 && !p.jamais) manque = vh::appel<bool>(jeu::IS_PED_READY_TO_RENDER, a.e) || allure::pieces(a.e).empty() ? 0 : 'r';  // sans la moindre pièce, il ne l'est jamais
                 }
             }
@@ -6765,7 +6783,8 @@ struct Lecteur {
     static float choc(const Racine& q) { return q.t - 0.08f; }
     /// Avant le choc, si le jeu a remis l'original à sa place, c'est lui que l'on voit : il est intact, le nôtre peut être en morceaux.
     /// Un objet que la prise plie, dont ni la copie ni l'original n'ont d'os : après le choc, plutôt rien qu'un panneau debout dans l'explosion.
-    bool cassee(Piste& p, const Acteur& a) const { return !p.poses.empty() && p.porteur < 0 && !p.arme && a.gele && tv > p.poses[0].t + 0.1f && p.poses.size() > 1 && !squelette::deGarde(a.e) && renversee(*P, p); }
+    bool attendSesOs(Piste& p, const Acteur& a) const { return !p.poses.empty() && tv > p.poses[0].t + 0.1f && tombeParSesOs(p) && !squelette::deGarde(a.e); }
+    bool cassee(Piste& p, const Acteur& a) const { return a.gele && attendSesOs(p, a); }
     bool encoreDebout(const Piste& p) const {
         if (p.racine < 0) return false;
         const Racine* q = &P->racines[size_t(p.racine)];
