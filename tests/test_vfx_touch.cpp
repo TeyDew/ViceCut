@@ -13,7 +13,8 @@ alignas(64) static uint8_t carnet[0x600], tableau[PLACES * PAS], *pCarnet = carn
 struct Case { int rang; uint32_t recette; bool touche, uneFois; };
 static std::map<std::vector<uint8_t>, Case> registre;
 static int lancers, relances, extinctions, touchers;
-static bool plein, autre;
+static bool plein, autre, sansPorte;
+static int jaillis, arrets;
 static uint8_t* effet(int i) { return tableau + size_t(i) * PAS; }
 static float& age(uint8_t* e) { return *reinterpret_cast<float*>(e + 0xC3C); }
 static uint64_t& mot(size_t o, int i) { return *reinterpret_cast<uint64_t*>(carnet + o + size_t(i >> 6) * 8); }
@@ -32,10 +33,19 @@ static uint8_t* __fastcall donner(const uint32_t* cle, uint32_t recette, bool* n
     while (mot(0x440, i) >> (i & 63) & 1) i++;
     if (it != registre.end()) effet(it->second.rang)[0x2C3] = 2;
     mot(0x440, i) |= 1ull << (i & 63), ++*reinterpret_cast<uint16_t*>(carnet + size_t(i) * 2);
-    memset(effet(i), 0, PAS), *neuf = true;
+    memset(effet(i), 0, PAS), *neuf = true, effet(i)[0x3BC] = 0x40;
     registre[q] = {i, recette, true, uneFois != 0};
     return effet(i);
 }
+/// L'autre porte du jeu : un effet bref, que rien n'éteint avant sa fin.
+static uint8_t* __fastcall jaillirFaux(uint32_t, bool) {
+    if (sansPorte) return nullptr;
+    int i = 0;
+    while (mot(0x440, i) >> (i & 63) & 1) i++;
+    mot(0x440, i) |= 1ull << (i & 63), ++*reinterpret_cast<uint16_t*>(carnet + size_t(i) * 2);
+    return memset(effet(i), 0, PAS), jaillis++, effet(i);
+}
+static void __fastcall arreterFaux(uint8_t* e) { e[0x2C3] = 2, arrets++; }
 /// Une image du jeu, après que ViceCut a parlé : la passe du registre, puis chaque effet vit le temps qu'on lui donne.
 static void passe() {
     for (auto it = registre.begin(); it != registre.end();) {
@@ -51,13 +61,13 @@ static void passe() {
 
 struct Feu {
     float nait = 0, meurt = 1e9f;
-    bool net = false, uneFois = false;
+    bool net = false, uneFois = false, bref = false;
     Vie v;
     float dernier = -1;
     Rythme y;
     Tableau t;
     Feu() {
-        registre.clear(), memset(carnet, 0, sizeof carnet), memset(tableau, 0, sizeof tableau), plein = autre = false;
+        registre.clear(), memset(carnet, 0, sizeof carnet), memset(tableau, 0, sizeof tableau), plein = autre = sansPorte = false, jaillis = arrets = 0;
         for (auto& x : g_pas) x = -1;
         lancers = relances = extinctions = touchers = 0, t.lire();
         y.pasMax = y.pasMin = 1 / 60.f, y.gros = 0.1f;  // ceux d'un export
@@ -67,7 +77,7 @@ struct Feu {
             Reglages r;
             bool neuf = false;
             dernier = u;
-            return toucher(1, 7, tour, 1234, uneFois, r, neuf);
+            return toucher(1, 7, tour, 1234, uneFois, r, neuf, bref ? &v.p : nullptr);
         }, [](float a, float b) { return b - a; });
         passe();
         return la;
@@ -168,6 +178,31 @@ int main() {
         const int second = f.v.p.rang;
         autre = true, f.image(5.02f);
         verifier(f.v.p.rang != second && g_pas[second] < 0 && g_pas[f.v.p.rang] > 0, "pareil quand le temps coule");
+    }
+    uint8_t porte = 0;
+    g_porte = &porte, g_jaillir = jaillirFaux, g_arreter = arreterFaux;
+    {
+        Feu f;
+        f.uneFois = f.bref = true, f.nait = 5, f.meurt = 5.1f, plein = true;
+        f.image(5), f.image(5.02f);
+        verifier(f.etatDe() == 1 && jaillis == 1 && lancers == 1 && !touchers, "le registre plein, une flamme de tir naît quand même");
+        const uint8_t* e = f.v.p.e;
+        f.vers(5.02f, 50), f.image(5.05f);
+        verifier(f.v.p.e == e && jaillis == 1 && lancers == 1 && f.etatDe() == 1, "une seule fois, et une pause n'y change rien");
+        f.image(5.12f), f.image(5.14f), f.vers(5.2f, 5);
+        verifier(f.etatDe() == 2 && arrets == 1, "elle s'arrête à sa fin, une fois");
+        f.image(5.01f);
+        verifier(f.v.p.e && f.v.p.la(f.t) && jaillis == 2 && f.etatDe() == 1, "et renaît si l'on revient en arrière");
+        f.image(4);
+        verifier(!f.v.p.e && !(mot(0x440, 0) & 1) && !(mot(0x440, 1) & 1), "avant elle, il n'en reste rien");
+    }
+    {
+        Feu f;
+        f.uneFois = f.bref = true, f.nait = 5, f.meurt = 6, sansPorte = true;
+        f.image(5), f.image(5.02f), f.vers(5.02f, 20);
+        verifier(f.etatDe() == 1 && lancers == 1 && touchers > 20 && !extinctions, "refusée par cette porte, elle passe par le registre, et l'on continue de la toucher");
+        for (int i = 1; i <= 80; i++) f.image(5.02f + i / 60.f);
+        verifier(f.etatDe() == 2 && extinctions == 1 && !arrets, "c'est alors lui qui l'arrête");
     }
     printf(rates ? "%d ECHEC(S)\n" : "tout est bon\n", rates);
     return rates;

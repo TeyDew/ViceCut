@@ -41,7 +41,7 @@ using Etape2Fn = uint64_t(__fastcall*)(void*, uint8_t*, void*, void*, float);
 using Etape3Fn = uint64_t(__fastcall*)(void*, uint8_t*, void*, void*, void*, float);
 inline uint8_t* g_cibles[TOUTES];
 inline ObtenirFn g_obtenir;
-inline InstFn g_lancer, g_couper;
+inline InstFn g_lancer, g_couper, g_arreter;         // ARRETER : il n'émet plus, ses particules finissent
 inline Etape1Fn g_etape1;
 inline Etape2Fn g_etape2;
 inline Etape3Fn g_etape3;
@@ -124,7 +124,7 @@ inline Sorte trier(const char* n) {
 // Pendant une relecture, tout ce que la prise garde vient d'elle. Le jeu continue pourtant d'en faire : l'épave du vrai monde brûle encore à côté de celle
 // du clip, les voitures cachées fument, et les étincelles qu'il relançait après un saut restaient figées en l'air. Ils passent tous par deux
 // portes : le registre, pour ceux qui durent, et une fonction que 88 endroits appellent, pour ceux qui ne se jouent qu'une fois ; tous acceptent qu'elle
-// ne rende rien. ViceCut ne prend jamais la seconde.
+// ne rende rien. ViceCut prend aussi la seconde pour ses effets brefs (voir toucher).
 using JaillirFn = uint8_t*(__fastcall*)(uint32_t effet, bool);
 using RangFn = uint32_t*(__fastcall*)(uint32_t* rang, uint32_t effet);
 using RecetteFn = uint8_t*(__fastcall*)(uint32_t rang);
@@ -376,6 +376,8 @@ inline bool pret() {
     }
     g_obtenir = reinterpret_cast<ObtenirFn>(g_cibles[OBTENIR]);
     g_lancer = reinterpret_cast<InstFn>(g_cibles[LANCER]), g_couper = reinterpret_cast<InstFn>(g_cibles[COUPER]);
+    if (uint8_t f[8]; vh::memRead(g_cibles[COUPER] + 0x62, f, sizeof f) && !memcmp(f, "\x48\x89\xF1\xE8", 4))
+        memcpy(&d, f + 4, 4), g_arreter = reinterpret_cast<InstFn>(g_cibles[COUPER] + 0x6A + d);
     g_etape1 = reinterpret_cast<Etape1Fn>(g_cibles[ETAPE1]), g_etape2 = reinterpret_cast<Etape2Fn>(g_cibles[ETAPE2]), g_etape3 = reinterpret_cast<Etape3Fn>(g_cibles[ETAPE3]);
     for (auto& x : g_pas) x = -1;
     g_etat = 1, g_pourquoi = "prêt";
@@ -566,13 +568,17 @@ inline void regler(uint8_t* e, const Reglages& r) {
     if (r.solDit) en<uint16_t>(e, 0xC54) = r.sol;
 }
 /// Touche l'effet de clé (A, B), le fait naître s'il n'y est pas encore, et le règle ; nul si le jeu n'en veut pas (plus de place, effet inconnu).
-inline uint8_t* toucher(uint32_t genre, uint64_t a, uint64_t b, uint32_t effet, bool uneFois, const Reglages& r, bool& neuf) {
+/// Le registre des clés n'a que 256 cases, pour 512 effets : plein, il refusait des flammes de tir. Un effet bref n'en prend donc pas, comme ceux du jeu,
+/// si l'on dit celui que l'on tient déjà (DEJA, vide avant sa naissance).
+inline uint8_t* toucher(uint32_t genre, uint64_t a, uint64_t b, uint32_t effet, bool uneFois, const Reglages& r, bool& neuf, const Pose* deja = nullptr) {
     if (g_etat != 1) return nullptr;
     __try {
         alignas(16) uint32_t cle[6]{PERSONNE, MARQUE << 8 | (genre & 0xFF)};
         memcpy(cle + 2, &a, 8), memcpy(cle + 4, &b, 8);
         neuf = false;
-        uint8_t* e = g_obtenir(cle, effet, &neuf, uneFois, 0, 0);
+        uint8_t* e = uneFois && deja && deja->e && !(deja->e[0x3BC] & 0x40) ? deja->e : nullptr;  // 40h : le registre le tient, il veut être touché
+        if (uneFois && deja && !deja->e && g_porte && g_jaillir) neuf = (e = g_jaillir(effet, false)) != nullptr;
+        if (!e) e = g_obtenir(cle, effet, &neuf, uneFois, 0, 0);
         if (!e) return nullptr;
         regler(e, r);
         if (neuf) en<uint32_t>(e, 0x3BC) |= 0x4008000, g_lancer(e);
@@ -580,6 +586,11 @@ inline uint8_t* toucher(uint32_t genre, uint64_t a, uint64_t b, uint32_t effet, 
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return g_fautes++, g_etat = 0, nullptr;
     }
+}
+/// Le registre arrête celui que l'on ne touche plus ; un effet bref né sans lui, c'est à ViceCut de l'arrêter.
+inline void arreter(uint8_t* e) {
+    if (!e || !g_arreter) return;
+    __try { if (etat(e) == 1 && !(e[0x3BC] & 0x40)) g_arreter(e); } __except (EXCEPTION_EXECUTE_HANDLER) { g_fautes++, g_etat = 0; }
 }
 inline void couper(uint8_t* e) {
     __try { g_couper(e); } __except (EXCEPTION_EXECUTE_HANDLER) { g_fautes++, g_etat = 0; }
@@ -896,6 +907,7 @@ bool vivre(const Tableau& t, Vie& v, float nait, float meurt, bool net, bool une
     if (u < meurt || v.phase == Vie::Absente) {
         if (!garder(u)) return true;
     } else if (net) return cesser(t, v, false), v.phase = Vie::Finie, true;
+    else if (uneFois) arreter(v.p.e);
     if (v.p.rang >= 0) g_pas[v.p.rang] = std::max(0.f, vecu), g_instant[v.p.rang] = v.te;
     return vers - v.te < 1e-4f;
 }

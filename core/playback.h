@@ -9490,7 +9490,7 @@ struct Lecteur {
                         g.teinte[3] = std::clamp(ici.v[artifices::Opacite], 0.f, 1.f) * fondu * voile, g.taille = std::clamp(s.v[artifices::Taille], 0.02f, 50.f);
                         if (x.force) for (int i = 0; i < 4; i++) g.evo[i] = uint8_t(std::lround(std::clamp(s.v[artifices::Force], 0.f, 1.f) * 255));
                         bool neuf = false;
-                        uint8_t* e = vfx::toucher(3, x.cle, uint64_t(uint32_t(t_.n)) << 32 | tour, x.effet, x.coup, g, neuf);
+                        uint8_t* e = vfx::toucher(3, x.cle, uint64_t(uint32_t(t_.n)) << 32 | tour, x.effet, x.coup, g, neuf, &v.p);
                         return vfx::colorer(e, g.teinte, x.chaud), e;
                     }, duree);
                 };
@@ -9952,7 +9952,7 @@ struct Lecteur {
                 else if (arme) placeA(*arme, u, o, w), r = vfx::repere(o, w);  // posée dans une voiture : elle la suit
                 else if (p) placeEn(*p, u, o, w), r = vfx::repere(o, w);
                 if (e.flamme && !e.ou.empty() && canon()) auBout(r, e.ou.front().v.p, bout);
-                return vfx::toucher(1, i, tour, e.effet, !e.sansFin, e.a(u, p || arme ? &r : nullptr), neuf);
+                return vfx::toucher(1, i, tour, e.effet, !e.sansFin, e.a(u, p || arme ? &r : nullptr), neuf, &e.vie.p);
             }, duree);
             effetsLa += e.vie.phase == vfx::Vie::La;
         }
