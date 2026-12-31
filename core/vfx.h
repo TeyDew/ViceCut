@@ -873,8 +873,20 @@ bool vivre(const Tableau& t, Vie& v, float nait, float meurt, bool net, bool une
     // Un pas minuscule (arrêt sur image, ralenti extrême) : une étincelle qui touche le sol à cet instant y prend une vitesse énorme, et devient un grand trait vertical.
     // Le temps trop court attend donc la suite, et la fin d'un rattrapage se fait avec le pas d'avant.
     if (reste - pas < 0.008f) pas = reste;
+    const auto garder = [&](float u) {
+        if (uneFois && v.p.e && etat(v.p.e) == 2) return true;
+        uint8_t* e = tenir(u, v.tour);
+        if (e && e == v.p.e) return true;
+        if (v.p.rang >= 0) g_pas[v.p.rang] = -1, g_teints[v.p.rang].la = false;
+        if (!e) return v.phase = Vie::Absente, v.p = {}, v.refus = 30, false;  // plus de place, ou inconnu : on réessaiera
+        v.p = {e, t.rang(e), t.generation(t.rang(e))}, v.moi = uint32_t(v.p.rang) | uint32_t(v.p.generation) << 16;
+        v.phase = Vie::La;
+        return true;
+    };
+    // Même sans avancer, il faut le toucher : une seule image sans, et le jeu l'éteint, puis le relance de zéro au toucher suivant.
     if (v.phase == Vie::La && reste < g_minPas) {
-        if (v.p.rang >= 0) g_pas[v.p.rang] = 0;
+        if (v.te < meurt && !garder(v.te)) return true;
+        if (v.p.rang >= 0) g_pas[v.p.rang] = 0, g_instant[v.p.rang] = v.te;
         return true;
     }
     float u = v.te + pas;
@@ -882,12 +894,7 @@ bool vivre(const Tableau& t, Vie& v, float nait, float meurt, bool net, bool une
     const float vecu = duree(v.te, u);
     v.te = u;
     if (u < meurt || v.phase == Vie::Absente) {
-        if (!(uneFois && v.p.e && etat(v.p.e) == 2)) {
-            uint8_t* e = tenir(u, v.tour);
-            if (!e) return v.phase = Vie::Absente, v.p = {}, v.refus = 30, true;  // plus de place, ou inconnu : on réessaiera
-            if (e != v.p.e) v.p = {e, t.rang(e), t.generation(t.rang(e))}, v.moi = uint32_t(v.p.rang) | uint32_t(v.p.generation) << 16;
-            v.phase = Vie::La;
-        }
+        if (!garder(u)) return true;
     } else if (net) return cesser(t, v, false), v.phase = Vie::Finie, true;
     if (v.p.rang >= 0) g_pas[v.p.rang] = std::max(0.f, vecu), g_instant[v.p.rang] = v.te;
     return vers - v.te < 1e-4f;
