@@ -6,11 +6,16 @@
 #pragma once
 
 namespace fragments {
-constexpr int ATTENTE = 30, PAS = 10, ASSEZ = 150;  // en passages du script : le temps que ses os viennent seuls ; entre deux essais ; après quoi on renonce
-/// Le composant à casser après N passages sans os, ou -1. Le 3 d'abord : c'est lui qui a marché ; un petit objet n'en a pas autant.
-constexpr int composant(int n) {
-    if (n < ATTENTE || n >= ASSEZ || (n - ATTENTE) % PAS) return -1;
-    const int k = (n - ATTENTE) / PAS;
-    return k < 4 ? 3 - k : k;
-}
+// Les os sont vus 0,25 à 0,4 s après la casse : on n'en casse pas un deuxième avant, il ferait tomber un vrai morceau.
+constexpr int SEULS = 150, ATTENTE = 30, RELAIS = 10, DELAI = 1000, ESSAIS = 4;
+struct Casse {
+    int passages = 0, essais = 0, a = 0;  // A : le dernier essai, à l'horloge du jeu, qui s'arrête avec lui
+    bool fini(int horloge) const { return essais >= ESSAIS && horloge - a >= DELAI; }
+    /// Le composant à casser maintenant, ou -1. Le 3 d'abord : c'est lui qui a marché ; un petit objet n'en a pas autant. RELAIS : une fois figée, l'objet
+    /// de la carte a le temps de prendre le rôle s'il a ses os, lui (jouerOriginal).
+    int suivant(int horloge) {
+        if (passages < ATTENTE + RELAIS || essais >= ESSAIS || (essais && horloge - a < DELAI)) return -1;
+        return a = horloge, 3 - essais++;
+    }
+};
 }  // namespace fragments

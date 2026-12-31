@@ -3284,8 +3284,9 @@ struct Acteur {
     int tireA = -1;                 // son dernier coup de feu, à l'horloge du jeu
     bool garde = false, gardeDit = false, allegeDit = false;  // les témoins de ce coup de feu pensent encore à lui (garderTireurs)
     ULONGLONG grossierDe = 0;       // depuis quand il attend ses détails, à l'arrêt
-    int sansOs = 0, osPour = -1;    // un objet : depuis combien de passages on attend son squelette, et pour quelle piste
-    bool brise = false;             // cassé exprès pour qu'il en ait un (fragments.h)
+    fragments::Casse casse;         // un objet : son squelette, qu'on attend, puis qu'on lui donne en le cassant
+    int osPour = -1;                // pour quelle piste
+    ULONGLONG brise = 0;            // depuis quand il est cassé exprès
     int tetu = 0;                   // images de suite où il n'est pas resté là où on l'a mis
     long regeler = 0;               // sansGel : quand réessayer de le figer
     float derive = 0; int derives = 0;  // labo : de combien le jeu l'a déplacé entre deux passages, au pire, et combien de fois
@@ -4905,18 +4906,27 @@ struct Lecteur {
     /// Un objet : ni chute ni choc, il ne bouge que comme la prise le dit.
     void tenirObjet(Acteur& a) {
         if (!(a.cree || a.decor)) return;
-        int casser = -1;
         if (a.cree && a.piste >= 0) {
             Piste& p = P->pistes[size_t(a.piste)];
-            if (std::exchange(a.osPour, a.piste) != a.piste) a.sansOs = a.gele ? fragments::ATTENTE : 0;
+            if (std::exchange(a.osPour, a.piste) != a.piste) a.casse = {}, a.casse.passages = a.gele ? fragments::ATTENTE : 0;
             // Un objet cassable ne reçoit son squelette qu'avec sa physique, un instant après sa naissance. Figé avant, il n'en a jamais et reste debout.
-            if (!p.poses.empty() && a.sansOs < fragments::ASSEZ && !squelette::deGarde(a.e)) {
-                if (tombeParSesOs(p)) casser = fragments::composant(a.sansOs);
-                if (a.sansOs++ < fragments::ATTENTE || (casser < 0 && !a.gele)) return;
+            if (!p.poses.empty() && !squelette::deGarde(a.e)) {
+                const bool tombe = tombeParSesOs(p);
+                a.casse.passages++;
+                if (!a.gele && a.casse.passages <= (tombe ? fragments::ATTENTE : fragments::SEULS)) return;
+                if (a.gele && tombe && !p.original) briser(a);
             }
         }
         if (!a.gele) figerObjet(a);
-        if (casser >= 0) a.brise = true, vh::appel(buissons::CASSER, a.e, casser);
+    }
+    void briser(Acteur& a) {
+        const int c = a.casse.suivant(vh::appel<int>(jeu::GET_GAME_TIMER));
+        if (c < 0 || !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, a.e)) return;
+        // Ceux qui la voudraient intacte n'ont pas de pose à lui rendre : il leur en faut une autre.
+        const int moi = int(&a - acteurs.data());
+        for (Piste& q : P->pistes) if (q.acteur == moi && q.poses.empty()) q.acteur = -1;
+        a.brise = GetTickCount64();
+        vh::appel(buissons::CASSER, a.e, c);
     }
     void figerObjet(Acteur& a) {
         a.gele = true, a.gele0 = !a.cree && vh::appel<bool>(jeu::IS_ENTITY_FROZEN, a.e);
@@ -6124,7 +6134,7 @@ struct Lecteur {
     }
     /// Fait de la place : l'acteur créé qui sert depuis le plus longtemps à rien s'en va.
     int departs = 0;  // depuis le début de ce passage
-    bool retenu(const Acteur& a) const { return a.garde || ((g_essai & 32) && GetTickCount64() - a.ne < 1500); }
+    bool retenu(const Acteur& a) const { return a.garde || (a.brise && GetTickCount64() - a.brise < 1500) || ((g_essai & 32) && GetTickCount64() - a.ne < 1500); }
     bool place(int g) {
         if ((g_essai & 64) || ((g_essai & 16) && departs >= 2)) return false;
         int v = -1;
@@ -6304,7 +6314,7 @@ struct Lecteur {
                         const ULONGLONG de = std::max(a.ne, a.montreA);
                         manque = (a.vuDe != de ? m - de < 6000 : m - a.vuA < 500) ? 'f' : 0;
                     }
-                    if (!manque && a.cree && a.genre == prise::Objet && a.sansOs < fragments::ASSEZ && attendSesOs(p, a)) manque = 'c';
+                    if (!manque && a.cree && a.genre == prise::Objet && !p.original && attendSesOs(p, a) && !a.casse.fini(vh::appel<int>(jeu::GET_GAME_TIMER))) manque = 'c';
                     if (!manque && a.cree && a.genre == prise::Ped && vue < 60 && !p.jamais) manque = vh::appel<bool>(jeu::IS_PED_READY_TO_RENDER, a.e) || allure::pieces(a.e).empty() ? 0 : 'r';  // sans la moindre pièce, il ne l'est jamais
                 }
             }
