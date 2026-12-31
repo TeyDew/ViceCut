@@ -238,6 +238,24 @@ int main() {
         manier(Q);
         verifier(tenue(Q, Q.pistes[0], 3) == 2 && tenue(Q, Q.pistes[1], 3) < 0 && tenue(Q, Q.pistes[1], 8) == 4 && tenue(Q, Q.pistes[0], 8) < 0, "chacun la tient a son tour");
     }
+    // La M4 d'un policier, ramassée par le joueur qui tire avec, puis une autre fois avec un autre nom : elle garde le modèle de son premier porteur et la longueur de son canon.
+    for (const bool autreNom : {false, true}) {
+        Prise Q;
+        Q.duree = 10;
+        for (int i = 0; i < 2; i++) { Piste q; q.genre = prise::Ped, q.fin = 10, q.id = uint32_t(i + 1), q.modele = uint64_t(100 + i), q.cles.push_back(Cle{0, {0, 0, 0}, {0, 0, 0}}), Q.parId[q.id] = i, Q.pistes.push_back(q); }
+        const uint32_t M4 = 0x298D4E30, SUITE = autreNom ? 0x5875B5DC : M4;
+        Piste a = piste(prise::Objet, 0, 1, 10, [](float, float* p, float*) { p[0] = 1; });
+        a.id = 3, a.modele = 9, a.arme = SUITE, a.porteurArme = 1, a.nomsArme = {{1.f, M4}, {6.f, SUITE}}, a.porteurs = {{1.f, 0}, {6.f, 1}};
+        Q.parId[3] = 2, Q.pistes.push_back(a);
+        passer(Q), manier(Q);
+        tirs::BlocTir b{};
+        b.id = 2, b.genre = tirs::BALLE, b.arme = SUITE, b.a[2] = 0.062f, b.b[0] = 50, b.b[2] = 0.062f;
+        for (const float x : {0.36f, 0.374f, 0.40f}) b.a[0] = 1 + x, Q.tirs.push_back({8 + x, b});
+        provenances(Q);
+        const Piste &un = Q.pistes[2], &deux = Q.pistes.back();
+        if (!autreNom) verifier(un.chez == 100 && deux.chez == 100 && std::fabs(un.canon - 0.374f) < 0.002f && un.canon == deux.canon, "une arme ramassee garde ses pieces : celles de son premier porteur");
+        else verifier(un.chez == 100 && un.canon == 0 && deux.chez == 101 && std::fabs(deux.canon - 0.374f) < 0.002f, "un autre nom : ce n'est plus la meme arme");
+    }
     // Les chargeurs : né contre l'arme de celui qui la tient, oui ; loin d'elle, ou contre une arme que personne ne tient, non.
     {
         Prise Q;

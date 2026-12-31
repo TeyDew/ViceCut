@@ -158,6 +158,9 @@ struct Piste {
     std::vector<std::pair<float, uint32_t>> nomsArme;  // les noms que la prise lui donne, et quand (nommer)
     int porteurArme = -1;       // la piste de celui qui la tient
     std::vector<std::pair<float, int>> porteurs;  // et les suivants, depuis quand (passer)
+    int memeArme = -1;          // ramassée ou lâchée : la piste de cette arme chez son premier porteur
+    uint64_t chez = 0;          // le modèle de ce premier porteur : le jeu choisit les pièces d'une arme selon celui à qui il la donne
+    float canon = 0;            // jusqu'où va son canon d'après ses balles, 0 : elles ne le disent pas (provenances)
     uint32_t lancee = 0;        // un objet qui se lance (seLance) : rejoué comme un objet, plus comme une arme
     int armeDe = -1, essaisArme = 0;  // l'acteur à qui on l'a demandée, et combien de fois en vain
     bool armeRangee = false;    // un personnage qui n'a pas toujours son arme en main : elle attend, rangée, le moment de la prise
@@ -573,7 +576,7 @@ inline void lacher(Prise& P) {
                     placeEn(c, p.debut, w, u);
                     if (const float d = d2(w, vec(p.cles.front().p)); d < mieux) mieux = d, qui = int(k);
                 }
-                if (qui >= 0) P.pistes[size_t(qui)].laches.push_back({p.modele, p.debut});
+                if (qui >= 0) P.pistes[size_t(qui)].laches.push_back({p.modele, p.debut}), p.chez = P.pistes[size_t(qui)].modele;
             }
             continue;
         }
@@ -586,6 +589,7 @@ inline void lacher(Prise& P) {
         if (t > fin - 0.1f) continue;
         P.pistes[size_t(p.porteurArme)].laches.push_back({p.modele, t});
         Piste s = p;
+        s.memeArme = p.memeArme >= 0 ? p.memeArme : int(i);
         s.id = ++neuf, s.lancee = p.arme, s.arme = 0, s.porteurArme = -1, s.nomsArme.clear(), s.racine = -1, s.debut = s.vue = t;
         Vec o, r;
         placeEn(p, t, o, r);
@@ -630,10 +634,10 @@ inline int chargeurs(Prise& P) {
     // celui qui traîne par terre ; rangé dans une poche, il ne dure pas plus que l'autre, et c'est le plus près de l'arme à sa naissance.
     struct Ne { const Piste* p; int arme; float d; };
     std::vector<Ne> nes;
-    for (const Piste& p : P.pistes)
+    for (Piste& p : P.pistes)
         if (p.chargeurDe && p.debut > 0.3f) {
             float d = 0.6f * 0.6f;
-            if (const int k = contre(p, d); k >= 0) nes.push_back({&p, k, d});
+            if (const int k = contre(p, d); k >= 0) nes.push_back({&p, k, d}), p.chez = P.pistes[size_t(k)].chez;
         }
     for (size_t i = 0; i < nes.size(); i++)
         for (size_t j = i + 1; j < nes.size(); j++) {
@@ -663,7 +667,7 @@ inline int passer(Prise& P) {
             Piste s = P.pistes[ici];
             Vec o, r;
             placeEn(s, t, o, r);
-            s.id = ++neuf, s.debut = s.vue = t, s.racine = -1, s.porteurArme = l[k].second, s.ajoutees = 0;
+            s.id = ++neuf, s.debut = s.vue = t, s.racine = -1, s.porteurArme = l[k].second, s.ajoutees = 0, s.memeArme = int(i);
             std::erase_if(s.cles, [&](const Cle& c) { return c.t <= t; });
             s.cles.insert(s.cles.begin(), Cle{t, {o.x, o.y, o.z}, {r.x, r.y, r.z}});
             std::erase_if(s.nomsArme, [&](const auto& x) { return x.first < t; });
@@ -1362,16 +1366,15 @@ inline int armeDuTir(const Prise& P, const tirs::BlocTir& b, float quand) {
     placeEn(p, quand, o, r);
     return decor::carre(&o.x, b.a) < 1.5f * 1.5f ? i : -1;
 }
-/// Le bout du canon de chaque arme qui a tiré, dans son repère. Certaines en ont un plus long que celui qu'on connaît : leurs balles parties droit devant le disent,
-/// quand l'arme ne bouge pas. La balle est notée un peu après son départ, et l'arme d'une voiture lancée a déjà avancé.
-inline std::unordered_map<int, std::pair<float, float>> canons(const Prise& P) {
-    std::unordered_map<int, std::pair<std::vector<float>, std::vector<float>>> l;
-    std::unordered_map<int, std::pair<float, float>> r;
+/// D'où sont parties les balles de chaque arme, dans son repère, le long du canon et en hauteur : celles qui vont droit devant, quand l'arme ne bouge pas. La balle
+/// est notée un peu après son départ, et l'arme d'une voiture lancée a déjà avancé.
+using Departs = std::unordered_map<int, std::pair<std::vector<float>, std::vector<float>>>;
+inline Departs departsDesBalles(const Prise& P) {
+    Departs l;
     for (const auto& [quand, b] : P.tirs) {
         const Douille* const q = b.genre == tirs::BALLE ? douilleDe(b.arme) : nullptr;
         const int i = q ? armeDuTir(P, b, quand) : -1;
         if (i < 0) continue;
-        if (q->bout > 0) r.try_emplace(i, q->bout, q->haut);
         Vec avant, o, t;
         placeEn(P.pistes[size_t(i)], quand - 0.05f, avant, t), placeEn(P.pistes[size_t(i)], quand, o, t);
         if (decor::carre(&avant.x, &o.x) > 0.05f * 0.05f) continue;
@@ -1383,14 +1386,40 @@ inline std::unordered_map<int, std::pair<float, float>> canons(const Prise& P) {
         }
         if (v[0] > 0.96f * std::sqrt(n) && a[0] > 0 && std::fabs(a[1]) < 0.04f && std::fabs(a[2]) < 0.12f) l[i].first.push_back(a[0]), l[i].second.push_back(a[2]);
     }
-    for (auto& [i, x] : l) {
+    return l;
+}
+inline float milieu(std::vector<float>& v) {
+    std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 2), v.end());
+    return v[v.size() / 2];
+}
+/// Le bout du canon de chaque arme qui a tiré, dans son repère. Certaines en ont un plus long que celui qu'on connaît : leurs balles le disent.
+inline std::unordered_map<int, std::pair<float, float>> canons(const Prise& P) {
+    std::unordered_map<int, std::pair<float, float>> r;
+    for (const auto& [quand, b] : P.tirs) {
+        const Douille* const q = b.genre == tirs::BALLE ? douilleDe(b.arme) : nullptr;
+        if (const int i = q && q->bout > 0 ? armeDuTir(P, b, quand) : -1; i >= 0) r.try_emplace(i, q->bout, q->haut);
+    }
+    for (auto& [i, x] : departsDesBalles(P)) {
         if (x.first.size() < 3) continue;
-        for (auto* v : {&x.first, &x.second}) std::nth_element(v->begin(), v->begin() + std::ptrdiff_t(v->size() / 2), v->end());
-        const float bout = x.first[x.first.size() / 2], haut = x.second[x.second.size() / 2];
+        const float bout = milieu(x.first), haut = milieu(x.second);
         if (const auto c = r.find(i); c == r.end()) r[i] = {bout, haut};
         else if (bout > c->second.first + 0.05f) c->second.first = bout;
     }
     return r;
+}
+/// Chez qui chaque arme est née, et jusqu'où va son canon : de quoi la refaire pareille, même passée d'une main à l'autre.
+inline void provenances(Prise& P) {
+    const auto nom = [&](int i) { const Piste& p = P.pistes[size_t(i)]; return p.lancee ? p.lancee : p.arme; };
+    const auto premiere = [&](int i) { const int k = P.pistes[size_t(i)].memeArme; return k >= 0 && nom(k) == nom(i) ? k : i; };
+    std::unordered_map<int, std::vector<float>> l;
+    for (const auto& [i, x] : departsDesBalles(P)) { auto& v = l[premiere(i)]; v.insert(v.end(), x.first.begin(), x.first.end()); }
+    for (size_t i = 0; i < P.pistes.size(); i++) {
+        Piste& p = P.pistes[i];
+        if (p.genre != prise::Objet || (!p.arme && !p.lancee)) continue;
+        const int k = premiere(int(i)), qui = P.pistes[size_t(k)].porteurArme;
+        if (qui >= 0 && P.pistes[size_t(qui)].genre == prise::Ped) p.chez = P.pistes[size_t(qui)].modele;
+        if (const auto v = l.find(k); v != l.end() && v->second.size() >= 3) p.canon = milieu(v->second);
+    }
 }
 /// Rend combien de douilles, puis combien de flammes, manquaient.
 inline std::pair<int, int> ejecter(Prise& P) {
@@ -1923,6 +1952,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
     g_msRoues = int(GetTickCount64() - avantRoues);
     if (eclairs && journal) journal(std::to_wstring(eclairs) + L" poses de voitures remises à plat par un choc, ôtées");
     if (const auto [n, m] = ejecter(*P); (n || m) && journal) journal(std::to_wstring(n) + L" douilles et " + std::to_wstring(m) + L" flammes de canon posées : la prise ne les avait pas");
+    provenances(*P);
     return P;
 }
 
@@ -2670,6 +2700,7 @@ inline void ordre(const std::string& l) {
 struct Demande { int session, piste; uint64_t modele; uint8_t genre; Vec p; float cap; uint32_t tenue; bool doublure = false, epave = false; Entite comme{}; std::vector<uint32_t> pieces{}; std::string plaque{};
                  Entite deja{}; bool neuf = false; uint32_t version = 0, arme = 0; bool chargeur = false; bool rangee = false, enScene = false; std::vector<allure::Piece> porte{};
                  std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; bool sansTete = false;
+                 uint64_t chez = 0; float canon = 0;  // une arme : le modèle à qui la donner, et le canon voulu (voir Piste)
                  std::vector<allure::Piece> aPart{}; };  // sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
                  // deja : il est là, à habiller ; neuf : le lecteur ne le connaît pas encore
 struct Livree { int session, piste; Entite e; bool ok; uint64_t modele; uint8_t genre; bool doublure, modeleLa, neuf, complet = false; int manque = 0; bool epave = false; std::vector<allure::Piece> aPart{}; };  // complet : refusé tout de suite, le script tient déjà trop d'acteurs
@@ -3087,21 +3118,33 @@ inline bool sansVetements() {
 /// Une arme n'est entière que faite par le jeu : seule, son objet n'est qu'une coque noire. On la donne donc à quelqu'un que personne ne voit, le jeu la lui
 /// met en main, et on la lui retire : elle reste là, complète, et n'est plus à personne.
 inline std::unordered_set<uint64_t> g_porteurs;  // ceux qui servent à ça : le lecteur ne les cache pas, sinon leur arme le reste aussi
+inline std::vector<Vec> g_porteursANaitre;  // demandés au jeu, et pas encore de numéro
+inline bool porteur(const Entite& e, const Vec& p) {
+    return g_porteurs.count(cleDe(e)) || std::any_of(g_porteursANaitre.begin(), g_porteursANaitre.end(), [&](const Vec& o) { return std::fabs(o.x - p.x) < 1 && std::fabs(o.y - p.y) < 1 && std::fabs(o.z - p.z) < 3; });
+}
+inline bool naitrePorteur(uint64_t modele, const Vec& p, Entite& q) {
+    g_modelesDemandes.insert(modele);
+    g_porteursANaitre.push_back(p);
+    const bool ne = vh::spawnPed(modele, p, 0, &q) && q;
+    if (ne) g_porteurs.insert(cleDe(q));
+    const auto i = std::find_if(g_porteursANaitre.begin(), g_porteursANaitre.end(), [&](const Vec& o) { return o.x == p.x && o.y == p.y && o.z == p.z; });
+    if (i != g_porteursANaitre.end()) g_porteursANaitre.erase(i);
+    return ne;
+}
 inline int g_forgees = 0, g_forgesRatees = 0, g_forgeAttente = 0;
 inline std::unordered_map<uint32_t, int> g_ratees;  // par arme, de suite
 inline std::unordered_map<uint32_t, int> g_sansChargeur;  // par arme, échecs de suite
 inline bool sansChargeur(const Demande& d) { const auto i = g_sansChargeur.find(d.arme); return d.chargeur && i != g_sansChargeur.end() && i->second >= 3; }
 /// Le chargeur d'une arme est une de ses pièces, que le jeu appelle AAP_Mag.
 inline int osChargeur(const Entite& e) { return squelette::piece(e, vfx::joaat("aap_mag")); }
-inline bool forger(const Demande& d, Entite& e) {
+inline bool forgerChez(const Demande& d, uint64_t chez, Entite& e) {
     if (!vh::spawnPed || !vh::giveWeapon || sansChargeur(d)) return false;
     const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
     Entite q{};
     const Vec p{d.p.x, d.p.y, d.p.z - 6};
-    if (!moi || !vh::spawnPed(vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, moi), p, 0, &q) || !q) return g_forgesRatees++, false;
+    if (!moi || !naitrePorteur(chez ? chez : vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, moi), p, q)) return g_forgesRatees++, false;
     // Sous le sol, mais visible : née dans la main de quelqu'un d'invisible, elle le restait pour toujours.
     vh::appel(jeu::FREEZE_ENTITY_POSITION, q, true), vh::appel(jeu::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, q, true);
-    g_porteurs.insert(prise::Enregistreur::cle(q));
     const bool donnee = vh::giveWeapon(q, d.arme);
     std::string suite;  // pour le journal, si elle ne vient pas
     uint64_t vu = ~0ull;
@@ -3137,6 +3180,40 @@ inline bool forger(const Demande& d, Entite& e) {
     supprimer(q);
     return bool(e);
 }
+/// Le jeu choisit les pièces d'une arme selon le modèle de celui qui la reçoit : toujours les mêmes pour Jason, au hasard pour un policier. Elle est donc donnée au
+/// même genre de personne que la vraie, puis redemandée tant que son canon n'a pas la longueur de celui de la prise. Personne ne l'a : elle reste comme elle vient.
+constexpr uint64_t POLICIER = 0x292CE54B9C729BE0;
+inline std::set<std::tuple<uint32_t, uint64_t, int>> g_sansCanon;  // cherchés en vain
+inline int g_tirages = 0, g_canonsJustes = 0;
+inline auto cleCanon(uint32_t arme, uint64_t chez, float canon) { return std::make_tuple(arme, chez, int(canon * 50 + 0.5f)); }
+inline bool canonJuste(const float* bout, float canon) { return std::fabs(bout[0] - canon) < 0.03f; }
+inline bool forger(const Demande& d, Entite& e) {
+    const auto cle = cleCanon(d.arme, d.chez, d.canon);
+    const auto fini = [&] { return d.session != session || *g_arret; };
+    const auto aDefaut = [&] { return !fini() && !serre(LIBRES) && forgerChez(d, 0, e); };
+    if (!forgerChez(d, d.chez, e) && !(d.chez && aDefaut())) return false;
+    if (d.canon <= 0 || d.chargeur || g_sansCanon.count(cle)) return true;
+    uint64_t chez = d.chez;
+    float avant = -1;
+    for (int n = 0, pareils = 0;; n++) {
+        float bout[3];
+        bool lu = false;
+        for (int i = 0; i < 30 && !(lu = squelette::boutDuCanon(e, bout)) && !fini(); i++) vh::scriptWait(0);
+        if (lu && canonJuste(bout, d.canon)) return g_canonsJustes++, true;
+        if (!lu || fini() || serre(LIBRES)) return true;
+        pareils = std::fabs(bout[0] - avant) < 0.0005f ? pareils + 1 : 0, avant = bout[0];
+        bool dernier = false;
+        if ((pareils >= 2 && chez != POLICIER) || n >= 7) {
+            dernier = chez == POLICIER;
+            if (dernier && chez == d.chez) return g_sansCanon.insert(cle), true;
+            chez = dernier ? d.chez : POLICIER, n = -1, pareils = 0, avant = -1;
+        }
+        if (!supprimer(e)) return true;
+        e = Entite{}, g_tirages++;
+        if (!forgerChez(d, chez, e)) return aDefaut();
+        if (dernier) return g_sansCanon.insert(cle), true;
+    }
+}
 /// Le jeu ne l'a pas faite cette fois-ci : on la lui redemandera. Sa coque noire ne la remplace que s'il n'y arrive jamais (il refusait de créer celui
 /// qui la porte, et l'AK du joueur n'était qu'une ébauche en gros blocs dans tout le clip).
 inline bool sansCoque(const Demande& d) { return ++g_ratees[d.arme] <= 6; }
@@ -3170,9 +3247,8 @@ inline bool decoiffer(const Demande& d, Entite& e) {
     struct Compte { Compte() { g_decoiffent++; } ~Compte() { g_decoiffent--; } } compte;
     Entite q{};
     const Vec p{d.p.x, d.p.y, d.p.z - 6};
-    if (!vh::spawnPed || !vh::spawnPed(d.tete, p, 0, &q) || !q) return g_chapeauxRates++, false;
+    if (!vh::spawnPed || !naitrePorteur(d.tete, p, q)) return g_chapeauxRates++, false;
     vh::appel(jeu::FREEZE_ENTITY_POSITION, q, true);
-    g_porteurs.insert(prise::Enregistreur::cle(q));
     Demande x{d.session, d.piste, d.tete, prise::Ped, p, 0, d.tenue};
     x.porte = d.porte, x.nom = d.nom;
     preparer(q, x);
@@ -3283,7 +3359,7 @@ void retardataires(Connu connu, Donner donner) {
             if (population::g_ou > 0 ? population::lire(e) != population::Mission : !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) continue;
             const uint64_t k = cleDe(e);
             Vec p, r;
-            if (connu(k) || adoptes.count(k) || !place::lire(e, p, r)) continue;
+            if (connu(k) || adoptes.count(k) || !place::lire(e, p, r) || porteur(e, p)) continue;
             const uint64_t modele = vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, e);
             Attente* bon = nullptr;
             float pres = 0;
@@ -6023,7 +6099,7 @@ struct Lecteur {
                 x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0 || p.decoiffes > 2;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
-            x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+            x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.chez = p.chez, x.canon = p.canon, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
             aFaire.push_back(std::move(x));
         }
         chronoTic(45, ed);
@@ -6059,6 +6135,7 @@ struct Lecteur {
         if (a.genre == prise::Voiture && a.cree && p.voitures.empty() && porteDUneAutre(a)) return false;
         if (a.genre == prise::Objet && !p.chargeurDe && a.cree && a.entiere) return false;  // elle montrerait toute l'arme
         if (a.brise && p.poses.empty()) return false;
+        if (float bout[3]; a.genre == prise::Objet && p.canon > 0 && a.e && !g_sansCanon.count(cleCanon(p.lancee ? p.lancee : p.arme, p.chez, p.canon)) && squelette::boutDuCanon(a.e, bout) && !canonJuste(bout, p.canon) && !serre(LIBRES)) return false;
         return (!a.brulure && a.cuite < 2) && (a.genre != prise::Voiture || (p.version ? a.version == p.version : !version::rare(a.version)));
     }
     /// Les acteurs arrivés en retard, que ViceHook n'attend plus ou n'a pas vus.
@@ -11394,7 +11471,7 @@ inline void tenirSansGarde(bool ouvert) {
     else if (!nom::g_noms.empty())
         if (const int n = nom::rendre(vh::appel<Entite>(jeu::PLAYER_PED_ID)); n && journal) journal(L"ViceHook a changé de script en cours de route : le joueur rendu aussi au nom de " + std::to_wstring(n) + L" autre(s)");
     allure::ticTenues(), g_nettoyage.tic(), laisserTireurs();
-    g_oublies.tic([](uint64_t k) { return tireurTenu(k) || (g_l && g_l->parEntite.count(k) != 0) || (g_retour.temoin && prise::Enregistreur::cle(g_retour.temoin) == k); });
+    g_oublies.tic([](uint64_t k) { return tireurTenu(k) || g_porteurs.count(k) != 0 || (g_l && g_l->parEntite.count(k) != 0) || (g_retour.temoin && prise::Enregistreur::cle(g_retour.temoin) == k); });
     balayer([](uint64_t k) { return tireurTenu(k) || (g_l && g_l->parEntite.count(k) != 0); });
     if (!ouvert && !g_l) g_nettoyage.suivre(vh::appel<Entite>(jeu::PLAYER_PED_ID));
     if (ouvert || g_l) oisif::tic();  // jamais de vue d'inactivité dans l'éditeur
