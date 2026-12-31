@@ -3082,7 +3082,7 @@ inline bool monter(const Demande& d, const Entite& q) {
 }
 inline void plaquer(const Entite& e, const char* texte) {
     graine::poser(e, texte);
-    if (vh::vehiclePlateSet) vh::vehiclePlateSet(e, texte);
+    if (!listes::replaquer(e, texte) && vh::vehiclePlateSet) vh::vehiclePlateSet(e, texte);
 }
 inline void habiller(Entite e, const Demande& d) {
     uint32_t t[256];
@@ -3700,7 +3700,8 @@ struct Acteur {
     int aspectFois = 0, aspectMuet = 0, aspectTotal = 0;  // combien de fois de suite il a fallu y revenir, ou le jeu ne disait rien de lui ; et en tout
     bool aspectBon = true;          // vérifié depuis qu'on le lui a donné
     ULONGLONG aspectA = 0;
-    void vetir(int etape) { aspect = etape, aspectFois = aspectMuet = aspectTotal = 0, aspectBon = false, aspectA = GetTickCount64() + 700; }
+    int plaqueFois = 0;             // combien de fois on lui a redonné sa plaque
+    void vetir(int etape) { aspect = etape, aspectFois = aspectMuet = aspectTotal = plaqueFois = 0, aspectBon = false, aspectA = GetTickCount64() + 700; }
     int epaveDe = -1;               // une épave préparée d'avance : pour quelle piste
     float sol = 0;                  // … et à quelle hauteur elle attend
     int invisible = 0;              // le joueur, à montrer : depuis combien de passages le jeu le garde caché
@@ -6274,6 +6275,7 @@ struct Lecteur {
                 if (!habille || q.habits == i) { p.acteur = libre; continue; }
                 Demande x{session, i, modele, p.genre, q.p, 0, tenue};
                 x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.deja = q.e, x.arme = arme, x.monture = p.monture, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+                reemplois += p.genre == prise::Voiture;
                 q.loge = true, q.habits = i, p.demandee = true, p.enScene = false, p.nu = !tenue && x.porte.empty() && habillable(p), attendus++, attendusPres += d < PRES * PRES, attendusVus += vu_;
                 aFaire.push_back(std::move(x));
                 continue;
@@ -6661,7 +6663,7 @@ struct Lecteur {
         return p.avantBloc = std::move(avant), p.blocA = m, true;
     }
     size_t rondeAspects = 0;
-    int aspectsRepris = 0, aspectsChanges = 0;
+    int aspectsRepris = 0, aspectsChanges = 0, reemplois = 0;  // … et les véhicules qui ont changé de rôle
     /// Le jeu lui a vraiment ôté des morceaux : ce qui lui manque ne manque plus. Quand la prise a gardé ceux qui volent, sa copie les porte toujours (casser).
     bool entamee(const Piste& p) const {
         if (p.neuve) return false;
@@ -6697,6 +6699,8 @@ struct Lecteur {
             }
             if (m < a.aspectA || a.aspectTotal >= 12) continue;
             lus++;
+            // Celle d'une voiture de police ou d'un taxi, le jeu la réécrit d'après sa graine : la reposer ne sert à rien.
+            if (char lue[16]; a.plaqueFois < 3 && !graine::deService(p.plaqueA(quand)) && listes::plaque(a.e, lue) && aspect::lisible(lue) && memcmp(lue, p.plaqueA(quand), 8)) a.plaqueFois++, plaquer(a.e, p.plaqueA(quand));
             if (!epave && entamee(p)) { a.aspectBon = true, a.aspectA = m + 2000; continue; }
             const int reste = ajuster(a.e, p.piecesA(quand), nullptr, a.aspectFois >= 2);
             if (!reste) { a.aspectBon = true, a.aspectFois = a.aspectMuet = 0, a.aspectA = m + 8000; continue; }
@@ -6728,7 +6732,7 @@ struct Lecteur {
             r += " en trop";
             for (uint32_t x : plus) snprintf(u, sizeof u, " %x", x), r += u;
         }
-        return std::to_string(n) + " vehicules, " + std::to_string(manquent) + " incomplets, " + std::to_string(faux) + " autres plaques, " + std::to_string(aspectsRepris) + " repris, " + std::to_string(aspectsChanges) + " changes, " + std::to_string(aspect::g_places.size()) + " places connues" + r;
+        return std::to_string(n) + " vehicules, " + std::to_string(manquent) + " incomplets, " + std::to_string(faux) + " autres plaques, " + std::to_string(aspectsRepris) + " repris, " + std::to_string(aspectsChanges) + " changes, " + std::to_string(reemplois) + " reemployes, " + std::to_string(aspect::g_places.size()) + " places connues" + r;
     }
     void rattraper() {
         if (!allure::pret() || (g_essai & 1024) || acteurs.empty()) return;

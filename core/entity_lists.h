@@ -182,13 +182,18 @@ inline int sansNumero(const Vec& centre, float rayon, Entite* out, int cap) {
     return n;
 }
 
+/// Où est écrite la plaque ; nul tant que le véhicule n'a pas son objet de rendu.
+inline uint8_t* ouEstLaPlaque(const Entite& v) {
+    const uint8_t* e = place::g_resoudre(&v);
+    if (!e || e[0x30] != 2) return nullptr;
+    uint8_t* r = g_rendu(*reinterpret_cast<const uint32_t*>(e + 0x9C));
+    return !r || ((*reinterpret_cast<const uint64_t*>(r + 8) ^ reinterpret_cast<uint64_t>(e)) & ~0xFull) ? nullptr : r + 0x508;
+}
 inline bool plaqueGarde(const Entite& v, char* texte) {
     __try {
-        const uint8_t* e = place::g_resoudre(&v);
-        if (!e) return false;
-        const uint8_t* r = g_rendu(*reinterpret_cast<const uint32_t*>(e + 0x9C));
-        if (!r || ((*reinterpret_cast<const uint64_t*>(r + 8) ^ reinterpret_cast<uint64_t>(e)) & ~0xFull)) return false;
-        memcpy(texte, r + 0x508, 8), texte[8] = 0;
+        const uint8_t* p = ouEstLaPlaque(v);
+        if (!p) return false;
+        memcpy(texte, p, 8), texte[8] = 0;
         for (int i = 0; i < 8; i++) if (!texte[i]) texte[i] = ' ';
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -212,5 +217,36 @@ inline bool plaque(const Entite& v, char (&texte)[16]) {
     if (plaqueGarde(v, texte)) return true;
     texte[0] = 0;
     return false;
+}
+inline bool g_plaqueSure;  // une vraie plaque, et pas huit espaces, a été lue au même endroit que ViceHook : on peut y écrire
+inline bool replaquerGarde(const Entite& v, int64_t texte) {
+    __try {
+        uint8_t* p = ouEstLaPlaque(v);
+        if (!p || !*reinterpret_cast<const int64_t*>(p)) return false;
+        InterlockedExchange64(reinterpret_cast<volatile LONG64*>(p), texte);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+/// Remplace la plaque d'un véhicule qui en a déjà une : ViceHook n'écrit que s'il n'y en a pas, et une copie qui changeait de rôle gardait celle d'avant.
+/// Vrai une fois relue. Faux : rien n'est écrit, c'est à ViceHook de la poser. Fil du script.
+inline bool replaquer(const Entite& v, const char* texte) {
+    char lue[16], autre[16]{}, t[8];
+    const size_t n = strnlen(texte, 9);
+    if (!n || n > 8) return false;
+    memset(t, ' ', 8);
+    for (size_t i = 0; i < n; i++) {
+        t[i] = texte[i] >= 'a' && texte[i] <= 'z' ? char(texte[i] - 32) : texte[i];
+        if (!(t[i] >= 'A' && t[i] <= 'Z') && !(t[i] >= '0' && t[i] <= '9') && t[i] != ' ') return false;
+    }
+    if (!plaque(v, lue) || g_plaque != 1) return false;
+    if (!g_plaqueSure) {
+        if (!memcmp(lue, "        ", 8) || !vh::vehiclePlateGet || !vh::vehiclePlateGet(v, autre, sizeof autre) || memcmp(lue, autre, 8)) return false;
+        g_plaqueSure = true;
+    }
+    int64_t x;
+    memcpy(&x, t, 8);
+    return replaquerGarde(v, x) && plaque(v, lue) && !memcmp(lue, t, 8);
 }
 }  // namespace listes

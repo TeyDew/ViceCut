@@ -74,6 +74,43 @@ int main(int argc, char** argv) {
         verifier(!graine::poser({}, "23714394"), "entité introuvable : rien d'écrit");
         place::g_resoudre = resoudre, vh::patternFind = nullptr, graine::g_ou = -1;
     }
+    {   // une copie qui change de rôle change de plaque ; ViceHook, lui, n'écrit que sur un véhicule sans plaque
+        alignas(16) static uint8_t entite[0x200], rendu[0x600];
+        static bool dessine;
+        static int demandes;
+        const auto resoudre = std::exchange(place::g_resoudre, [](const Entite*) -> uint8_t* { return entite; });
+        const auto fonction = std::exchange(listes::g_rendu, [](uint32_t) -> uint8_t* { return dessine ? rendu : nullptr; });
+        const int etat = std::exchange(place::g_etat, 1), sue = std::exchange(listes::g_plaque, 0);
+        listes::g_plaqueSure = false;
+        const uint64_t lien = reinterpret_cast<uint64_t>(entite);
+        memcpy(rendu + 8, &lien, 8), entite[0x30] = 2;
+        vh::vehiclePlateGet = [](Entite, char* t, int) -> BOOL { if (dessine) for (int i = 0; i < 9; i++) t[i] = i == 8 ? 0 : rendu[0x508 + i] ? char(rendu[0x508 + i]) : ' ';
+            return dessine; };
+        vh::vehiclePlateSet = [](Entite, const char* t) -> BOOL { demandes++; return dessine && !rendu[0x508] ? (memcpy(rendu + 0x508, t, 8), true) : false; };
+        const auto ecrite = [](const char* t) { return !memcmp(rendu + 0x508, t, 8) && !rendu[0x507] && !rendu[0x510]; };
+        lecture::plaquer({}, "AB1  23C");
+        verifier(demandes == 1 && !rendu[0x508], "pas encore dessiné : ViceHook garde la demande");
+        dessine = true;
+        lecture::plaquer({}, "AB1  23C");
+        verifier(ecrite("AB1  23C"), "sans plaque : ViceHook l'écrit");
+        lecture::plaquer({}, "DE4  56F");
+        verifier(ecrite("DE4  56F"), "déjà une plaque : elle est remplacée");
+        const int avant = demandes;
+        verifier(listes::replaquer({}, "vice 6") && ecrite("VICE 6  ") && demandes == avant, "texte court, en minuscules : mis comme le jeu l'écrit");
+        verifier(!listes::replaquer({}, "") && !listes::replaquer({}, "TROP LONGUE") && !listes::replaquer({}, "A-B") && ecrite("VICE 6  "), "un texte refusé ne touche à rien");
+        rendu[8] ^= 0x40;
+        verifier(!listes::replaquer({}, "GH7  89I") && ecrite("VICE 6  "), "le dessin d'un autre véhicule : rien d'écrit");
+        rendu[8] ^= 0x40, entite[0x30] = 3;
+        verifier(!listes::replaquer({}, "GH7  89I") && ecrite("VICE 6  "), "pas un véhicule : rien d'écrit");
+        entite[0x30] = 2, dessine = false;
+        verifier(!listes::replaquer({}, "GH7  89I") && ecrite("VICE 6  "), "plus dessiné : rien d'écrit");
+        dessine = true, listes::g_plaque = -1;
+        verifier(!listes::replaquer({}, "GH7  89I") && ecrite("VICE 6  "), "lecture pas reconnue : rien d'écrit");
+        listes::g_plaque = 1, listes::g_plaqueSure = false;
+        vh::vehiclePlateGet = [](Entite, char* t, int) -> BOOL { return strcpy_s(t, 16, "XX0  00X"), true; };
+        verifier(!listes::replaquer({}, "GH7  89I") && ecrite("VICE 6  "), "ViceHook lit autre chose que nous : rien d'écrit");
+        place::g_resoudre = resoudre, listes::g_rendu = fonction, place::g_etat = etat, listes::g_plaque = sue, vh::vehiclePlateGet = nullptr, vh::vehiclePlateSet = nullptr, listes::g_plaqueSure = false;
+    }
     SetConsoleOutputCP(65001);
     const char vide[16] = "        ", texte[16] = "AB1  23C", autre[16] = "CD4  56E", nul[16] = "";
     for (uint32_t x = 100; x < 1000; x++) if (x / 100 != 9) aspect::g_places[x] = uint16_t(x / 100);  // la 900 : jamais vue montée
