@@ -39,6 +39,7 @@ struct Blocs {
         bloc(de >= 0 ? prise::Aspect : prise::Pieces, d);
     }
 };
+Pieces g_vraie;
 int main(int argc, char** argv) {
     SetConsoleOutputCP(65001);
     const char vide[16] = "        ", texte[16] = "AB1  23C", autre[16] = "CD4  56E", nul[16] = "";
@@ -106,12 +107,20 @@ int main(int argc, char** argv) {
         verifier(P && Q && P->pistes.size() == 6, "prise ouverte");
         if (!P || !Q) return printf("%s\n", raison.c_str()), 1;
         const auto& p = P->pistes;
-        verifier(p[0].pieces == Pieces{102, 201, 301} && p[0].aspects.size() == 3 && p[0].piecesA(8.9f)[0] == 102 && p[0].piecesA(9.1f)[0] == 103, "les pièces arrivées en retard valent depuis le début, la peinture change à 9 s");
+        verifier(p[0].pieces == Pieces{102, 201, 301} && p[0].aspects.size() == 2 && p[0].piecesA(8.9f)[0] == 102 && p[0].piecesA(9.1f)[0] == 103, "les pièces arrivées en retard valent depuis le début, la peinture change à 9 s");
         verifier(!memcmp(p[0].plaqueA(0), texte, 8) && !memcmp(p[0].plaqueA(10), texte, 8) && !memcmp(p[0].plaqueA(16), autre, 8), "la première plaque connue vaut depuis le début, la suivante à son heure");
         verifier(p[1].pieces == Pieces{101, 202} && p[1].aspects.empty() && !memcmp(p[1].plaque, texte, 8), "une prise d'avant : inchangée");
         verifier(!p[2].pieces.empty() && p[2].pieces == Q->pistes[2].pieces && !memcmp(p[2].plaque, Q->pistes[2].plaque, 8) && aspect::lisible(p[2].plaque), "sans pièces : celles d'une pareille, les mêmes à chaque ouverture");
         verifier(p[4].pieces.empty() && aspect::lisible(p[4].plaque), "seule de son modèle : rien d'inventé, sauf sa plaque");
         verifier(p[5].pieces == Pieces{106} && p[5].aspects.empty(), "pièces lues vingt secondes après : depuis le début");
+        using L = lecture::Lecteur;
+        vh::getVehicleParts = [](Entite, uint32_t* t, int) { std::copy_n(g_vraie.begin(), g_vraie.size(), t); return int(g_vraie.size()); };
+        verifier((g_vraie = {101, 202}, !L::repeinte(p[1])) && (g_vraie = {101, 305}, !L::repeinte(p[1])) && (g_vraie = {}, !L::repeinte(p[1])), "l'original toujours pareil, ou qui a perdu ou gagné une pièce, garde son rôle");
+        verifier((g_vraie = {103, 202}, L::repeinte(p[1])) && L::repeinte(p[0]), "repeint depuis, ou pendant le clip : une copie le joue");
+        verifier(p[2].piecesPretees && (g_vraie = {109, 209}, !L::repeinte(p[2])), "des pièces prêtées par une pareille ne disent rien de l'original");
+        lecture::Piste tard = p[1];
+        tard.aspects = {{5, {101, 202, 305}}, {12, {101, 305}}}, memcpy(tard.aspects[0].plaque, tard.plaque, 16), memcpy(tard.aspects[1].plaque, tard.plaque, 16), g_vraie = {101, 305};
+        verifier(!L::repeinte(tard), "une pièce montée en retard ou perdue n'est pas une repeinte");
         auto C = lecture::charger(ou, "essai-aspect", raison);
         lecture::fusionner(*P, *C, 5, 1);
         verifier(P->pistes.size() == 12 && P->pistes[6].aspects[0].t == 14, "dans une piste ajoutée, les changements suivent son décalage");

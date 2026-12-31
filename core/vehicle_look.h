@@ -127,5 +127,17 @@ inline void ranger(Pieces& pieces, char (&plaque)[16], std::vector<Etape>& v, fl
         if (!lisible(e.plaque)) memcpy(e.plaque, d, 16);
         d = e.plaque;
     }
+    // Une plaque sue en retard, et rien d'autre : elle vaut déjà depuis le début.
+    const Pieces* q = &pieces;
+    d = plaque;
+    for (auto e = v.begin(); e != v.end();) {
+        if (!memcmp(e->plaque, d, 8) && difference(*q, e->pieces).empty() && difference(e->pieces, *q).empty()) e = v.erase(e);
+        else q = &e->pieces, d = e->plaque, ++e;
+    }
+}
+/// De AVANT à APRES, une pièce a-t-elle pris la place d'une autre ? Une perdue, ou une montée en retard, ne repeint rien.
+inline bool remplace(const Pieces& avant, const Pieces& apres) {
+    const Pieces parties = difference(avant, apres), venues = difference(apres, avant);
+    return std::any_of(parties.begin(), parties.end(), [&](uint32_t x) { return libre(x, venues) == 0; });
 }
 }  // namespace aspect

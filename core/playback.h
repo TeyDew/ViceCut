@@ -237,7 +237,7 @@ struct Piste {
     std::vector<uint32_t> pieces;
     uint32_t version = 0;       // taxi ou berline ordinaire (vehicle_version.h) ; 0 : la prise ne le dit pas
     char plaque[16]{};
-    bool plaqueInventee = false;
+    bool plaqueInventee = false, piecesPretees = false;
     std::vector<aspect::Etape> aspects;  // les suivantes, quand elle change en route
     const aspect::Pieces& piecesA(float x) const { const int k = aspect::etape(aspects, x); return k < 0 ? pieces : aspects[size_t(k)].pieces; }
     const char* plaqueA(float x) const { const int k = aspect::etape(aspects, x); return k < 0 ? plaque : aspects[size_t(k)].plaque; }
@@ -1578,7 +1578,7 @@ inline void parfaire(Prise& P) {
         if (it == connues.end()) continue;
         std::vector<const Piste*> v;
         for (const Piste* q : it->second) if (!p.version || q->version == p.version) v.push_back(q);
-        if (!v.empty()) p.pieces = v[p.id % v.size()]->pieces, p.version = v[p.id % v.size()]->version;
+        if (!v.empty()) p.piecesPretees = true, p.pieces = v[p.id % v.size()]->pieces, p.version = v[p.id % v.size()]->version;
     }
 }
 inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::string& nom, std::string& raison) {
@@ -4836,11 +4836,15 @@ struct Lecteur {
     }
     /// Son aspect change dans le clip, ou une autre pièce tient depuis la place d'une des siennes : ça ne se rend pas à un vrai.
     static bool repeinte(const Piste& p) {
-        if (!p.aspects.empty()) return true;
+        const aspect::Pieces* de = &p.pieces;
+        const char* plaque = p.plaque;
+        for (const aspect::Etape& e : p.aspects) {
+            if (memcmp(plaque, e.plaque, 8) || aspect::remplace(*de, e.pieces)) return true;
+            de = &e.pieces, plaque = e.plaque;
+        }
+        if (p.piecesPretees) return false;
         uint32_t t[256];
-        const aspect::Pieces la(t, t + std::clamp(vh::getVehicleParts ? vh::getVehicleParts(p.e, t, 256) : 0, 0, 256));
-        const aspect::Pieces moins = aspect::difference(p.pieces, la), plus = aspect::difference(la, p.pieces);
-        return !la.empty() && std::any_of(moins.begin(), moins.end(), [&](uint32_t x) { return aspect::libre(x, plus) == 0; });
+        return aspect::remplace(p.pieces, {t, t + std::clamp(vh::getVehicleParts ? vh::getVehicleParts(p.e, t, 256) : 0, 0, 256)});
     }
     /// Le feu l'a-t-il noirci ? Le bit que lit la fonction du jeu.
     static bool brule(const Entite& e) { return vh::appel<bool>(jeu::IS_ENTITY_CONSUMED_BY_FIRE, e); }
@@ -6640,9 +6644,8 @@ struct Lecteur {
             if (!epave && entamee(p)) { a.aspectBon = true, a.aspectA = m + 2000; continue; }
             const int reste = ajuster(a.e, p.piecesA(quand), nullptr, a.aspectFois >= 2);
             if (!reste) { a.aspectBon = true, a.aspectFois = a.aspectMuet = 0, a.aspectA = m + 8000; continue; }
-            a.aspectTotal++;
-            if (reste < 0) { a.aspectMuet++, a.aspectA = m + 700; continue; }
-            a.aspectMuet = 0, aspectsRepris += !a.aspectFois, a.aspectA = m + (a.aspectFois < 4 ? 700ull << a.aspectFois++ : 8000ull);
+            if (reste < 0) { a.aspectA = m + (a.aspectMuet < 4 ? 700ull << a.aspectMuet++ : 8000ull); continue; }
+            a.aspectTotal++, a.aspectMuet = 0, aspectsRepris += !a.aspectFois, a.aspectA = m + (a.aspectFois < 4 ? 700ull << a.aspectFois++ : 8000ull);
         }
     }
     std::string direAspects(bool tous) const {  // labo
