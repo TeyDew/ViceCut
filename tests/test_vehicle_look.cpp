@@ -143,6 +143,8 @@ int main(int argc, char** argv) {
         verifier(lecture::ajuster(e, apres) == -1 && g_attente.empty(), "le jeu ne dit rien : rien demandé, à revoir");
         g_montees = {101, 201, 501};
         verifier(!lecture::ajuster(e, {101, 201}), "une pièce en trop qui ne gêne pas reste");
+        g_montees = {101, 501};
+        verifier(lecture::ajuster(e, {101, 901}, nullptr, true) == 1 && g_retraits.empty(), "une pièce inconnue refusée plusieurs fois : le reste n'est plus ôté"), g_attente.clear();
         g_montees = {101, 205, 501}, g_support = {205, 501};
         verifier(lecture::ajuster(e, {101, 201, 501}) == 2, "pare-chocs à changer");
         image(), g_support = {};

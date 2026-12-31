@@ -3130,7 +3130,7 @@ inline void habiller(Entite e, const Demande& d) {
 }
 /// Ce qu'il faut encore lui mettre et lui ôter pour qu'il ait les pièces VEUT ; AVANT, s'il est donné : seulement ce qui change d'une liste à l'autre. Rend
 /// combien n'allait pas, ou -1 si le jeu ne dit rien de lui pour l'instant. Le jeu perd parfois une pièce demandée : deux du même emplacement attendaient ensemble, et la première, tirée au sort, a gagné.
-inline int ajuster(const Entite& e, aspect::Pieces veut, const aspect::Pieces* avant = nullptr) {
+inline int ajuster(const Entite& e, aspect::Pieces veut, const aspect::Pieces* avant = nullptr, bool prudent = false) {
     if (veut.empty() || !vh::getVehicleParts || !vh::addVehiclePart || !vh::removeVehiclePart) return 0;
     uint32_t t[256];
     const auto lire = [&] { return aspect::Pieces(t, t + std::clamp(vh::getVehicleParts(e, t, 256), 0, 256)); };
@@ -3140,8 +3140,8 @@ inline int ajuster(const Entite& e, aspect::Pieces veut, const aspect::Pieces* a
     if (avait.empty()) return -1;
     aspect::Pieces plus = aspect::difference(avant ? aspect::difference(veut, *avant) : veut, avait), moins = avant ? aspect::difference(*avant, veut) : aspect::difference(avait, veut);
     std::erase_if(plus, fixe);
-    // Ce que le jeu a mis de lui-même ne s'ôte que s'il prend la place d'une autre.
-    std::erase_if(moins, [&](uint32_t x) { return fixe(x) || !aspect::a(avait, x) || (!avant && aspect::libre(x, plus) > 0); });
+    // Ce que le jeu a mis de lui-même ne s'ôte que s'il prend la place d'une autre, ou dans le doute ; PRUDENT : plus dans le doute.
+    std::erase_if(moins, [&](uint32_t x) { return fixe(x) || !aspect::a(avait, x) || (!avant && (prudent ? aspect::libre(x, plus) != 0 : aspect::libre(x, plus) > 0)); });
     if (plus.empty() && moins.empty()) return 0;
     for (uint32_t x : plus) vh::addVehiclePart(e, x);
     aspect::Pieces a = lire();
@@ -6595,6 +6595,7 @@ struct Lecteur {
     int aspectsRepris = 0, aspectsChanges = 0;
     /// Le jeu lui a vraiment ôté des morceaux : ce qui lui manque ne manque plus. Quand la prise a gardé ceux qui volent, sa copie les porte toujours (casser).
     bool entamee(const Piste& p) const {
+        if (p.neuve) return false;
         if (p.mort >= 0 && tv >= p.mort) return true;
         const EtatVoiture* v = p.arraches.empty() ? etatA(p.voitures) : nullptr;
         return v && v->portes;
@@ -6619,14 +6620,15 @@ struct Lecteur {
             if (a.aspect != x) {
                 const float de = a.aspect < 0 ? -1e9f : p.aspects[size_t(a.aspect)].t;
                 if (const char* q = p.plaqueA(quand); vh::vehiclePlateSet && memcmp(q, p.plaqueA(de), 8)) vh::vehiclePlateSet(a.e, q);
-                ajuster(a.e, p.piecesA(quand), &p.piecesA(de));
-                a.vetir(x), aspectsChanges++, lus++;
+                lus++;
+                if (ajuster(a.e, p.piecesA(quand), &p.piecesA(de)) < 0) continue;
+                a.vetir(x), aspectsChanges++;
                 continue;
             }
             if (m < a.aspectA || a.aspectTotal >= 12) continue;
             lus++;
             if (!epave && entamee(p)) { a.aspectBon = true, a.aspectA = m + 2000; continue; }
-            const int reste = ajuster(a.e, p.piecesA(quand));
+            const int reste = ajuster(a.e, p.piecesA(quand), nullptr, a.aspectFois >= 2);
             if (!reste) { a.aspectBon = true, a.aspectFois = 0, a.aspectA = m + 8000; continue; }
             aspectsRepris += reste > 0 && !a.aspectFois, a.aspectTotal++, a.aspectA = m + (a.aspectFois < 4 ? 700ull << a.aspectFois++ : 8000ull);
         }
@@ -6743,7 +6745,7 @@ struct Lecteur {
                     const Acteur& a = acteurs[size_t(k)];
                     if (p.nu && a.cree && vue < 55 && habillable(p)) manque = 'n';
                     else if (a.cree && vue < 55 && p.incomplet > 0) manque = 'v';
-                    else if (vue < 90 && aspectEnRoute(a)) manque = 'p';
+                    else if (vue < 90 && a.habits == int(&p - P->pistes.data()) && aspectEnRoute(a)) manque = 'p';
                     else if (a.cree && a.montre && a.genre != prise::Objet && tv - p.debut > 1) {  // celui qui naît dans la scène garde son fondu
                         const ULONGLONG de = std::max(a.ne, a.montreA);
                         manque = (a.vuDe != de ? m - de < 6000 : m - a.vuA < 500) ? 'f' : 0;
