@@ -142,6 +142,26 @@ static void chocs() {
         printf("  radio de police %.5f ; un autre bruit au meme endroit %.4f ; arme ramassee %.5f\n", n(s, 1500), n(s, 2600), n(s, 3700));
         verifier(n(s, 1500) < 0.0004 && n(s, 3700) < 0.0004 && n(s, 2600) > 0.01, "la radio de police et l'arme ramassee, joues pour le seul joueur, non plus");
     }
+    // Des munitions ramassées, posées sur le joueur en deux moitiés comme un tir ; un tir au même bloc ; et un autre, du même numéro, juste après.
+    for (const int de : {4, 40, 75}) for (const bool ancien : {false, true}) {
+        Fiche g = a, d = a;
+        g.sorte = d.sorte = ancien ? AMBIANCE : CUIT, g.base = g.brut = d.base = d.brut = 0.3f, g.droite = 0, d.droite = 2 * MILIEU;
+        auto forme = [](int de, double f, std::function<double(double)> v) { return [de, f, v](double x) { const double u = x - de * DT; return u >= 0 && u < 100 * DT ? float(0.5 * v(u) * std::sin(6.283185307 * f * x)) + 1e-5f : 0.f; }; };
+        auto ramasse = [](int c) { return [c](double u) { const int t = int(u / (DT * Fichier::TRANCHE)); return t < Fichier::TRANCHES ? double(Fichier::RAMASSE[c][t]) : 0; }; };
+        auto tir = [](double u) { return std::exp(-u / 0.06); };
+        auto deux = [&](double f, int c, double f2) { return [x1 = forme(de, f, ramasse(c)), x2 = forme(de + 130, f2, tir)](double x) { return x1(x) + x2(x); }; };
+        fabriquer(chemin, {{partout, ton(500)}, {g, deux(1500, 0, 2300)}, {d, deux(1900, 1, 2500)}, {g, forme(de, 2700, tir)}, {d, forme(de, 3300, tir)}});
+        Fichier G;
+        verifier(G.ouvrir(chemin) && G.ramassages == 1, "un ramassage, et un seul");
+        G.retard = 0;
+        auto ici_ = [](double) { return Oreille{{0, 0, 0}, {1, 0, 0}}; };
+        rendre(G, 0, 2, ici_, ici_, s);
+        const double t = de * DT, r = std::max(note(s, 0, 1500, t, t + 0.5), note(s, 1, 1900, t, t + 0.5)), m = std::min(note(s, 0, 2700, t, t + 0.5), note(s, 1, 3300, t, t + 0.5));
+        const double u = t + 130 * DT, q = std::min(note(s, 0, 2300, u, u + 0.5), note(s, 1, 2500, u, u + 0.5));
+        printf("  au bloc %d%s : munitions ramassees %.5f ; un tir au meme instant %.4f, un autre du meme numero %.4f\n", de, ancien ? ", avant la 1.20.0" : "", r, m, q);
+        verifier(r < 0.0004 && m > 0.005 && std::fabs(q / m - 1) < 0.1, "des munitions ramassees : tues, sans toucher aux tirs");
+        G.pages.clear(), CloseHandle(G.fichier), G.fichier = INVALID_HANDLE_VALUE;
+    }
     DeleteFileW(chemin.c_str());
 
     // Le .wav du clip, où Windows a mêlé les vibrations de la manette, plus fortes que la scène : le calage ne doit pas s'y tromper.
@@ -296,6 +316,7 @@ int wmain(int n, wchar_t** v) {
         voix::Fichier f;
         if (!f.ouvrir(v[1])) return printf("illisible\n"), 1;
         printf("%zu pages de %.3f a %.3f s, %u courbes, complet %u\n", f.pages.size(), f.pages.front().film, f.pages.back().film, f.e.courbes, f.e.complet);
+        printf("%d phrases de radio, %d ramassages tus\n", f.radios, f.ramassages);
         if (n > 8) {
             Vec p{float(_wtof(v[3])), float(_wtof(v[4])), float(_wtof(v[5])), 0}, r{float(_wtof(v[6])), float(_wtof(v[7])), float(_wtof(v[8])), 0};
             std::vector<float> s;

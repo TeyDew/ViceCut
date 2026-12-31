@@ -592,7 +592,7 @@ struct Fichier {
     /// Les annonces du jeu (« la police te recherche ») : un coup de musique sans aucun lieu, trop doux pour passer pour un menu (0,098 pour un seuil de 0,1). On les
     /// reconnaît à leur forme : au moins une moitié toute à gauche et une toute à droite, parties au même bloc de cinq millisecondes, et qui durent. Sur vingt
     /// prises, rien d'autre n'est ainsi que les annonces et les menus. Seuls les en-têtes sont lus : quelques centièmes de seconde.
-    std::unordered_multimap<uint32_t, std::pair<int, int>> tues;  // le bruit, et de quelle page à quelle page
+    std::unordered_multimap<uint32_t, std::pair<long, long>> tues;  // le bruit, et de quel bloc à quel bloc : des pages entières, sauf pour un ramassage
     int radios = 0;                                                // combien de phrases de la radio
     static constexpr int DURE = 300;  // en blocs : 1,6 s
     /// La radio de la police : le jeu la joue tout bas sur chaque policier et chaque voiture de police, où elle a sa place, et une fois de plus, dix fois plus fort, sur
@@ -600,9 +600,61 @@ struct Fichier {
     /// vingt-deux prises, rien d'autre n'est ainsi.
     static bool radio(const EnTeteSuite& h, float g0, float g1) { return h.genre == 1 && h.sorte == CUIT && h.portee <= 1 && g0 > 0.47f && g1 < 0.51f && g1 - g0 < 0.01f; }
     static constexpr int PHRASE = 150;  // 0,8 s : les coups de feu du joueur en approchent, un dixième de seconde
+    /// Le bruit d'une arme ou de munitions ramassées : le jeu le pose sur le joueur comme un tir, en deux moitiés, une toute à gauche et une toute à droite, parties
+    /// au même bloc et d'un volume qui ne bouge pas. Rien d'autre que sa forme ne le distingue d'un coup de feu : son volume, tranche par tranche (0,99 ou plus à
+    /// chacun de ses six passages sur vingt-trois prises, 0,77 au plus pour une centaine de tirs).
+    int ramassages = 0;
+    static constexpr int TRANCHES = 16, TRANCHE = 6;  // en blocs : une demi-seconde en tout
+    static constexpr float RAMASSE[2][TRANCHES]{{0.134f, 0.205f, 0.402f, 0.564f, 0.487f, 0.348f, 0.26f, 0.154f, 0.055f, 0.059f, 0.051f, 0.034f, 0.025f, 0.01f, 0.006f, 0.002f}, {0.115f, 0.221f, 0.385f, 0.574f, 0.479f, 0.349f, 0.26f, 0.161f, 0.056f, 0.072f, 0.063f, 0.045f, 0.021f, 0.017f, 0.009f, 0.002f}};
+    static float semblable(const std::vector<float>& e, const float* g) {
+        float mieux = 0;
+        for (size_t d = 0; d < 4; d++) {
+            float xg = 0, xx = 0;
+            for (size_t t = 0; t < TRANCHES; t++) {
+                float x = 0;
+                for (size_t j = d + t * TRANCHE; j < d + (t + 1) * TRANCHE && j < e.size(); j++) x += e[j];
+                xx += x, xg += std::sqrt(x) * g[t];
+            }
+            if (xx > 0) mieux = std::max(mieux, xg / std::sqrt(xx));
+        }
+        return mieux;
+    }
+    /// Le son d'une suite, rangé à partir de O.
+    static void deplier(const EnTeteSuite& h, const uint8_t* o, std::vector<int16_t>& pcm) {
+        pcm.resize(size_t(h.n) * BLOC);
+        Ima m;
+        m.v = h.depart, m.pas = h.pas;
+        for (size_t j = 0; j < pcm.size(); j += 2, o++) pcm[j] = m.suivre(*o & 15), pcm[j + 1] = m.suivre(*o >> 4);
+    }
+    /// L'énergie du bruit CLE, bloc par bloc, de DE à FIN.
+    std::vector<float> energie(uint32_t cle, long de, long fin) const {
+        std::vector<float> e(size_t(fin - de), 0.f);
+        std::vector<uint8_t> o;
+        std::vector<int16_t> pcm;
+        for (long k = de / PAGE; k <= (fin - 1) / PAGE; k++) {
+            const Ou& w = pages[size_t(k)];
+            o.resize(w.octets);
+            if (!lire(w.ou, o.data(), w.octets)) break;
+            size_t i = 0;
+            for (uint32_t s = 0; s < w.suites; s++) {
+                EnTeteSuite h;
+                if (i + sizeof h > o.size()) break;
+                memcpy(&h, &o[i], sizeof h), i += sizeof h + size_t(h.cles) * sizeof(Cle);
+                const size_t n = size_t(h.n) * BLOC / 2;
+                if (!h.n || h.pas > 88 || i + n > o.size()) break;
+                if (const long b = k * PAGE + h.de; h.cle == cle && b >= de && b + h.n <= fin) {
+                    deplier(h, &o[i], pcm);
+                    for (size_t j = 0; j < pcm.size(); j++) { const float x = pcm[j] * h.echelle; e[size_t(b - de) + j / BLOC] += x * x; }
+                }
+                i += n;
+            }
+        }
+        return e;
+    }
     void annonces() {
         struct Vu { uint32_t cle; long de, fin; int cote; float fort; };
-        std::unordered_map<uint32_t, Vu> enCours;
+        std::unordered_map<uint32_t, Vu> enCours, moities;
+        std::vector<Vu> poses;
         std::vector<Vu> finis;
         std::vector<uint8_t> o;
         for (size_t k = 0; k < pages.size(); k++) {
@@ -615,13 +667,19 @@ struct Fichier {
                 if (i + sizeof h > o.size()) break;
                 memcpy(&h, &o[i], sizeof h), i += sizeof h;
                 const size_t c = size_t(h.cles) * sizeof(Cle);
-                if (!h.n || i + c + size_t(h.n) * BLOC / 2 > o.size()) break;
-                if (h.genre == 1 && h.sorte == CUIT) {
-                    float g0 = 1e9f, g1 = 0;
+                if (!h.n || h.de + h.n > PAGE || i + c + size_t(h.n) * BLOC / 2 > o.size()) break;
+                if (h.genre == 1 && (h.sorte == CUIT || h.sorte == AMBIANCE)) {
+                    float g0 = 1e9f, g1 = 0, d0 = 1e9f, d1 = 0;
                     for (int j = 0; j < int(h.cles); j++) {
                         Cle y;
                         memcpy(&y, &o[i + size_t(j) * sizeof y], sizeof y);
-                        g0 = std::min(g0, std::fabs(y.base)), g1 = std::max(g1, std::fabs(y.base));
+                        g0 = std::min(g0, std::fabs(y.base)), g1 = std::max(g1, std::fabs(y.base)), d0 = std::min(d0, y.droite), d1 = std::max(d1, y.droite);
+                    }
+                    if (const int cote = d1 < 0.02f ? 1 : d0 > 1.55f ? 2 : 0; cote && h.portee < 1.01f && g1 - g0 <= 0.01f * g1 && (h.sorte == CUIT || g1 >= DOUX)) {
+                        const long de = long(k) * PAGE + h.de;
+                        auto [it, neuf] = moities.try_emplace(h.cle, Vu{h.cle, de, de, cote, g1});
+                        if (!neuf && (de - it->second.fin > 2 || it->second.cote != cote)) poses.push_back(it->second), it->second = {h.cle, de, de, cote, g1};
+                        it->second.fin = de + h.n;
                     }
                     if (radio(h, g0, g1)) {
                         const long de = long(k) * PAGE + h.de;
@@ -648,14 +706,25 @@ struct Fichier {
             }
         }
         for (const auto& x : enCours) finis.push_back(x.second);
-        for (const Vu& v : finis) if (v.cote == 4 && v.fin - v.de >= PHRASE) tues.insert({v.cle, {int(v.de / PAGE), int(v.fin / PAGE)}}), radios++;
+        for (const Vu& v : finis) if (v.cote == 4 && v.fin - v.de >= PHRASE) tues.insert({v.cle, {v.de / PAGE * PAGE, (v.fin / PAGE + 1) * PAGE}}), radios++;
         std::erase_if(finis, [](const Vu& v) { return !v.cote || v.cote == 4 || v.fin - v.de < DURE || v.fort < 0.02f; });
         std::sort(finis.begin(), finis.end(), [](const Vu& x, const Vu& y) { return x.de < y.de; });
         for (size_t i = 0, j; i < finis.size(); i = j) {
             int cotes = 0;
             for (j = i; j < finis.size() && finis[j].de == finis[i].de; j++) cotes |= finis[j].cote;
-            if (cotes == 3) for (size_t m = i; m < j; m++) tues.insert({finis[m].cle, {int(finis[m].de / PAGE), int(finis[m].fin / PAGE)}});
+            if (cotes == 3) for (size_t m = i; m < j; m++) tues.insert({finis[m].cle, {finis[m].de / PAGE * PAGE, (finis[m].fin / PAGE + 1) * PAGE}});
         }
+        for (const auto& x : moities) poses.push_back(x.second);
+        std::erase_if(poses, [](const Vu& v) { return v.fin - v.de < 80 || v.fin - v.de > 140; });
+        std::sort(poses.begin(), poses.end(), [](const Vu& x, const Vu& y) { return x.de != y.de ? x.de < y.de : x.cote < y.cote; });
+        for (size_t i = 0; i < poses.size(); i++)
+            for (size_t j = i + 1; j < poses.size() && poses[j].de == poses[i].de; j++) {
+                const Vu &g = poses[i], &d = poses[j];
+                if (g.cote != 1 || d.cote != 2 || std::fabs(g.fort - d.fort) > 0.02f * g.fort) continue;
+                if (semblable(energie(g.cle, g.de, g.fin), RAMASSE[0]) < 0.9f || semblable(energie(d.cle, d.de, d.fin), RAMASSE[1]) < 0.9f) continue;
+                for (const Vu* v : {&g, &d}) tues.insert({v->cle, {v->de, v->fin}});
+                ramassages++;
+            }
     }
     /// L'heure de chaque page est juste à une milliseconde près ; leur suite, elle, est d'un seul tenant : la droite qui passe au mieux.
     void ranger() {
@@ -699,14 +768,12 @@ struct Fichier {
                 const bool milieu = x.h.sorte == PLACE && ecart < 0.005f * fort;
                 if (fort >= DOUX) x.h.sorte = (fort >= FORT || milieu) && lieu < 0.01f ? INTERFACE : ICI;
             }
-            if (x.h.genre == 2 || x.h.sorte == CUIT)
-                for (auto [it, fin] = tues.equal_range(x.h.cle); it != fin; ++it) if (k >= it->second.first && k <= it->second.second) x.h.genre = 2, x.h.sorte = INTERFACE;
             if (x.h.genre == 1 && x.h.sorte == AMBIANCE)  // jusqu'à la 1.20.0, les tirs du joueur passaient pour de l'ambiance : aussi forts de loin que de près
                 for (const Cle& y : x.cles) if (y.base >= DOUX) x.h.sorte = CUIT;
-            x.pcm.resize(n);
-            Ima m;
-            m.v = x.h.depart, m.pas = x.h.pas;
-            for (size_t j = 0; j < n; j += 2, i++) x.pcm[j] = m.suivre(o[i] & 15), x.pcm[j + 1] = m.suivre(o[i] >> 4);
+            if (x.h.genre == 2 || x.h.sorte == CUIT)
+                for (auto [it, fin] = tues.equal_range(x.h.cle); it != fin; ++it)
+                    if (const long b = long(k) * PAGE + x.h.de; b < it->second.second && b + x.h.n > it->second.first) x.h.genre = 2, x.h.sorte = INTERFACE;
+            deplier(x.h, &o[i], x.pcm), i += n / 2;
             for (int j = 0; j < PAGE / SOUS; j++) {
                 const int de = std::max(j * SOUS, int(x.h.de)), a_ = std::min((j + 1) * SOUS, x.h.de + x.h.n);
                 float e2 = 0;
