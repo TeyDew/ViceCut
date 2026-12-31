@@ -1,0 +1,127 @@
+name: Patch note on Discord
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to post, for example v0.6.0-beta
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post the release notes
+        shell: python
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_PATCH_NOTES }}
+          ROLE: ${{ vars.DISCORD_UPDATES_ROLE }}
+          TAG: ${{ inputs.tag }}
+          TOKEN: ${{ github.token }}
+        run: |
+          import json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+
+          AGENT = "ViceCut-release-notes (https://github.com/TeyDew/ViceCut, 1.0)"
+          IMAGE = re.compile(r'!\[[^\]]*\]\((https?://[^\s)]+)[^)]*\)|<img\b[^>]*?\bsrc="(https?://[^"]+)"[^>]*>', re.I)
+
+          def release():
+              tag = os.environ["TAG"].strip()
+              if not tag:
+                  with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+                      return json.load(f)["release"]
+              url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/{urllib.parse.quote(tag, safe='')}"
+              q = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['TOKEN']}", "User-Agent": AGENT})
+              with urllib.request.urlopen(q, timeout=30) as r:
+                  return json.load(r)
+
+          def pieces(text, size):
+              text = text.strip()
+              while len(text) > size:
+                  cut = max(text.rfind("\n", 1, size), text.rfind(" ", 1, size) if "\n" not in text[1:size] else 0)
+                  cut = cut if cut > 0 else size
+                  yield text[:cut].rstrip()
+                  text = text[cut:].lstrip()
+              if text:
+                  yield text
+
+          def embeds(body):
+              parts = [""]
+              for part in re.split(r"(?m)^(?=#{1,2} )", body):
+                  if parts[-1].count("```") % 2:
+                      parts[-1] += part
+                  else:
+                      parts.append(part)
+              for part in parts:
+                  title, text = "", part
+                  if m := re.match(r"#{1,2} +(.+)\n?", part):
+                      title, text = m[1].strip(), part[m.end():]
+                  images = [a or b for a, b in IMAGE.findall(text)]
+                  text = re.sub(r"\n{3,}", "\n\n", re.sub(r"\[\]\([^)]*\)", "", IMAGE.sub("", text)))
+                  group = [{"description": p} for p in pieces(text, 4000)]
+                  if not group and (title or images):
+                      group = [{}]
+                  if group and title:
+                      group[0]["title"] = title[:256]
+                  for i, image in enumerate(images):
+                      if i:
+                          group.append({})
+                      group[-1]["image"] = {"url": image}
+                  yield from group
+
+          def messages(r):
+              body = re.sub(r"<!--.*?-->", "", (r["body"] or "").replace("\r", ""), flags=re.S)
+              zips = [a["browser_download_url"] for a in r["assets"] if a["name"].lower().endswith(".zip")]
+              head = [f"# {(r['name'] or r['tag_name'])[:200]}"]
+              head += [f"Download: <{zips[0]}>"] if zips else []
+              head += [f"On GitHub: <{r['html_url']}>"]
+              if video := re.search(r"https://(?:youtu\.be/|(?:www\.)?youtube\.com/watch\?v=)[\w-]+", body):
+                  head.append(video[0])
+              mentions = {"parse": []}
+              if role := os.environ["ROLE"].strip():
+                  head.insert(1, f"<@&{role}>")
+                  mentions["roles"] = [role]
+              yield {"content": "\n".join(head), "allowed_mentions": mentions}
+              batch, total = [], 0
+              for e in embeds(body):
+                  size = len(e.get("title", "")) + len(e.get("description", ""))
+                  if batch and (len(batch) == 10 or total + size > 5800):
+                      yield {"embeds": batch, "allowed_mentions": {"parse": []}}
+                      batch, total = [], 0
+                  batch.append({"color": 0xDA2A7A, **e})
+                  total += size
+              if batch:
+                  yield {"embeds": batch, "allowed_mentions": {"parse": []}}
+
+          def post(message):
+              url = os.environ["WEBHOOK"].strip() + "?wait=true"
+              for _ in range(6):
+                  q = urllib.request.Request(url, json.dumps(message).encode(), {"Content-Type": "application/json", "User-Agent": AGENT})
+                  try:
+                      with urllib.request.urlopen(q, timeout=30):
+                          return
+                  except urllib.error.HTTPError as e:
+                      answer = e.read().decode("utf-8", "replace")
+                      if e.code == 400 and any("image" in x for x in message.get("embeds", [])):
+                          texts = [{k: v for k, v in x.items() if k != "image"} for x in message["embeds"]]
+                          message = {**message, "embeds": [x for x in texts if "title" in x or "description" in x]}
+                          if not message["embeds"]:
+                              return
+                          continue
+                      if e.code != 429:
+                          sys.exit(f"Discord refused the message ({e.code}): {answer[:500]}")
+                      time.sleep(min(60, float(json.loads(answer).get("retry_after", 2)) + 0.5))
+              sys.exit("Discord kept asking to slow down. Run this again later.")
+
+          if not os.environ["WEBHOOK"].strip():
+              sys.exit("The DISCORD_PATCH_NOTES secret is missing (Settings, Secrets and variables, Actions).")
+          if not re.fullmatch(r"https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+", os.environ["WEBHOOK"].strip()):
+              sys.exit("The DISCORD_PATCH_NOTES secret is not a plain Discord webhook address.")
+          for m in messages(release()):
+              post(m)
+              time.sleep(1)
