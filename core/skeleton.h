@@ -169,6 +169,20 @@ inline int parties(const Entite& e, Partie* o) {
         return 0;
     }
 }
+/// Le premier os de la pièce qui porte ce nom, ou -1. La fonction du jeu donne son rang dans la pièce : toujours 0.
+inline int piece(const Entite& e, uint32_t nom) {
+    __try {
+        Vue v;
+        if (!pret() || !ouvrir(tout(e), v)) return -1;
+        for (int i = 0, b = 0; i < v.parties; i++) {
+            auto p = *reinterpret_cast<uint8_t**>(v.s + 0x18 + 8 * size_t(i));
+            if (auto os = *reinterpret_cast<uint8_t**>(p + 0x28); os && *reinterpret_cast<uint32_t*>(os + 0x1C) == nom) return b;
+            b += *reinterpret_cast<uint16_t*>(p + 0x6C);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return -1;
+}
 /// Labo : combien de places a son tableau de poses ; bien moins que d'os quand le jeu l'a allégé.
 inline int places(const Entite& e) {
     __try {
@@ -672,6 +686,35 @@ inline void remettre(uint8_t* s, const Os* o, int n) {
         g_remises++;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_fautes++;
+    }
+}
+/// D'une arme, cette seule pièce, ramenée à l'origine de l'objet ; le reste part sous le sol. Réduit à rien, il emportait la pièce avec lui. RACINE < 0 : tout part.
+inline bool isolerSansGarde(uint8_t* s, Os* o, int n, int racine) {
+    Vue v;
+    if (!ouvrir(s, v) || v.os != n || racine >= n) return false;
+    const auto la = [&](int k) { return k >= 0 && k < v.places; };
+    if (racine >= 0 && !la(v.place[racine])) return false;
+    const Pose48 z{{0, 0, 0, 1}}, &R = racine >= 0 ? v.objet[v.place[racine]] : z;
+    const float inv[4]{-R.q[0], -R.q[1], -R.q[2], R.q[3]};
+    for (int i = 0; i < n; i++) {
+        const int k = v.place[i];
+        o[i] = {{0, 0, 0, 1}, {0, 0, -40}, false, false, true};
+        int de = i;
+        while (de > racine && de >= 0) { const int pa = v.parent(de); de = pa < de ? pa : -1; }
+        if (racine < 0 || de != racine) continue;
+        if (!la(k)) return false;
+        const Pose48& O = v.objet[k];
+        const float d[3]{O.p[0] - R.p[0], O.p[1] - R.p[1], O.p[2] - R.p[2]};
+        multiplier(inv, O.q, o[i].q), tourner(inv, d, o[i].p);
+    }
+    return true;
+}
+inline bool isoler(uint8_t* s, Os* o, int n, int racine) {
+    __try {
+        return isolerSansGarde(s, o, n, racine);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_fautes++;
+        return false;
     }
 }
 inline std::atomic<bool> g_redonner{true};       // labo : redonner la pose au dernier moment, ou non

@@ -139,6 +139,27 @@ int main() {
         manier(Q);
         verifier(tenue(Q, Q.pistes[0], 3) == 2 && tenue(Q, Q.pistes[1], 3) < 0 && tenue(Q, Q.pistes[1], 8) == 4 && tenue(Q, Q.pistes[0], 8) < 0, "chacun la tient a son tour");
     }
+    // Les chargeurs : né contre l'arme de celui qui la tient, oui ; loin d'elle, ou contre une arme que personne ne tient, non.
+    {
+        Prise Q;
+        Q.duree = 10;
+        const auto objet = [&](uint64_t modele, float x, float debut) {
+            Piste p;
+            p.genre = prise::Objet, p.modele = modele, p.debut = p.vue = debut, p.fin = 10;
+            p.cles.push_back(Cle{debut, {x, 0, 0}, {0, 0, 0}});
+            Q.pistes.push_back(p);
+            return int(Q.pistes.size()) - 1;
+        };
+        Piste q;
+        q.genre = prise::Ped, q.fin = 10, q.cles.push_back(Cle{0, {0, 0, 0}, {0, 0, 0}});
+        Q.pistes.push_back(q);
+        const int arme = objet(1, 0, 0), posee = objet(2, 5, 0);
+        Q.pistes[size_t(arme)].arme = 0x5DD5E66D, Q.pistes[size_t(arme)].porteurArme = 0, Q.pistes[size_t(arme)].nomsArme.push_back({0, 0x5DD5E66D});
+        Q.pistes[size_t(posee)].arme = 0x241C85A2;
+        const int bon = objet(3, 0.1f, 4), main = objet(3, 0.5f, 5), parTerre = objet(3, 8, 0), loin = objet(4, 3, 4), autre = objet(5, 5, 4), ecarte = objet(6, 0.3f, 4);
+        manier(Q);
+        verifier(chargeurs(Q) == 3 && Q.pistes[size_t(bon)].chargeurDe == 0x5DD5E66D && Q.pistes[size_t(main)].chargeurDe && Q.pistes[size_t(parTerre)].chargeurDe && !Q.pistes[size_t(ecarte)].chargeurDe && !Q.pistes[size_t(loin)].chargeurDe && !Q.pistes[size_t(autre)].chargeurDe, "un chargeur, reconnu contre l'arme tenue");
+    }
     printf("%d ECHEC\n", rates);
     fflush(stdout), ExitProcess(UINT(rates));  // sans défaire le lecteur : il n'a pas de jeu
 }

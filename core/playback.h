@@ -225,6 +225,7 @@ struct Piste {
     std::vector<float> mainsVides;                     // un personnage : quand il n'a plus rien en main
     std::vector<std::pair<float, int>> enMain;         // et l'objet qu'il tient depuis tel instant ; -1 : rien (voir manier)
     ULONGLONG rangeeA = 0;      // une arme rangée : quand la chercher de nouveau sur lui
+    uint32_t chargeurDe = 0;    // cet objet est un chargeur de cette arme
     bool forgee = false;        // une arme que le jeu refuse de lui donner : refaite à part, à la place exacte de la prise
     std::vector<std::pair<uint64_t, float>> laches;  // les armes qu'il a lâchées : leur modèle, et quand
     int chapeauDe = -1;         // cet objet est le couvre-chef de cette piste
@@ -569,6 +570,35 @@ inline void lacher(Prise& P) {
         p.fin = t;
         P.parId[s.id] = int(P.pistes.size()), P.pistes.push_back(std::move(s));  // P et Q ne valent plus rien après
     }
+}
+/// Les chargeurs : nés contre l'arme de celui qui recharge. Le modèle d'un vrai ne va qu'avec une arme, et l'un d'eux au moins naît là où elle le porte. Faits
+/// d'après leur seul modèle, ils sont noirs.
+inline int chargeurs(Prise& P) {
+    constexpr uint32_t LED = 0x66b3ba3f;  // le_led_diode_01, née contre des armes de policiers
+    struct Vu { uint32_t arme = 0; bool ailleurs = false; float pres = 1; };
+    std::map<uint64_t, Vu> vus;
+    std::vector<int> armes;
+    for (size_t k = 0; k < P.pistes.size(); k++) if (const Piste& a = P.pistes[k]; a.genre == prise::Objet && a.arme && a.porteurArme >= 0 && !a.cles.empty()) armes.push_back(int(k));
+    const auto candidat = [](const Piste& p) { return p.genre == prise::Objet && !p.ecartee && !p.arme && !p.lancee && !p.morceau && p.racine < 0 && uint32_t(p.modele) != LED && p.eclatDe < 0 && p.chapeauDe < 0 && p.chapeauComme < 0 && !p.cles.empty(); };
+    for (const Piste& p : P.pistes) {
+        if (!candidat(p) || p.debut <= 0.3f) continue;
+        uint32_t arme = 0;
+        float mieux = 0.6f * 0.6f;
+        for (const int k : armes) {
+            const Piste& a = P.pistes[size_t(k)];
+            if (p.modele == a.modele || p.debut < a.debut || p.debut >= a.fin || tenue(P, P.pistes[size_t(a.porteurArme)], p.debut) != k) continue;
+            Vec w, u;
+            placeEn(a, p.debut, w, u);
+            if (const float d = d2(w, vec(p.cles.front().p)); d < mieux) mieux = d, arme = a.arme;
+        }
+        if (!arme) continue;
+        Vu& v = vus[p.modele];
+        v.ailleurs |= v.arme && v.arme != arme, v.arme = arme, v.pres = std::min(v.pres, mieux);
+    }
+    int n = 0;
+    for (Piste& p : P.pistes)
+        if (const auto v = candidat(p) ? vus.find(p.modele) : vus.end(); v != vus.end() && !v->second.ailleurs && v->second.pres < 0.15f * 0.15f) p.chargeurDe = v->second.arme, n++;
+    return n;
 }
 /// Une arme ramassée sur quelqu'un reste pour le jeu le même objet. Donnée pour tout le clip à celui qui la prend en dernier, il l'avait dans le dos bien avant, et
 /// l'autre gardait les mains vides : chacun a donc sa piste. Les nouvelles vont à la fin, les films désignent les autres par leur rang.
@@ -2422,7 +2452,7 @@ inline void ordre(const std::string& l) {
 
 // ---------------------------------------------------------------- les apparitions (plusieurs fibres, même fil que le lecteur)
 struct Demande { int session, piste; uint64_t modele; uint8_t genre; Vec p; float cap; uint32_t tenue; bool doublure = false, epave = false; Entite comme{}; std::vector<uint32_t> pieces{}; std::string plaque{};
-                 Entite deja{}; bool neuf = false; uint32_t version = 0, arme = 0; bool rangee = false, enScene = false; std::vector<allure::Piece> porte{};
+                 Entite deja{}; bool neuf = false; uint32_t version = 0, arme = 0; bool chargeur = false; bool rangee = false, enScene = false; std::vector<allure::Piece> porte{};
                  std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; bool sansTete = false;
                  std::vector<allure::Piece> aPart{}; };  // sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
                  // deja : il est là, à habiller ; neuf : le lecteur ne le connaît pas encore
@@ -2798,8 +2828,12 @@ inline bool sansVetements() {
 inline std::unordered_set<uint64_t> g_porteurs;  // ceux qui servent à ça : le lecteur ne les cache pas, sinon leur arme le reste aussi
 inline int g_forgees = 0, g_forgesRatees = 0, g_forgeAttente = 0;
 inline std::unordered_map<uint32_t, int> g_ratees;  // par arme, de suite
+inline std::unordered_map<uint32_t, int> g_sansChargeur;  // par arme, échecs de suite
+inline bool sansChargeur(const Demande& d) { const auto i = g_sansChargeur.find(d.arme); return d.chargeur && i != g_sansChargeur.end() && i->second >= 3; }
+/// Le chargeur d'une arme est une de ses pièces, que le jeu appelle AAP_Mag.
+inline int osChargeur(const Entite& e) { return squelette::piece(e, vfx::joaat("aap_mag")); }
 inline bool forger(const Demande& d, Entite& e) {
-    if (!vh::spawnPed || !vh::giveWeapon) return false;
+    if (!vh::spawnPed || !vh::giveWeapon || sansChargeur(d)) return false;
     const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
     Entite q{};
     const Vec p{d.p.x, d.p.y, d.p.z - 6};
@@ -2825,6 +2859,13 @@ inline bool forger(const Demande& d, Entite& e) {
         // Le jeu la cache tant que le geste de la sortir n'est pas fini, et prise à ce moment-là, plus rien ne la montre.
         vh::appel(jeu::SET_PED_CURRENT_WEAPON_VISIBLE, q, true, false, false);
         if (vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, enMain) || i > 100) g_forgeAttente = i, e = vh::appel<Entite>(jeu::GET_WEAPON_OBJECT_FROM_PED, q);
+    }
+    if (e && d.chargeur) {  // un revolver n'en a pas
+        vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true);
+        const auto la = [&] { return d.session == session && !(g_arret && *g_arret) && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e); };
+        for (int i = 0; i < 120 && la() && osChargeur(e) < 0; i++) vh::scriptWait(0);
+        if (osChargeur(e) < 0) g_sansChargeur[d.arme] += la(), supprimer(e), e = Entite{};
+        else g_sansChargeur.erase(d.arme);
     }
     if (e) vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true), g_forgees++, g_ratees[d.arme] = 0;
     else {
@@ -2932,7 +2973,7 @@ inline void apparitions() {
                         : d.tete && decoiffer(d, e)  ? true
                         : d.tete && (!d.sansTete || d.session != session || *g_arret) ? false
                         : d.arme && forger(d, e)    ? true
-                        : d.arme && sansCoque(d)    ? false
+                        : d.arme && !sansChargeur(d) && sansCoque(d) ? false
                                                     : vh::spawnObject && vh::spawnObject(d.modele, p, &e);
         annonce.reset(), enAttente--;
         if (a->vu && ok) g_annonce.ajouter(double(GetTickCount64() - a->vu));
@@ -3062,10 +3103,12 @@ struct Acteur {
     long mueA = 0;
     int tachesRelues = 0;           // reposées une fois tout chargé
     ULONGLONG tachesDepuis = 0;
+    std::vector<Os> seule;          // une arme dont on ne montre que le chargeur
     uint8_t genre = 0;
     uint64_t modele = 0;
     uint32_t version = 0;           // un véhicule : celle que le jeu lui a donnée
     bool cree = false, montre = true, pris = false, doublure = false;
+    bool entiere = false;           // une arme entière, dont on ne montre que le chargeur
     ULONGLONG ne = 0, montreA = 0;  // quand il est arrivé ; quand on l'a montré
     ULONGLONG vuDe = 0, vuA = 0;    // de laquelle de ces deux fois le jeu l'a fait apparaître, et quand
     bool gele = false, gele0 = false, sansGel = false;
@@ -4162,6 +4205,7 @@ struct Lecteur {
         for (size_t i = 0; i < P->pistes.size(); i++)
             if (Piste& p = P->pistes[i]; p.genre == prise::Objet && p.arme && !p.ecartee && p.porteurArme >= 0) armes.push_back(int(i)), p.attendArme = true;
         manier(*P);
+        if (const int n = chargeurs(*P); n && journal) journal(std::to_wstring(n) + L" chargeurs, chacun tiré d'une arme entière");
         // Un bout de carrosserie est un objet qui porte le modèle de la voiture : recréé, c'était une voiture entière. L'original encore dans le jeu n'est
         // gardé que s'il traînait déjà là avant la prise (ou depuis une réparation) : les autres, sans leur voiture, faisaient apparaître deux
         // voitures au-dessus d'une explosion.
@@ -5408,6 +5452,8 @@ struct Lecteur {
             if (P->tournage && l.genre == prise::Voiture) vh::appel(jeu::SET_VEHICLE_IS_CONSIDERED_BY_PLAYER, l.e, false);  // on ne monte pas dans une voiture du clip
             Acteur& a = acteurs[size_t(k)];
             a.horsPrise = a.intrus = false;  // livré en retard, il a pu passer pour un intrus
+            a.entiere = p.chargeurDe && uint32_t(vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, l.e)) != uint32_t(l.modele);
+            if (a.entiere) posesA = -1, a.seule.clear();
             a.cree = true, a.ne = GetTickCount64(), a.leger = false, a.doublure = l.doublure, a.montre = false, a.pose = false, a.utile = t, a.habits = l.piste, a.epaveDe = l.epave ? l.piste : -1;
         }
         livrees.clear();
@@ -5517,7 +5563,7 @@ struct Lecteur {
             }
             // Un acteur que ViceCut a déjà créé, du même modèle et libre pour un moment : il change de rôle.
             const uint32_t tenue = p.genre == prise::Ped && P->memeJeu ? p.tenue : 0;
-            const uint32_t arme = p.genre == prise::Ped && !p.joueur ? p.arme : p.genre == prise::Objet ? (p.lancee ? p.lancee : p.arme) : 0;
+            const uint32_t arme = p.genre == prise::Ped && !p.joueur ? p.arme : p.genre == prise::Objet ? (p.lancee ? p.lancee : p.arme ? p.arme : p.chargeurDe) : 0;
             const bool habille = tenue || (arme && p.genre == prise::Ped) || !porte(p, d).empty() || (p.genre == prise::Voiture && !p.pieces.empty());
             int libre = -1;
             for (const int k : oisifs)
@@ -5526,6 +5572,7 @@ struct Lecteur {
                 Acteur& q = acteurs[size_t(libre)];
                 occupes[size_t(libre)] = 1;
                 if (!habille && q.habits != i) p.nu = habillable(p);
+                if (q.entiere) posesA = -1;
                 if (!habille || q.habits == i) { p.acteur = libre; continue; }
                 Demande x{session, i, modele, p.genre, q.p, 0, tenue};
                 x.pieces = p.pieces, x.plaque = p.plaque, x.deja = q.e, x.arme = arme, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
@@ -5554,7 +5601,7 @@ struct Lecteur {
                 x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0 || p.decoiffes > 2;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
-            x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+            x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
             aFaire.push_back(std::move(x));
         }
         chronoTic(45, ed);
@@ -5588,6 +5635,7 @@ struct Lecteur {
     /// Un taxi ne peut pas devenir une berline ordinaire, ni l'inverse. Une prise qui ne dit rien veut la version de base.
     static bool convient(const Acteur& a, const Piste& p) {
         if (a.genre == prise::Voiture && a.cree && p.voitures.empty() && porteDUneAutre(a)) return false;
+        if (a.genre == prise::Objet && !p.chargeurDe && a.cree && a.entiere) return false;  // elle montrerait toute l'arme
         return (!a.brulure && a.cuite < 2) && (a.genre != prise::Voiture || (p.version ? a.version == p.version : !version::rare(a.version)));
     }
     /// Les acteurs arrivés en retard, que ViceHook n'attend plus ou n'a pas vus.
@@ -7368,6 +7416,29 @@ struct Lecteur {
         assisesPosees++;
         if (squelette::Voulue* o = ancienne.chercher(s); !o || !o->passee) squelette::remettre(s, w.os.data(), n);
     }
+    void isolerChargeur(Acteur& a, squelette::Banque& b, squelette::Banque& ancienne) {
+        uint8_t* s = a.cree ? squelette::deGarde(a.e) : nullptr;
+        uint64_t ici[squelette::MAX_PARTIES];
+        const int k = s ? squelette::adresses(a.e, ici) : 0;
+        if (!k) return;
+        if (a.seule.empty() || a.adresses.size() != size_t(k) || memcmp(a.adresses.data(), ici, size_t(k) * 8)) {
+            if (!a.entiere) return;  // l'ébauche, faute de mieux
+            squelette::Partie q[squelette::MAX_PARTIES];
+            int n = 0;
+            for (int i = 0, m = squelette::parties(a.e, q); i < m; i++) n += q[i].os;
+            a.seule.assign(size_t(n), Os{});
+            const int os = osChargeur(a.e);
+            if (os >= 0 && squelette::isoler(s, a.seule.data(), n, os)) a.adresses.assign(ici, ici + k), chargeursLa++;
+            else if (a.adresses.clear(); !squelette::isoler(s, a.seule.data(), n, -1)) return a.seule.clear();
+        }
+        const int n = int(a.seule.size());
+        squelette::Voulue& w = b.ajouter(s);
+        if (int(w.os.size()) < n) w.os.resize(size_t(n));
+        w.n = n, w.objet = false;
+        std::copy(a.seule.begin(), a.seule.end(), w.os.begin());
+        if (squelette::Voulue* o = ancienne.chercher(s); !o || !o->passee) squelette::remettre(s, w.os.data(), n);
+    }
+    long chargeursLa = 0;
     long assisesPosees = 0;
     void gestes() {
         // Rien n'a bougé (en pause) : les poses en place suffisent, revues de temps en temps.
@@ -7381,6 +7452,7 @@ struct Lecteur {
         for (size_t ip = 0; ip < P->pistes.size(); ip++) {
             Piste& p = P->pistes[ip];
             const bool muette = p.genre == prise::Voiture && (p.poses.empty() || p.poses[0].t > tv + 0.5f);
+            if (p.chargeurDe && p.joue >= 0 && acteurs[size_t(p.joue)].piste == int(ip)) { isolerChargeur(acteurs[size_t(p.joue)], b, ancienne); continue; }
             if ((p.poses.empty() && !muette) || p.joue < 0 || !vivante(p, tv)) continue;
             Acteur& a = acteurs[size_t(p.joue)];
             if (a.piste != int(ip)) continue;
