@@ -22,9 +22,10 @@ struct Piece {
     uint32_t ou = 0, quoi = 0;  // l'emplacement, et ce qui y est
     auto operator<=>(const Piece&) const = default;
 };
-/// Un objet d'inventaire tel que le jeu l'écrit : lui, ce que c'est, dans quoi il est et à quel emplacement.
+/// Un objet d'inventaire tel que le jeu l'écrit : lui, ce que c'est, dans quoi il est, à quel emplacement, et s'il y est accroché. Une pièce décrochée reste dans
+/// la liste, et une neuve y arrive décrochée.
 struct alignas(16) Objet {
-    uint32_t cle[4]{}, quoi = 0, dans[4]{}, ou = 0, reste[22]{};
+    uint32_t cle[4]{}, quoi = 0, dans[4]{}, ou = 0, accroche = 0, reste[21]{};
     Cle lui() const { return {cle[0] | uint64_t(cle[1]) << 32, cle[2] | uint64_t(cle[3]) << 32}; }
     Cle pere() const { return {dans[0] | uint64_t(dans[1]) << 32, dans[2] | uint64_t(dans[3]) << 32}; }
 };
@@ -32,19 +33,10 @@ static_assert(sizeof(Objet) == 128);
 constexpr int AU_PLUS = 40;
 
 inline bool enfant(int sac, Cle de, int n, Objet& o) { return o = {}, vh::appel<bool>(jeu::INVENTORY_GET_INVENTORY_ITEM_CHILD, sac, &de, n, &o) && o.lui(); }
-/// Une pièce décrochée reste dans la liste : seule celle que le jeu dit en place compte.
-inline bool enPlace(int sac, Cle de, const Objet& o) {
-    for (int k = 0; k < 4; k++) {
-        Objet q;
-        if (!vh::appel<bool>(jeu::INVENTORY_GET_INVENTORY_ITEM_EQUIPPED_IN_SLOT, sac, &de, o.ou, k, &q)) return false;
-        if (q.lui() == o.lui()) return true;
-    }
-    return false;
-}
 inline void descendre(int sac, Cle de, int fond, std::vector<Piece>& l) {
     Objet o;
     for (int k = 0; k < AU_PLUS && l.size() < size_t(AU_PLUS) && enfant(sac, de, k, o); k++)
-        if (enPlace(sac, de, o)) {
+        if (o.accroche) {
             l.push_back({o.ou, o.quoi});
             if (fond > 0) descendre(sac, o.lui(), fond - 1, l);
         }
@@ -94,7 +86,7 @@ inline int ajuster(int sac, Cle une, const std::vector<Piece>& voulues, std::set
     if (!enfant(sac, une, 0, chassis) || !std::count(voulues.begin(), voulues.end(), Piece{chassis.ou, chassis.quoi})) return -1;
     struct Place { Cle c; Piece p; bool la; };
     std::vector<Place> l;
-    for (int k = 0; k < AU_PLUS && enfant(sac, chassis.lui(), k, o); k++) l.push_back({o.lui(), {o.ou, o.quoi}, enPlace(sac, chassis.lui(), o)});
+    for (int k = 0; k < AU_PLUS && enfant(sac, chassis.lui(), k, o); k++) l.push_back({o.lui(), {o.ou, o.quoi}, o.accroche != 0});
     int n = 0;
     for (const Place& q : l) if (q.la && !std::count(voulues.begin(), voulues.end(), q.p)) accrocher(sac, q.c, false), n++;
     for (const Piece& v : voulues) {
@@ -106,34 +98,33 @@ inline int ajuster(int sac, Cle une, const std::vector<Piece>& voulues, std::set
     }
     return n;
 }
-/// Donne à l'arme que QUI a en main les pièces VOULUES. ATTENDRE laisse passer une image, faux : on arrête là. Combien le jeu en a refusé, à la place desquelles
-/// l'arme garde les siennes, -1 : rien n'a pu être fait. L'arme affichée ne change qu'une fois rangée puis ressortie.
-template <class Attendre>
-int monter(const Entite& qui, uint32_t arme, std::vector<Piece> voulues, Attendre&& attendre) {
+/// Donne à l'arme que QUI a en main les pièces VOULUES. ATTENDRE laisse passer une image, faux : on arrête là. Celles que le jeu n'a pas voulues au bout de
+/// quelques secondes laissent leur place à celles d'avant, et EUES dit alors lesquelles elle a. Faux : rien n'a pu être fait. L'arme affichée ne change qu'une
+/// fois rangée puis ressortie.
+template <class Attendre, class Heure>
+bool monter(const Entite& qui, uint32_t arme, std::vector<Piece> voulues, std::vector<Piece>& eues, Attendre&& attendre, Heure&& heure) {
     const int sac = sacDe(qui);
-    Cle une;
-    for (int i = 0; i < 60 && !(une = enMain(qui, arme, sac)); i++) if (!attendre()) return -1;
-    const std::vector<Piece> avant = piecesDe(sac, une);
-    if (avant.empty()) return -1;
+    const Cle une = enMain(qui, arme, sac);
+    const std::vector<Piece> avant = eues = piecesDe(sac, une);
+    if (avant.empty()) return false;
     std::sort(voulues.begin(), voulues.end());
+    const std::vector<Piece> toutes = voulues;
     std::set<Piece> demandees;
-    int refusees = 0;
     for (int tour = 0; tour < 2; tour++) {
-        std::vector<Piece> ici = avant;
-        for (int i = 0; i < 120 && (ici = piecesDe(sac, une)) != voulues; i++) {
-            if (i % 20 == 0 && ajuster(sac, une, voulues, demandees) < 0) return -1;
-            if (!attendre()) return -1;
+        const auto de = heure();
+        for (int i = 0; (eues = piecesDe(sac, une)) != voulues && heure() - de < 3000; i++) {
+            if (i % 5 == 0 && ajuster(sac, une, voulues, demandees) < 0) return false;
+            if (!attendre()) return false;
         }
-        if (ici == voulues || tour) break;
-        const auto a = [](const std::vector<Piece>& l, uint32_t ou) { return std::find_if(l.begin(), l.end(), [&](const Piece& q) { return q.ou == ou; }); };
+        if (eues == voulues || tour) break;
         for (size_t k = 0; k < voulues.size();) {
-            if (std::count(ici.begin(), ici.end(), voulues[k])) { k++; continue; }
-            refusees++;
-            if (const auto q = a(avant, voulues[k].ou); q != avant.end()) voulues[k++] = *q;
+            if (std::count(eues.begin(), eues.end(), voulues[k])) { k++; continue; }
+            const auto q = std::find_if(avant.begin(), avant.end(), [&](const Piece& a) { return a.ou == voulues[k].ou; });
+            if (q != avant.end()) voulues[k++] = *q;
             else voulues.erase(voulues.begin() + ptrdiff_t(k));
         }
         std::sort(voulues.begin(), voulues.end());
     }
-    return refusees;
+    return eues != avant || eues == toutes;
 }
 }  // namespace monture

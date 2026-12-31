@@ -24,7 +24,7 @@ static uint64_t cleEn(int k) { return *reinterpret_cast<const uint64_t*>(args[k]
 static void rendre(int k, uint64_t c) {
     monture::Objet o;
     const Chose& x = sac[c];
-    o.cle[0] = uint32_t(c), o.cle[2] = 7, o.quoi = x.quoi, o.dans[0] = uint32_t(x.dans), o.dans[2] = 7, o.ou = x.ou;
+    o.cle[0] = uint32_t(c), o.cle[2] = 7, o.quoi = x.quoi, o.dans[0] = uint32_t(x.dans), o.dans[2] = 7, o.ou = x.ou, o.accroche = x.enPlace;
     memcpy(reinterpret_cast<void*>(args[k]), &o, sizeof o), r[0] = 1;
 }
 static uint64_t* appeler() {
@@ -42,16 +42,14 @@ static uint64_t* appeler() {
         fautes += args[0] != 3 || static_cast<const uint64_t*>(l.genre)[2] != 0xD21B3990DF027728 || l.suite, lignes.push_back(l);
     }
     if (id == jeu::INVENTORY_TRANSACTION_COMMIT) {
-        for (const auto& l : lignes) if (l.quoi != REFUSEE) enRoute.push_back({retard, {l.dans[0], l.quoi, l.ou, true}}); else jetees++;
+        for (const auto& l : lignes) if (l.quoi != REFUSEE) enRoute.push_back({retard, {l.dans[0], l.quoi, l.ou, false}}); else jetees++;
         if (!retard) livrer();
         r[0] = uint64_t(++demandes);
     }
     if (id == jeu::INVENTORY_GET_INVENTORY_ITEM && sac.count(cleEn(1))) rendre(2, cleEn(1));
-    if (id == jeu::INVENTORY_GET_INVENTORY_ITEM_CHILD || id == jeu::INVENTORY_GET_INVENTORY_ITEM_EQUIPPED_IN_SLOT) {
-        const bool place = id == jeu::INVENTORY_GET_INVENTORY_ITEM_EQUIPPED_IN_SLOT;
-        uint64_t n = args[place ? 3 : 2];
-        for (const auto& [c, x] : std::map(sac))
-            if (x.dans == cleEn(1) && (!place || (x.enPlace && x.ou == args[2])) && !n--) return rendre(place ? 4 : 3, c), r;
+    if (id == jeu::INVENTORY_GET_INVENTORY_ITEM_CHILD) {
+        uint64_t n = args[2];
+        for (const auto& [c, x] : std::map(sac)) if (x.dans == cleEn(1) && !n--) return rendre(3, c), r;
     }
     return r;
 }
@@ -83,8 +81,8 @@ int main() {
     enMain = 3, demandes = 0;
     verifier(ajuster(m4) == 0 && !demandes, "elle a deja les bonnes pieces : rien n'est demande");
     const L autre{{0x57D30765, 0xCA5732BE}, {0x908FD4AE, 0x8D265C55}, {0xDFC84584, 0x2B2BF784}};
-    verifier(ajuster(autre) == 4 && ajuster(autre) == 0 && monture::lire(lui, M4) == autre && sac[11].enPlace,
-             "le canon qu'elle avait deja revient, le viseur s'en va, la lampe est neuve");
+    verifier(ajuster(autre) == 4 && ajuster(autre) == 1 && ajuster(autre) == 0 && monture::lire(lui, M4) == autre && sac[11].enPlace,
+             "le canon qu'elle avait deja revient, le viseur s'en va, la lampe est neuve et s'accroche ensuite");
     verifier(lignes.size() == 1 && lignes[0].quoi == 0x8D265C55 && lignes[0].ou == 0x908FD4AE && lignes[0].dans[0] == 10 && lignes[0].dans[2] == 7 && lignes[0].combien == 1,
              "la lampe est demandee dans son emplacement du chassis");
     verifier(ajuster(m4) == 4 && monture::lire(lui, M4) == m4, "et retour");
@@ -95,18 +93,24 @@ int main() {
     verifier(ajuster(k17) == -1 && !demandes, "un autre chassis : on n'y touche pas");
     verifier(!fautes, "jamais deux pieces au meme endroit, et des demandes bien formees");
 
-    const auto passer = [] { livrer(); return true; };
+    int temps = 0;
+    const auto passer = [&] { livrer(), temps += 16; return true; };
+    const auto heure = [&] { return temps; };
     const L neuve{{0x15CEBAD3, 0x77}, {0x57D30765, 0xCA5732BE}, {0xA6768E58, 0x99}, {0xDFC84584, 0x88}};
     const size_t avant = sac.size();
     retard = 50;
-    verifier(monture::monter(lui, M4, neuve, passer) == 0 && monture::lire(lui, M4) == neuve && sac.size() == avant + 3 && enRoute.empty(),
-             "le jeu met 50 images : chaque piece neuve n'est fabriquee qu'une fois");
+    L eues;
+    verifier(monture::monter(lui, M4, neuve, eues, passer, heure) && eues == neuve && monture::lire(lui, M4) == neuve && sac.size() == avant + 3 && enRoute.empty(),
+             "le jeu met 50 images : chaque piece neuve n'est fabriquee qu'une fois, puis accrochee");
     L moitie = m4;
     moitie[2].quoi = REFUSEE, moitie.push_back({0x0B2C9AD2, REFUSEE});
-    verifier(monture::monter(lui, M4, moitie, passer) == 2 && monture::lire(lui, M4) == L{m4[0], m4[1], {0xDFC84584, 0x88}}, "un canon refuse : elle garde le sien, et prend le reste");
-    verifier(monture::monter(lui, M4, k17, passer) == -1 && monture::monter(lui, K17, k17, passer) == -1 && !fautes, "un autre chassis, ou une arme pas en main : rien");
+    verifier(monture::monter(lui, M4, moitie, eues, passer, heure) && eues == L{m4[0], m4[1], {0xDFC84584, 0x88}} && monture::lire(lui, M4) == eues, "un canon refuse : elle garde le sien, et prend le reste");
+    L rien = eues;
+    rien[2].quoi = REFUSEE;
+    verifier(!monture::monter(lui, M4, rien, eues, passer, heure) && monture::lire(lui, M4) == eues && eues[2].quoi == 0x88, "rien n'a abouti : elle est comme avant, et on n'en conclut rien");
+    verifier(!monture::monter(lui, M4, k17, eues, passer, heure) && !monture::monter(lui, K17, k17, eues, passer, heure) && !fautes, "un autre chassis, ou une arme pas en main : rien");
     int images = 0;
-    verifier(monture::monter(lui, M4, {m4[0], {0xDFC84584, 0x66}}, [&] { return ++images < 3; }) == -1 && images == 3, "on arrete quand il faut");
+    verifier(!monture::monter(lui, M4, {m4[0], {0xDFC84584, 0x66}}, eues, [&] { return ++images < 3; }, heure) && images == 3, "on arrete quand il faut");
 
     sac[30] = {10, 1, 1, true}, sac[1].dans = 30;
     for (uint64_t k = 100; k < 200; k++) sac[k] = {10, uint32_t(k), 0x1000, true};
