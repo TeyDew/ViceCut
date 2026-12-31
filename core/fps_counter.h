@@ -105,7 +105,7 @@ inline bool visible() {
 /// La page d'export demande si la vidéo sera nette : faux si on sait déjà ne pas pouvoir l'éteindre.
 inline bool possible() {
     if (!trouver()) return !visible();
-    return *g_mode < 0 || *g_mode % TOUR == 0 || laTouche();
+    return *g_mode < 0 || *g_mode % TOUR == 0 || (!g_reste && laTouche());
 }
 inline HWND fenetre() {
     if (const HWND h = focus::g_jeu) return h;  // connue dès que l'éditeur s'est ouvert
@@ -199,7 +199,7 @@ inline bool versLe(LONG mode) {
 inline void eteindre() {
     std::lock_guard<std::mutex> g(g_verrou);
     g_reste = false;
-    if (g_mis) return;
+    if (g_mis && *g_mode % TOUR == 0) return;
     if (!trouver()) return void(g_reste = visible());
     if (*g_mode < 0 || *g_mode % TOUR == 0) return;
     g_avant = *g_mode % TOUR, g_mis = versLe(0), g_reste = !g_mis;
@@ -207,7 +207,6 @@ inline void eteindre() {
 /// Le choix du joueur, sauf s'il en a fait un autre entre-temps.
 inline void rendre() {
     std::lock_guard<std::mutex> g(g_verrou);
-    if (g_mis && *g_mode % TOUR == 0) versLe(g_avant);
-    g_mis = false;
+    if (g_mis && (*g_mode % TOUR != 0 || versLe(g_avant))) g_mis = false;  // raté : on réessaiera
 }
 }  // namespace compteur

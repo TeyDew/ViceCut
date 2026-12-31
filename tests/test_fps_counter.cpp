@@ -69,8 +69,13 @@ int wmain(int n, wchar_t** v) {
     g_parFenetre = true, g_faux = 2, g_double = 1, eteindre();
     const bool eteint = g_faux % 12 == 0 && !g_reste;
     rendre(), voir("une touche comptée deux fois : éteint quand même, puis rendu", eteint && g_faux % 12 == 2);
+    eteindre(), g_attendue = VK_F8, rendre();
+    const bool garde = g_mis && g_faux % 12 == 0;
+    g_attendue = VK_F7, rendre(), voir("pas rendu du premier coup : on réessaie", garde && !g_mis && g_faux % 12 == 2);
+    eteindre(), g_faux = 1, eteindre(), voir("rallumé par le joueur entre-temps : éteint encore", g_faux % 12 == 0);
+    rendre(), voir("  et rendu à son dernier choix", g_faux % 12 == 1);
     g_attendue = VK_F8, g_faux = 2, eteindre();
-    voir("la touche ne fait rien : le mode du joueur est remis, la page est prévenue", g_faux == 2 && g_reste);
+    voir("la touche ne fait rien : le mode du joueur est remis, la page est prévenue", g_faux == 2 && g_reste && !possible());
     rendre(), voir("  et rendre n’y touche pas", g_faux == 2);
     g_finir = true, fil.join();
     DeleteFileW(ini.c_str()), RemoveDirectoryW(jeu.c_str()), RemoveDirectoryW(racine.c_str());

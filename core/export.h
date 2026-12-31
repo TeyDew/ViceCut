@@ -289,7 +289,7 @@ inline void couperDlss(bool oui) {
         dire(compteur::possible() ? "compteur 1" : "compteur 0");
         return dire(mis ? "natif 1" : "natif 0");
     }
-    if (!g_ouvert) neuronal::rendre(), natif::rendre();
+    if (!g_ouvert) neuronal::rendre(), natif::rendre(), compteur::rendre();
     for (int i : {0, 1}) DeleteFileW(vue_(i).c_str());
 }
 inline void ouvrir(const film::Reglages& r, const std::string& codec, uint32_t debit, bool son, const std::wstring& vers) {
