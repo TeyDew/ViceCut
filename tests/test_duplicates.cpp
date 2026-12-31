@@ -281,6 +281,41 @@ int main() {
         manier(Q);
         verifier(chargeurs(Q) == 3 && Q.pistes[size_t(bon)].chargeurDe == 0x5DD5E66D && Q.pistes[size_t(main)].chargeurDe && Q.pistes[size_t(parTerre)].chargeurDe && !Q.pistes[size_t(ecarte)].chargeurDe && !Q.pistes[size_t(loin)].chargeurDe && !Q.pistes[size_t(autre)].chargeurDe, "un chargeur, reconnu contre l'arme tenue");
     }
+    // Au début d'une prise, chacun est regardé à son tour : ce qu'il avait alors en main, il le tenait déjà. Une vieille prise ne dit pas les mains vides.
+    {
+        Prise Q;
+        Q.duree = 10;
+        for (int k = 0; k < 2; k++) {
+            Piste ped, arme;
+            ped.genre = prise::Ped, ped.fin = 10;
+            arme.genre = prise::Objet, arme.fin = 7, arme.arme = 0x5DD5E66D, arme.porteurArme = k * 2, arme.nomsArme.push_back({k ? 3.f : 1.5f, 0x5DD5E66D});
+            if (k) ped.mainsVides.push_back(1.5f);
+            Q.pistes.push_back(ped), Q.pistes.push_back(arme);
+        }
+        manier(Q);
+        const Piste &deja = Q.pistes[0], &apres = Q.pistes[2];
+        verifier(tenue(Q, deja, 0.2f) == -1 && tenue(Q, deja, 1) == 1, "vieille prise : une demi-seconde avant qu'on la nomme, pas plus");
+        for (Piste& p : Q.pistes) p.regarde = true;
+        verifier(tenue(Q, deja, 0.2f) == 1 && tenue(Q, deja, 2) == 1 && tenue(Q, deja, 8) == -1, "il la tenait des la premiere image, et plus apres l'avoir lachee");
+        verifier(tenue(Q, apres, 0.2f) == -1 && tenue(Q, apres, 2.8f) == -1 && tenue(Q, apres, 3.1f) == 3, "sortie plus tard : les mains vides jusque-la");
+        Q.pistes[3].debut = Q.pistes[3].vue = 2.6f;
+        verifier(tenue(Q, apres, 2.5f) == -1 && tenue(Q, apres, 2.7f) == 3, "nee depuis le dernier regard : dans sa main avant qu'on la nomme");
+        Q.pistes[3].vue = 0;
+        verifier(tenue(Q, apres, 2.7f) == -1, "par terre depuis le debut, dans une piste coupee : pas ramassee avant l'heure");
+        Q.pistes[3].debut = 0, Q.pistes[2].mainsVides = {0, 0.3f}, Q.pistes[2].annoncees = {{0.f, 0x5DD5E66D}};
+        manier(Q);
+        verifier(tenue(Q, apres, 1) == -1 && tenue(Q, apres, 3.1f) == 3, "rangee avant d'etre suivie : pas en main jusqu'a ce qu'il la ressorte");
+        Q.pistes[2].mainsVides = {1.5f}, Q.pistes[2].annoncees.clear(), Q.pistes[2].annoncees = {{1.5f, 0x5DD5E66D}};
+        manier(Q);
+        verifier(tenue(Q, apres, 0.2f) == 3 && tenue(Q, apres, 2) == 3, "tenue avant d'etre suivie : dans sa main des le debut");
+        Q.pistes[2].annoncees = {{1.5f, 0x298D4E30}};
+        manier(Q);
+        verifier(tenue(Q, apres, 0.2f) == -1 && tenue(Q, apres, 2) == -1, "il en tenait une autre, perdue : celle qu'il ramasse n'est pas dans sa main");
+        Q.pistes[2].annoncees.clear(), Q.pistes[0].mainsVides = {0.5f, 6};
+        for (Piste& p : Q.pistes) p.regarde = false;
+        manier(Q);
+        verifier(tenue(Q, deja, 1) == -1 && tenue(Q, deja, 2) == 1 && tenue(Q, deja, 6.5f) == -1 && tenue(Q, apres, 2.8f) == -1, "vieille prise : les mains dites vides le restent");
+    }
     // Une recharge : l'arme est vide entre le départ de l'ancien chargeur et la fin du neuf, que l'ancien traîne par terre ou finisse dans une poche.
     {
         Prise Q;

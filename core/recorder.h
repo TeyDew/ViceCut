@@ -1044,7 +1044,8 @@ struct Enregistreur {
         blocOctets(Monture, d.data(), d.size() * 4);
     }
     /// L'arme qu'il tient : son nom, et quel objet de la prise c'est. Sans le nom, on ne pourrait la refaire qu'en ébauche.
-    /// Dit à chaque changement, retours compris, et quand il n'a plus rien en main (objet 0) : sans ça, la relecture ne savait pas laquelle de ses armes il tenait.
+    /// Dit à chaque changement, retours compris, et quand il n'a rien en main (objet 0), dès le premier regard : sans ça, la relecture ne savait pas laquelle de ses
+    /// armes il tenait, ni s'il la tenait déjà avant qu'on le regarde.
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> armes;  // porteur -> l'objet et l'arme déjà dits
     void armeDe(const Suivi& s) {
         const uint32_t arme = vh::appel<uint32_t>(jeu::GET_PED_CURRENT_HELD_WEAPON, s.e);
@@ -1052,7 +1053,7 @@ struct Enregistreur {
         const struct { uint32_t objet, porteur, arme; } d{o == suivis.end() || o->second.genre != Objet ? 0 : o->second.id, s.id, arme};
         monturesDe(s, d.objet, arme);
         const auto deja = armes.find(s.id);
-        if (deja == armes.end() ? !d.objet : deja->second.first == d.objet && (!d.objet || deja->second.second == arme)) return;
+        if (deja != armes.end() && deja->second == std::pair{d.objet, arme}) return;
         armes[s.id] = {d.objet, arme};
         bloc(Arme, d);
     }

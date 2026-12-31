@@ -248,6 +248,8 @@ struct Piste {
     std::vector<allure::Piece> sangles;                // les pièces de sa tenue qui vont et viennent avec son arme rangée (sangler)
     std::vector<Tombe> tombes;
     std::vector<float> mainsVides;                     // un personnage : quand il n'a plus rien en main
+    std::vector<std::pair<float, uint32_t>> annoncees; // parmi elles, celles où il tenait telle arme, que l'enregistreur ne suivait pas encore
+    bool regarde = false;                              // la prise dit ses mains vides dès le premier regard (Prise::regards)
     std::vector<std::pair<float, int>> enMain;         // et l'objet qu'il tient depuis tel instant ; -1 : rien (voir manier)
     ULONGLONG rangeeA = 0;      // une arme rangée : quand la chercher de nouveau sur lui
     uint32_t chargeurDe = 0;    // cet objet est un chargeur de cette arme
@@ -356,6 +358,7 @@ struct Prise {
     std::string nom;
     int version = 0;
     int auteur = 0;             // la version de ViceCut qui l'a faite (versionDe) ; 0 : d'avant qu'on ne la garde
+    bool regards = false;       // elle dit dès le premier regard qui a les mains vides (Piste::regarde)
     bool memeJeu = false;       // faite depuis le lancement du jeu : ses entités et ses tenues peuvent encore exister
     std::vector<uint8_t> o;
     float duree = 0;
@@ -497,18 +500,37 @@ inline void manier(Prise& P) {
         if (l == siennes.end()) continue;
         for (int i : l->second) if (const Piste& p = P.pistes[size_t(i)]; p.arme == b.arme && t >= p.debut && t < p.fin) { P.pistes[size_t(l->first)].enMain.push_back({t, i}); break; }
     }
-    for (Piste& p : P.pistes) std::stable_sort(p.enMain.begin(), p.enMain.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (Piste& p : P.pistes) {
+        std::stable_sort(p.enMain.begin(), p.enMain.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (!p.regarde) continue;
+        for (const auto& [t, arme] : p.annoncees) {  // la même, suivie ensuite : il la tenait déjà
+            const auto vide = std::find(p.enMain.begin(), p.enMain.end(), std::pair<float, int>{t, -1});
+            if (vide == p.enMain.end() || vide + 1 == p.enMain.end() || (vide + 1)->second < 0) continue;
+            const auto& noms = P.pistes[size_t((vide + 1)->second)].nomsArme;
+            if (std::any_of(noms.begin(), noms.end(), [&](const auto& n) { return n.second == arme; })) vide->second = (vide + 1)->second;
+        }
+    }
 }
 /// L'objet que Q a en main à l'instant T ; -1 : rien. Celui qu'il tenait n'est plus là : le précédent qui l'est encore.
 inline int tenue(const Prise& P, const Piste& q, float t) {
-    auto it = std::upper_bound(q.enMain.begin(), q.enMain.end(), t, [](float x, const auto& c) { return x < c.first; });
-    while (it != q.enMain.begin()) {
-        --it;
-        if (it->second < 0) return -1;
-        if (const Piste& p = P.pistes[size_t(it->second)]; t >= p.debut - 0.001f && t < p.fin) return it->second;
+    const auto la = [&](int i) { return i >= 0 && t >= P.pistes[size_t(i)].debut - 0.001f && t < P.pistes[size_t(i)].fin; };
+    const auto apres = std::upper_bound(q.enMain.begin(), q.enMain.end(), t, [](float x, const auto& c) { return x < c.first; });
+    bool vide = false;
+    for (auto it = apres; it != q.enMain.begin() && !vide;) {
+        vide = (--it)->second < 0;
+        if (la(it->second)) return it->second;
     }
+    // Avant le premier regard, il tenait déjà ce qu'on y a vu : au début d'une prise, son tour vient parfois une seconde après.
+    if (q.regarde && apres == q.enMain.begin()) return apres != q.enMain.end() && la(apres->second) ? apres->second : -1;
+    // Celle qu'il sort n'est nommée qu'au regard suivant. Née depuis celui d'avant, elle est née dans sa main ; plus vieille, il ne l'a pas encore ramassée.
+    if (q.regarde) {
+        if (apres == q.enMain.end() || !la(apres->second) || apres->first >= t + 2.5f) return -1;
+        const Piste& p = P.pistes[size_t(apres->second)];
+        return std::min(p.debut, p.vue) > (apres - 1)->first + 0.001f ? apres->second : -1;  // une piste coupée commence plus tard, mais il l'avait vue avant
+    }
+    if (vide) return -1;
     // Avant qu'il ne la nomme, une demi-seconde passe : celle qu'il va tenir.
-    for (const auto& [x, i] : q.enMain) if (x > t && x < t + 0.6f && i >= 0) if (const Piste& p = P.pistes[size_t(i)]; t >= p.debut - 0.001f && t < p.fin) return i;
+    for (auto it = apres; it != q.enMain.end() && it->first < t + 0.6f; ++it) if (la(it->second)) return it->second;
     return -1;
 }
 
@@ -916,6 +938,7 @@ inline std::vector<allure::Piece> tenueA(const Piste& p, float t) {
 /// L'arme que le joueur porte rangée est un objet pour le jeu, qui ne la montre pas : refaite à part, elle flottait dans son
 /// corps, en modèle grossier. Reconnue à ce qu'elle ne le quitte jamais.
 inline void ecarter(Prise& P) {
+    for (Piste& p : P.pistes) p.regarde = P.regards;
     nommer(P);
     const auto j = std::find_if(P.pistes.begin(), P.pistes.end(), [](const Piste& p) { return p.joueur && !p.cles.empty(); });
     auto ou = [](const Piste& p, float t) {
@@ -1724,8 +1747,10 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
             break;
         case prise::Arme:
             if (uint32_t qui = 0, arme = 0; prendre(d, n, k, id) && prendre(d, n, k, qui) && prendre(d, n, k, arme))
-                if (Piste *o_ = piste(id), *q = piste(qui); !id && q) q->mainsVides.push_back(t);
-                else if (o_ && q && o_->genre == prise::Objet && q->genre == prise::Ped) {
+                if (Piste *o_ = piste(id), *q = piste(qui); !id && q) P->regards |= !std::exchange(q->regarde, true), q->mainsVides.push_back(t), arme && arme != MAINS_NUES ? q->annoncees.push_back({t, arme}) : void();
+                else if (q) {
+                    q->regarde = true;
+                    if (!o_ || o_->genre != prise::Objet || q->genre != prise::Ped) break;
                     const int a_qui = P->parId[qui];
                     if (o_->porteurs.empty() || o_->porteurs.back().second != a_qui) o_->porteurs.push_back({t, a_qui});
                     o_->nomsArme.push_back({t, arme}), o_->arme = arme, o_->porteurArme = a_qui;
@@ -2036,6 +2061,7 @@ inline void fusionner(Prise& P, Prise& Q, float a, int n) {
         if (p.eclatDe >= 0) p.eclatDe += np;
         decaler(p.eclats), decaler(p.peds), decaler(p.voitures), decaler(p.saletes), decaler(p.usures), decaler(p.vitrages), decaler(p.chocs), decaler(p.feux), decaler(p.tenues), decaler(p.crasses), decaler(p.taches), decaler(p.nomsArme);
         for (float& x : p.mainsVides) x += a;
+        for (auto& x : p.annoncees) x.first += a;
         reposer(p.poses), reposer(p.toles), reposer(p.rayures);
         for (visage::Ref& x : p.mine.refs) x.t += a, x.ou += ou;
         for (Ouvertures& o : p.portes) o.t += a;
