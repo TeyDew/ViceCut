@@ -1,0 +1,117 @@
+// Le clip et une piste ajoutée ont touché les mêmes objets, ou en ont l'air (playback.h : jumeler, sansChargement), hors du jeu.
+#include <windows.h>
+#include <cstdio>
+#include "../core/recorder.h"
+#include "../core/playback.h"
+using namespace lecture;
+static int rates;
+static void verifier(bool oui, const char* quoi) { printf("%s %s\n", oui ? "bien " : "ECHEC", quoi), rates += !oui; }
+template <class F>
+static Piste piste(uint8_t genre, int couche, float de, float a, F&& ou) {
+    Piste p;
+    p.genre = genre, p.couche = couche, p.debut = de, p.fin = a;
+    for (float t = de; t < a; t += 1 / 40.f) { Cle c{t, {}, {}}; ou(t, c.p, c.r), p.cles.push_back(c); }
+    return p;
+}
+static int objet(Prise& P, Piste p, uint64_t id, float choc) {
+    Racine q;
+    q.identifiant = id, q.t = choc, q.couche = p.couche, q.piste = int(P.pistes.size()), p.racine = int(P.racines.size());
+    P.racines.push_back(q), P.pistes.push_back(std::move(p));
+    return q.piste;
+}
+int main() {
+    SetConsoleOutputCP(65001);
+    Prise P;
+    P.duree = 20;
+    auto camion = [](float t, float* p, float* r) { p[0] = 0, p[1] = 10 * t, p[2] = 1, r[2] = 0; };
+    auto auto_ = [](float t, float* p, float* r) { p[0] = 30, p[1] = 15 * t, p[2] = 1, r[2] = 0; };
+    P.pistes.push_back(piste(prise::Voiture, 0, 0, 20, camion));
+    P.pistes.push_back(piste(prise::Voiture, 1, 0, 20, auto_));
+    const int carton = objet(P, piste(prise::Objet, 1, 5, 5.5f, [&](float t, float* p, float* r) { camion(t, p, r), p[0] += 0.4f, p[1] -= 1.5f, p[2] += 0.6f; }), 101, 5);
+    const int fantome = objet(P, piste(prise::Objet, 1, 7, 7.4f, [](float t, float* p, float*) { p[0] = 60, p[1] = 100 + 11 * t, p[2] = 2; }), 102, 7);
+    // Un panneau que la voiture de la piste renverse : il part en tournant.
+    const int panneau = objet(P, piste(prise::Objet, 1, 9, 10, [](float t, float* p, float* r) { p[0] = 30.5f, p[1] = 135 + 14 * (t - 9), p[2] = 2, r[0] = 5 * (t - 9); }), 103, 9);
+    // Une borne poussée tout droit sans tourner, mais au pare-chocs de la voiture : c'est bien elle.
+    const int borne = objet(P, piste(prise::Objet, 1, 12, 12.5f, [](float t, float* p, float*) { p[0] = 30, p[1] = 182.8f + 14 * (t - 12), p[2] = 1; }), 104, 12);
+    const int bouge = objet(P, piste(prise::Objet, 1, 13, 14, [](float t, float* p, float*) { p[0] = 80, p[1] = 0.3f * (t - 13), p[2] = 1; }), 105, 13);
+    // Le même chargement, mais vu par le clip : il est à lui.
+    const int leur = objet(P, piste(prise::Objet, 0, 5, 5.5f, [](float t, float* p, float*) { p[0] = 90, p[1] = 11 * t, p[2] = 2; }), 106, 5);
+    verifier(sansChargement(P, 1) == 2, "deux chargements reconnus");
+    verifier(P.pistes[size_t(carton)].ecartee && P.pistes[size_t(fantome)].ecartee, "le carton du camion du clip et celui d'un camion cache");
+    verifier(!P.racines[0].identifiant && P.racines[0].piste < 0 && P.pistes[size_t(carton)].racine < 0, "leur original n'est plus touche");
+    verifier(!P.pistes[size_t(panneau)].ecartee, "le panneau renverse reste");
+    verifier(!P.pistes[size_t(borne)].ecartee, "la borne poussee reste");
+    verifier(!P.pistes[size_t(bouge)].ecartee && !P.pistes[size_t(leur)].ecartee, "ce qui bouge a peine et ce qui est au clip restent");
+
+    // Le même poteau : la piste à 9 s, le clip à 11 s.
+    const int duClip = objet(P, piste(prise::Objet, 0, 11, 12, [](float, float* p, float*) { p[0] = 31; }), 103, 11);
+    jumeler(P);
+    auto L = std::make_unique<Lecteur>();
+    L->P = std::make_unique<Prise>(std::move(P));
+    const Piste &a = L->P->pistes[size_t(panneau)], &b = L->P->pistes[size_t(duClip)];
+    g_cachees = 0;
+    verifier(L->vivante(a, 9.5f) && !L->vivante(b, 11.5f), "touche deux fois, il ne tombe qu'au premier choc");
+    g_cachees = 2;
+    verifier(!L->vivante(a, 9.5f) && L->vivante(b, 11.5f), "piste cachee : c'est le clip qui le fait tomber");
+    g_cachees = 0;
+    L->P->racines[size_t(b.racine)].prise = true;
+    verifier(!L->vivante(b, 11.5f), "touche pendant l'ajout d'une piste avant le clip : le clip laisse faire");
+    verifier(L->vivante(L->P->pistes[size_t(borne)], 12.2f), "un objet seul n'est pas concerne");
+
+    // Les portières qu'une prise d'avant la 1.38.1 dit arrachées (0x04 : avant droite, vitre 1 ; 0x20 : le coffre).
+    const uint8_t S = prise::PORTES_SURES;
+    verifier(prise::portesCrues(0x04, 0x3c, -1) == 0, "portiere dite arrachee, sa vitre entiere : elle y est");
+    verifier(prise::portesCrues(0x04, 0x3d, 0) == 0, "portiere dite arrachee, rien ne manque a la tole : elle y est");
+    verifier(prise::portesCrues(0x04, 0x3e, -1) == (0x04 | S) && prise::portesCrues(0x04, 0x3e, 1) == (0x04 | S), "sans sa vitre : vraiment partie");
+    verifier(prise::portesCrues(0x02, 0x04, -1) == (0x02 | S) && prise::portesCrues(0x02, 0x02, -1) == 0, "arriere gauche : la vitre 2, pas la 1");
+    verifier(prise::portesCrues(0x20, 0x7c, -1) == 0 && prise::portesCrues(0x20, 0x7c, 1) == (0x20 | S), "un coffre ne part pas d'une voiture neuve");
+    verifier(prise::portesCrues(0x04 | S, 0, 0) == (0x04 | S), "verifiee a l'enregistrement : crue");
+    // Deux pompes à essence du même modèle, à 6 m : la première éclate en trois débris à 5 s, dont l'un dit venir de la seconde. Une troisième, que la prise
+    // ne connaît que par ses débris, éclate à 6 s. Un cône du même coin est seulement poussé.
+    {
+        Prise Q;
+        Q.duree = 10, Q.version = 7;
+        const auto en = [](float x, float vite, float t0) { return [=](float t, float* p, float*) { p[0] = x + vite * (t - t0), p[1] = 0, p[2] = 5; }; };
+        const auto mettre = [&](Piste p, uint64_t modele, uint64_t id, float x, bool exacte, float t) {
+            p.modele = modele, p.vue = p.debut, p.id = uint32_t(Q.pistes.size() + 1);
+            Q.parId[p.id] = int(Q.pistes.size());
+            if (!id) return Q.pistes.push_back(std::move(p)), int(Q.pistes.size()) - 1;
+            const int k = objet(Q, std::move(p), id, t);
+            Q.racines.back().p[0] = x, Q.racines.back().p[2] = 5, Q.racines.back().exacte = exacte;
+            return k;
+        };
+        const int un = mettre(piste(prise::Objet, 0, 0, 0.02f, en(0, 0, 0)), 7, 201, 0, false, 0), deux = mettre(piste(prise::Objet, 0, 2, 2.02f, en(6, 0, 0)), 7, 202, 6, false, 2);
+        const int d1 = mettre(piste(prise::Objet, 0, 5, 6, en(0, 1, 5)), 7, 201, 0, true, 5), d2 = mettre(piste(prise::Objet, 0, 5.05f, 6, en(0.1f, 4, 5)), 7, 202, 6, true, 5), d3 = mettre(piste(prise::Objet, 0, 5.1f, 6, en(0.2f, 9, 5)), 7, 0, 0, false, 5);
+        const int e1 = mettre(piste(prise::Objet, 0, 6, 7, en(20, 2, 6)), 7, 203, 20, true, 6), e2 = mettre(piste(prise::Objet, 0, 6.1f, 7, en(20, 3, 6)), 7, 0, 0, false, 6);
+        const int cone = mettre(piste(prise::Objet, 0, 5, 6, en(1, 2, 5)), 8, 204, 1, false, 5);
+        const size_t avant = Q.pistes.size();
+        verifier(eclater(Q) == 2, "deux pompes ont eclate, pas celle d'a cote");
+        const auto& p1 = Q.pistes[size_t(un)];
+        verifier(p1.fin == 5 && p1.racine >= 0 && Q.racines[size_t(p1.racine)].eclatee && Q.racines[size_t(p1.racine)].identifiant == 201, "la premiere tient debout jusqu'a l'explosion");
+        verifier(Q.pistes[size_t(d1)].eclatDe == un && Q.pistes[size_t(d2)].eclatDe == un && Q.pistes[size_t(d3)].eclatDe == un, "ses trois debris sont a elle");
+        verifier(Q.pistes[size_t(d1)].racine < 0 && Q.pistes[size_t(d2)].racine < 0 && Q.pistes[size_t(d1)].debut == 5, "ils n'existent qu'a partir de la");
+        verifier(Q.pistes[size_t(deux)].fin > 1 && Q.pistes[size_t(deux)].racine >= 0 && !Q.racines[size_t(Q.pistes[size_t(deux)].racine)].eclatee, "la seconde reste entiere");
+        verifier(Q.pistes.size() == avant + 1 && Q.pistes.back().fin == 6 && Q.pistes[size_t(e1)].eclatDe == int(avant) && Q.pistes[size_t(e2)].eclatDe == int(avant), "la troisieme, jamais vue entiere, l'est avant d'eclater");
+        verifier(Q.pistes[size_t(cone)].eclatDe < 0 && Q.pistes[size_t(cone)].racine >= 0, "le cone pousse n'est pas un debris");
+        Q.pistes[size_t(d2)].acteur = 3;
+        trierDebris(Q);
+        verifier(Q.pistes[size_t(d1)].orpheline && Q.pistes[size_t(d3)].orpheline, "un vrai debris est encore dans le jeu : pas de copie des autres");
+        verifier(!Q.pistes[size_t(e1)].orpheline && Q.pistes[size_t(e2)].orpheline, "aucun vrai : un seul tombe, celui qui part le moins loin");
+    }
+    // Les douilles d'une prise d'avant qu'elles soient gardées : un pistolet vise le nord, puis un revolver.
+    {
+        Prise Q;
+        Q.duree = 5, Q.avecEffets = true;
+        tirs::BlocTir b{};
+        b.genre = tirs::BALLE, b.arme = 0x362C337E, b.a[0] = 10, b.a[2] = 2, b.b[0] = 10, b.b[1] = 50, b.b[2] = 2;
+        Q.tirs.push_back({1.5f, b});
+        b.arme = 0xB0942FB7, Q.tirs.push_back({2, b});
+        verifier(ejecter(Q) == 1 && Q.particules.size() == 1 && Q.particules[0].nait == 1.5f && Q.particules[0].effet == vfx::joaat("weap_eject_pistol_9"), "une douille par balle de pistolet, aucune pour un revolver");
+        const auto& r = Q.particules[0].ou.front().v;
+        verifier(r.p[0] > 10 && r.p[0] < 10.1f && std::fabs(r.p[1] + 0.12f) < 0.01f && r.a[0] > 28000 && r.a[2] > 8000, "elle sort a droite de l'arme, derriere le bout du canon");
+        Q.avecDouilles = true;
+        verifier(ejecter(Q) == 0, "la prise a deja les siennes");
+    }
+    printf("%d ECHEC\n", rates);
+    fflush(stdout), ExitProcess(UINT(rates));  // sans défaire le lecteur : il n'a pas de jeu
+}

@@ -1,0 +1,10 @@
+build/
+mods-folder.txt
+__pycache__/
+tests/mods*/
+tests/vicecut/
+tests/tmp/
+tests/**/*.dll
+tests/**/*.exe
+tests/**/*.obj
+tests/**/*.log

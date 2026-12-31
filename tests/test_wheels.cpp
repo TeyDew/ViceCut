@@ -1,0 +1,117 @@
+// Une roue tourne régulièrement même si le jeu sautait des images pendant l'enregistrement (playback.h : compterTours), hors du jeu.
+// Seul : une voiture inventée. Avec « <dossier des prises> <prise> » : les voitures d'une vraie prise, avant et après.
+#include <windows.h>
+#include <cstdio>
+#include "../core/recorder.h"
+#include "../core/playback.h"
+using namespace lecture;
+static int rates;
+static void verifier(bool oui, const char* quoi) { printf("%s %s\n", oui ? "bien " : "ECHEC", quoi), rates += !oui; }
+struct Allure { float vitesse = 0, median = 0, pire = 0, ecart = 0; };  // rad/s ; à-coups d'une pose à la suivante, en part de la vitesse
+static Allure mesurer(const Prise& P, Piste& p, const Roue& r, bool recaler) {
+    std::vector<Os> v, w;
+    std::vector<float> vit, sauts;
+    Allure m;
+    for (size_t i = 0; i < p.poses.size(); i++) {
+        w = v, deballer(P, p, int(i), v);
+        if (!i || w.size() != v.size() || r.os >= int(v.size()) || !v[size_t(r.os)].la || !w[size_t(r.os)].la) continue;
+        float reste[4];
+        const float dt = p.poses[i].t - p.poses[i - 1].t, a = roule(w[size_t(r.os)].q, v[size_t(r.os)].q, reste) + r.tours[i - 1] * TOUR + (recaler ? r.recale[i] - r.recale[i - 1] : 0);
+        if (dt < 0.12f && std::fabs(a) > 0.3f) vit.push_back(std::fabs(a / dt)), m.vitesse += vit.back();
+        m.ecart = std::max(m.ecart, std::fabs(r.recale[i]));
+    }
+    if (vit.size() < 40) return {};
+    m.vitesse /= float(vit.size());
+    for (size_t i = 1; i < vit.size(); i++) sauts.push_back(std::fabs(vit[i] - vit[i - 1]) / m.vitesse);
+    std::sort(sauts.begin(), sauts.end());
+    m.median = sauts[sauts.size() / 2], m.pire = sauts[sauts.size() * 95 / 100];
+    return m;
+}
+static void poser(Prise& P, Piste& p, float t, float angle) {
+    Os o{};
+    o.la = true, o.q[0] = std::sin(angle / 2), o.q[3] = std::cos(angle / 2);
+    const squelette::OsCourt c = squelette::serrer(o);
+    const uint16_t taille = 10 + sizeof c, un = 1;
+    const size_t d = P.o.size() + 2;
+    P.o.resize(d + taille, 0);
+    memcpy(&P.o[d - 2], &taille, 2), memcpy(&P.o[d + 4], &un, 2), P.o[d + 9] = 1, memcpy(&P.o[d + 10], &c, sizeof c);
+    p.poses.push_back({t, uint32_t(d), true, 0});
+}
+/// Puis elle patine : deux fois l'allure de la route, soit plus d'un demi-tour par image.
+static float g_depuis;
+static void patiner(Prise& P, Piste& p, float& t) {
+    float angle = -28 * t / 0.33f;
+    g_depuis = t;
+    for (int i = 0; i < 200; i++) {
+        const float vite = -28 / 0.33f * (1 + std::min(1.f, i / 40.f));
+        const float pas = 0.0195f + (i % 7 == 3 ? 0.004f : 0);
+        t += pas, P.images.push_back(t);
+        Cle c{t, {}, {}};
+        c.p[1] = 28 * t, p.cles.push_back(c), poser(P, p, t, angle), angle += vite * pas;
+    }
+    P.duree = p.fin = t;
+}
+int main(int n, char** a) {
+    SetConsoleOutputCP(65001);
+    if (n > 2) {
+        std::string raison;
+        const std::string d = a[1];
+        auto P = charger(std::wstring(d.begin(), d.end()), a[2], raison);
+        if (!P) return printf("illisible : %s\n", raison.c_str()), 1;
+        for (Piste& p : P->pistes)
+            for (const Roue& r : p.roues)
+                if (const Allure x = mesurer(*P, p, r, false), y = mesurer(*P, p, r, true); x.vitesse && y.vitesse)
+                    printf("piste %u os %d, %zu poses, %.0f rad/s : à-coups %.3f -> %.3f, 95 %% %.3f -> %.3f ; recalée de %.2f au plus\n", p.id, r.os, p.poses.size(), y.vitesse, x.median, y.median, x.pire, y.pire, y.ecart);
+        if (n > 4)  // <piste> <os> : pose par pose
+            for (Piste& p : P->pistes)
+                for (const Roue& r : p.roues)
+                    if (p.id == uint32_t(atoi(a[3])) && r.os == atoi(a[4])) {
+                        std::vector<Os> v, w;
+                        for (size_t i = 0; i < p.poses.size(); i++) {
+                            w = v, deballer(*P, p, int(i), v);
+                            if (!i || w.size() != v.size()) continue;
+                            float reste[4];
+                            const float dt = p.poses[i].t - p.poses[i - 1].t, vu = roule(w[size_t(r.os)].q, v[size_t(r.os)].q, reste), t = vu + r.tours[i - 1] * TOUR;
+                            printf("%.4f dt %.4f vu %+.3f tours %+d brut %+.1f recalé %+.1f\n", p.poses[i - 1].t, dt, vu, r.tours[i - 1], t / dt, (t + r.recale[i] - r.recale[i - 1]) / dt);
+                        }
+                    }
+        return 0;
+    }
+    for (int saute : {1, 2}) {  // une pose par image, puis une sur deux
+        Prise P;
+        Piste p;
+        p.genre = prise::Voiture;
+        float t = 0, avant = 0, angle0 = 0;
+        for (int i = 0; i < 400; i++) {
+            const float pas = i % 9 == 4 ? 0.034f : i % 5 == 2 ? 0.017f : 0.0205f;  // une image sautée de temps en temps
+            avant = t, t += pas, P.images.push_back(t);
+            Cle c{t, {}, {}};
+            c.p[1] = 28 * t, p.cles.push_back(c);
+            angle0 = -28 * avant / 0.33f;  // le jeu pose l'angle de l'image d'avant
+            if (i % saute == 0) poser(P, p, t, angle0);
+        }
+        P.duree = t, p.debut = 0, p.fin = t;
+        if (saute == 1) patiner(P, p, t);
+        compterTours(P, p);
+        verifier(p.roues.size() == 1, "la roue est reconnue");
+        if (p.roues.empty()) continue;
+        const Allure x = mesurer(P, p, p.roues[0], false), y = mesurer(P, p, p.roues[0], true);
+        printf("      %.1f rad/s, à-coups : %.3f -> %.3f\n", y.vitesse, x.pire, y.pire);
+        verifier(x.pire > 0.3f && y.pire < 0.02f, "sans à-coup");
+        if (saute == 2) { verifier(std::fabs(y.vitesse - 28 / 0.33f) < 1, "à sa vraie vitesse"); continue; }
+        std::vector<Os> v, w;
+        float bas = 1e9f, haut = 0;
+        for (size_t i = 0; i < p.poses.size(); i++) {
+            w = v, deballer(P, p, int(i), v);
+            if (w.empty() || p.poses[i].t < g_depuis + 1.2f || i + 2 > p.poses.size()) continue;
+            float reste[4];
+            const Roue& r = p.roues[0];
+            const float vite = -(roule(w[0].q, v[0].q, reste) + r.tours[i - 1] * TOUR + r.recale[i] - r.recale[i - 1]) / (p.poses[i].t - p.poses[i - 1].t);
+            bas = std::min(bas, vite), haut = std::max(haut, vite);
+        }
+        printf("      en patinant : de %.1f à %.1f rad/s\n", bas, haut);
+        verifier(bas > 2 * 28 / 0.33f - 4 && haut < 2 * 28 / 0.33f + 4, "elle patine toujours dans le bon sens");
+    }
+    printf("%d raté(s)\n", rates);
+    return rates;
+}

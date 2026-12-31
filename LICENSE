@@ -1,0 +1,32 @@
+ViceCut
+Copyright (c) 2026 TeyDew. All rights reserved.
+
+The source code of ViceCut is published so that it can be read. You may view it
+and, as GitHub's Terms of Service allow, view and fork this repository on GitHub.
+
+Without prior written permission from the author, you may not:
+- copy or reuse all or part of this code, its interface, images or sounds in
+  another project;
+- modify it or distribute modified versions;
+- redistribute, re-upload, sell or sublicense it, as source code or compiled.
+
+You may install and use the official ViceCut releases, unmodified, for free and
+for personal use. The videos you make with ViceCut are yours: this licence puts
+no restriction on them.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
+
+Third-party material
+--------------------
+This licence does not cover the following, which keeps its own terms:
+- ViceHook, and the data taken from it in ui/models.txt and ui/parts.txt:
+  MIT, (c) 2026 Ethan Aldrich (licenses/ViceHook-LICENSE.txt and
+  licenses/ViceHook-NOTICE.md);
+- GTA VI NativeDB data: CC BY 4.0 (licenses/ViceHook-NOTICE.md);
+- the Outfit font: SIL Open Font License 1.1 (licenses/Outfit-OFL.txt).
+
+Grand Theft Auto VI, its names, images, sounds and other content belong to
+Rockstar Games and Take-Two Interactive. No right to them is claimed or granted.
+ViceCut is not made or endorsed by Rockstar Games or Take-Two.

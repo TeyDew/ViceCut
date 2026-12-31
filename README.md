@@ -102,6 +102,14 @@ Download `ViceCut-0.6.0-beta.zip` from the [releases](../../releases) page.
 
 ViceCut is free and provided as is, without any warranty. You use it at your own risk: I am not responsible for anything, including crashes, lost saves, damage or account sanctions. The zip contains neither the game nor any way to get it. ViceCut is not made or endorsed by Rockstar Games or Take-Two.
 
+## Source code
+
+The full source is in this repository: `core/` (C++, runs in the game), `ui/` (HTML, CSS and JavaScript interface), `host/` (C#, shows the interface over the game), `video/` (C++, video encoder) and `tests/`. It can be ahead of the latest release.
+
+To build it, run `build.ps1` on Windows with Visual Studio 2026 (C++ and .NET desktop). The result goes to `build/`. To also install it, run `build.ps1 -Installer -Vers <your tequila mods folder>`. Comments and identifiers in the code are in French.
+
+The code is there to be read, not reused: see the [licence](LICENSE).
+
 ## Found a bug?
 
 Open an issue, with your tequila version, what you were doing, and the file `mods\vicecut\journal.txt`.
@@ -110,6 +118,8 @@ Open an issue, with your tequila version, what you were doing, and the file `mod
 
 ViceHook 0.28.1, © 2026 Ethan Aldrich, MIT licence: https://github.com/0x000NULL/vicehook
 
-NativeDB data: CC BY 4.0. Font: Outfit, SIL Open Font License. Third-party licences are in `licences/`.
+NativeDB data: CC BY 4.0. Font: Outfit, SIL Open Font License. Third-party licences are in `licenses/`.
 
-ViceCut itself: all rights reserved.
+`ui/models.txt` and `ui/parts.txt` were made with data from ViceHook, under the same MIT licence.
+
+ViceCut itself: © 2026 TeyDew, all rights reserved. See [LICENSE](LICENSE).
