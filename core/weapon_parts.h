@@ -125,6 +125,6 @@ bool monter(const Entite& qui, uint32_t arme, std::vector<Piece> voulues, std::v
         }
         std::sort(voulues.begin(), voulues.end());
     }
-    return eues != avant || eues == toutes;
+    return eues == voulues && (eues != avant || eues == toutes);  // restée à moitié démontée, elle ne dit rien de ce que le jeu accepte
 }
 }  // namespace monture

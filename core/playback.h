@@ -3186,7 +3186,7 @@ inline bool forgerChez(const Demande& d, uint64_t chez, Entite& e, bool* montee 
     // Sous le sol, mais visible : née dans la main de quelqu'un d'invisible, elle le restait pour toujours.
     vh::appel(jeu::FREEZE_ENTITY_POSITION, q, true), vh::appel(jeu::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, q, true);
     const bool donnee = vh::giveWeapon(q, d.arme);
-    if (montee) *montee = donnee && !d.chargeur && monter(d, q);
+    if (montee) *montee = !d.chargeur && !d.monture.empty() && vh::appel<bool>(jeu::HAS_PED_GOT_WEAPON, q, d.arme, 0, false) && monter(d, q);
     std::string suite;  // pour le journal, si elle ne vient pas
     uint64_t vu = ~0ull;
     for (int i = 0; i < 120 && !e && d.session == session && !*g_arret; i++) {
@@ -3351,7 +3351,7 @@ inline void apparitions() {
                         : d.genre == prise::Voiture ? vh::spawnVehicle && vh::spawnVehicle(d.modele, p, d.cap, &e)
                         : d.tete && decoiffer(d, e)  ? true
                         : d.tete && (!d.sansTete || d.session != session || *g_arret) ? false
-                        : d.arme && forger(d, e)    ? (d.monture.empty() || (g_refaites[cleDe(e)] = d.monture, true))
+                        : d.arme && forger(d, e)    ? (g_refaites[cleDe(e)] = d.monture, true)
                         : d.arme && !sansChargeur(d) && sansCoque(d) ? false
                                                     : vh::spawnObject && vh::spawnObject(d.modele, p, &e);
         annonce.reset(), enAttente--;
@@ -4612,7 +4612,7 @@ struct Lecteur {
     void commencer() {
         foyer::relacher();  // un clip après l’autre : figé par nous, il passerait pour figé par le jeu
         if (!P->cams.empty()) regard = vec(P->cams.front().p);
-        session++, g_refuses.clear(), g_refaites.clear();
+        session++, g_refuses.clear(), g_refaites.clear(), g_eues.clear();
         g_places.ouvrir();
         aFaire.clear(), livrees.clear(), rattrapages.clear();
         for (const Piste& p : P->pistes) if (p.genre < 2 && !p.ecartee && P->version > 1) g_modelesDemandes.insert(p.modele);

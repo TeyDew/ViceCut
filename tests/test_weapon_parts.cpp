@@ -13,6 +13,7 @@ static int nArgs, appels, echecs;
 static uint64_t enMain;
 static int demandes, jetees, neufs = 1000;
 static std::vector<monture::Ligne> lignes;
+static int sourd;   // il n'accroche plus rien
 static int retard;  // après combien d'images le jeu fait ce qu'on lui demande
 static std::vector<std::pair<int, Chose>> enRoute;
 static void livrer() {
@@ -34,7 +35,7 @@ static uint64_t* appeler() {
     if (id == jeu::INVENTORY_EQUIP_ITEM_WITH_GUID && sac.count(cleEn(1))) {
         Chose& x = sac[cleEn(1)];
         if (args[2]) for (auto& [c, y] : sac) if (y.dans == x.dans && y.ou == x.ou && y.enPlace && &y != &x) fautes++;
-        x.enPlace = args[2] & 1, r[0] = uint64_t(++demandes);
+        x.enPlace = args[2] & 1 && !sourd, r[0] = uint64_t(++demandes);
     }
     if (id == jeu::INVENTORY_TRANSACTION_BEGIN) lignes.clear(), r[0] = 3;
     if (id == jeu::INVENTORY_TRANSACTION_ADD) {
@@ -109,6 +110,11 @@ int main() {
     rien[2].quoi = REFUSEE;
     verifier(!monture::monter(lui, M4, rien, eues, passer, heure) && monture::lire(lui, M4) == eues && eues[2].quoi == 0x88, "rien n'a abouti : elle est comme avant, et on n'en conclut rien");
     verifier(!monture::monter(lui, M4, k17, eues, passer, heure) && !monture::monter(lui, K17, k17, eues, passer, heure) && !fautes, "un autre chassis, ou une arme pas en main : rien");
+    L change = eues = monture::lire(lui, M4);
+    change[2].quoi = 0x55, retard = 100000, sourd = 1;
+    verifier(!monture::monter(lui, M4, change, eues, passer, heure), "le jeu traine, canon decroche et pas revenu : ce n'est pas ce qu'il accepte");
+    sourd = 0, enRoute.clear(), retard = 50;
+    for (auto& [c, x] : sac) if (x.quoi == 0x88) x.enPlace = true;
     int images = 0;
     verifier(!monture::monter(lui, M4, {m4[0], {0xDFC84584, 0x66}}, eues, [&] { return ++images < 3; }, heure) && images == 3, "on arrete quand il faut");
 
