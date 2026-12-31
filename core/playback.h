@@ -3040,6 +3040,7 @@ struct Acteur {
     int auto_ = -1, place = -3;     // véhicule (acteur) où il est assis
     int malAssis = 0;               // images de suite où il n'est pas à la place de la prise ; au troisième essai, on le porte
     int essaisAssis = 0, refusAssis = 0;
+    bool porteArret = false;        // porté parce que le jeu, à l'arrêt, ne l'asseyait pas : il a droit à son siège quand la lecture part
     int siegePour = -1;             // la piste pour laquelle on compte ces essais
     bool enSiege = false;           // le jeu l'a vraiment assis là, et quand le revoir
     ULONGLONG deboutDe = 0;         // … et depuis quand il n'y est pas
@@ -4362,11 +4363,11 @@ struct Lecteur {
     bool resteVisible(const Acteur& a, const Piste& p) const { return a.montre && (p.joueur || (tics - a.assisLe < LE_TEMPS_DE_S_ASSEOIR && tics - ticsSaut > LE_TEMPS_DE_S_ASSEOIR)); }
     bool assisSeVoit(const Acteur& a, const Piste& p) const { return a.auto_ == -1 || a.enSiege || resteVisible(a, p); }
     /// Il est à sa place, ou non, à cet instant. Trois essais prenaient 1,7 s, et sa voiture roulait vide : passé ce délai, on le porte.
-    static void asseoir(Acteur& a, bool la, ULONGLONG m) {
+    static void asseoir(Acteur& a, bool la, ULONGLONG m, bool arret = false) {
         a.enSiege = la;
         if (la) a.deboutDe = 0;
         else if (!a.deboutDe) a.deboutDe = m, a.refusAssis = 1;
-        else if (a.auto_ != -2 && ++a.refusAssis > 2 && m - a.deboutDe > 400) a.essaisAssis = 3;
+        else if (a.auto_ != -2 && ++a.refusAssis > 2 && m - a.deboutDe > 400) a.essaisAssis = 3, a.porteArret = arret;
     }
     static bool passerParVoiture(const Entite& moi);
     static void remontrer(const Entite& e) { vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), vh::appel(jeu::SET_ENTITY_VISIBLE, e, true); }
@@ -5344,7 +5345,7 @@ struct Lecteur {
                 crees[l.genre]--, refus++, sansModele += !l.modeleLa;
                 // À l'arrêt, le jeu ne crée plus personne : la demande se perd sans qu'il ait dit non. Comptée comme un refus, elle bannissait un conducteur après douze
                 // arrêts, même devant la caméra, et sa voiture roulait seule.
-                p.decoiffes += p.chapeauDe >= 0 && coule - p.couleDe > 1000;
+                p.decoiffes += p.chapeauDe >= 0 && l.modeleLa && coule - p.couleDe > 500;
                 if (!l.epave && !l.doublure && coule - p.couleDe < 4000) { affames++, p.retenter = GetTickCount64() + 300; continue; }
                 (l.epave ? p.essaisE : l.doublure ? p.essaisD : p.essais)++;
                 p.retenter = GetTickCount64() + (1500ull << std::min(p.essais, 4));
@@ -9660,12 +9661,12 @@ struct Lecteur {
         }
         const bool bonsGyros = gyrosCales();
         if (charge && !pret && ici_ >= pose && !habit.occupe() && caler(bonsGyros, ici_)) pret = true;
-        if (const bool va = avance(); std::exchange(avancait, va) != va && va) for (Acteur& a : acteurs) a.essaisAssis = 0, a.deboutDe = 0;  // porté parce que le jeu était à l'arrêt : il a droit à son siège
+        if (const bool va = avance(); std::exchange(avancait, va) != va && va) for (Acteur& a : acteurs) if (std::exchange(a.porteArret, false)) a.essaisAssis = 0, a.deboutDe = 0;
         if (joue && pret && !attente && aCaler && !bonsGyros) attente = ici_;  // on relance avant que les gyrophares soient calés
         instant();
         const bool saute = demande || bond(tv - tvTic);
         if (!charge || saute) oeil.surprendre();
-        if (charge && saute) { pose = ici_ + 450, attente = sautA = ici_, ticsSaut = tics; for (int g = 0; g < 3; g++) plein[g] = 0; for (Piste& q : P->pistes) { q.essaisArme = 0, q.essais = std::min(q.essais, ESSAIS / 2); if (!q.essais) q.retenter = q.perdu = 0; } for (Acteur& a : acteurs) a.essaisAssis = 0, a.deboutDe = 0; }  // un saut : les vêtements rattrapent le corps
+        if (charge && saute) { pose = ici_ + 450, attente = sautA = ici_, ticsSaut = tics; for (int g = 0; g < 3; g++) plein[g] = 0; for (Piste& q : P->pistes) { q.essaisArme = 0, q.essais = std::min(q.essais, ESSAIS / 2); if (!q.essais) q.retenter = q.perdu = 0; } for (Acteur& a : acteurs) a.essaisAssis = 0, a.deboutDe = 0, a.porteArret = false; }  // un saut : les vêtements rattrapent le corps
         else if (charge && !avance() && tv != tvTic && !(std::fabs(tv - tvTic) < 0.07f && ici_ - avanceA < 300)) pose = std::max<ULONGLONG>(pose, ici_ + 350), pasA = ici_;  // image par image aussi
         // Après un saut, comme l'éditeur de Rockstar : la lecture ne repart que quand tous ceux du nouvel instant sont là.
         if (attente && ((tics > ticsSaut + 2 && !foyer::g_attendre && (!attendusVus || (ici_ - attente > 2500 && !attendusPres))) || ici_ - attente > 8000) && (!joue || caler(bonsGyros, ici_))) {
@@ -9725,7 +9726,7 @@ struct Lecteur {
                         continue;
                     }
                     if (v >= 0 && acteurs[size_t(v)].cuite) v = -1;  // une épave tuerait encore ses passagers : portés eux aussi
-                    if (a.siegePour != int(i)) a.siegePour = int(i), a.essaisAssis = 0, a.enSiege = false, a.siegeA = 0, a.deboutDe = 0;
+                    if (a.siegePour != int(i)) a.siegePour = int(i), a.essaisAssis = 0, a.porteArret = false, a.enSiege = false, a.siegeA = 0, a.deboutDe = 0;
                     if (v >= 0 && a.essaisAssis >= 3 && !p.invente) {  // il ne veut pas s'asseoir : porté à sa place exacte, dans sa pose
                         if (a.auto_ != -1) lever(a);
                         v = -1;
@@ -9745,7 +9746,7 @@ struct Lecteur {
                         a.siegeA = tics + (la ? 15 : 4);
                         if (!la && a.enSiege) a.auto_ = -2, a.assisLe = tics;  // il en est tombé
                         else if (!la) sieges++, vh::appel(jeu::SET_PED_INTO_VEHICLE, a.e, acteurs[size_t(v)].e, int(q->place));
-                        asseoir(a, la, ici_);
+                        asseoir(a, la, ici_, !enMarche || !charge);
                     }
                 }
                 if (g == 0) QueryPerformanceCounter(&ev), tenirPersonnage(a, p.joueur), chronoTic(39, ev);

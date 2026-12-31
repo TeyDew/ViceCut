@@ -62,6 +62,10 @@ int main() {
     lent.auto_ = 5;
     Lecteur::asseoir(lent, false, 1000), Lecteur::asseoir(lent, false, 3000);
     verifier(lent.essaisAssis < 3, "un à-coup de deux secondes entre deux refus ne le fait pas porter");
+    Acteur arrete, roule;
+    arrete.auto_ = roule.auto_ = 5;
+    for (int i = 0; i < 12; i++) Lecteur::asseoir(arrete, false, 1000 + 66 * i, true), Lecteur::asseoir(roule, false, 1000 + 66 * i, false);
+    verifier(arrete.essaisAssis == 3 && arrete.porteArret && roule.essaisAssis == 3 && !roule.porteArret, "porté pendant l'arrêt, il retrouve son siège au départ ; porté en pleine lecture, il le reste");
     Lecteur::asseoir(lent, true, 3100);
     verifier(!lent.deboutDe, "assis, il repart de zéro");
     const struct { const char* quoi; std::vector<uint8_t> m; bool douilles, gestes; } prises[]{{"ancienne, sans marque", {}, false, false}, {"0.5.4 à 0.6.1", {1}, true, false},
