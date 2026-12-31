@@ -145,7 +145,7 @@ int main() {
         ejecter(Q);
         bool bon = Q.particules.size() == 10;
         for (const vfx::Effet& x : Q.particules) {
-            const vfx::Repere arme = surLui(Q, Q.pistes[1], x.nait);
+            const vfx::Repere arme = surLui(Q, Q.pistes[1], x.nait, {}, {});
             const auto r = vfx::dans(vfx::hors(x.ou.front().v, &arme).m, nullptr);
             const bool flamme = x.effet == vfx::joaat("weap_muz_mg_compensator_2");
             bon &= std::fabs(r.p[0] - 4 - vite * x.nait - (flamme ? long_ : 0.024f)) < 0.002f && std::fabs(r.p[1] - 7) < 0.002f && std::fabs(r.p[2] - 1.062f) < 0.002f && r.a[0] > 32000 && (flamme ? r.a[4] > 32000 : r.a[4] < -32000);
@@ -184,7 +184,7 @@ int main() {
             if (x.effet != vfx::joaat("weap_muz_mg_compensator_2")) continue;
             vue = true;
             for (float t = x.nait; t < x.nait + 0.09f; t += 0.007f) {
-                const vfx::Repere arme = surLui(Q, Q.pistes[1], t), r = vfx::hors(x.ou.front().v, &arme);
+                const vfx::Repere arme = surLui(Q, Q.pistes[1], t, {VITE * t}, {}), r = vfx::hors(x.ou.front().v, &arme);
                 bon &= std::fabs(arme.m[12] - VITE * t - 0.3f) < 0.002f && std::fabs(r.m[12] - VITE * t - 0.674f) < 0.002f && std::fabs(r.m[14] - 0.462f) < 0.002f;
             }
         }
