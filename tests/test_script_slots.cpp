@@ -194,8 +194,12 @@ int main() {
     verifier(!echange(356, 200), "44 places : plus de reprise");
     monde[21].mission = true, l.acteurs[1].rendu = false;
     verifier(echange(332, 200) && l.acteurs[1].rendu && tenues.occupees == 332, "68 places, l'autre est loin : un contre un");
-    for (int k = 0; k < 5; k++) echange(tenues.occupees, 200);
-    verifier(!l.acteurs[0].rendu && l.acteurs[1].rendu && tenues.occupees == 332, "et ils ne s'échangent plus ensuite");
+    for (int k = 0; k < 5; k++) echange(tenues.occupees, 60);
+    verifier(!l.acteurs[0].rendu && l.acteurs[1].rendu && tenues.occupees == 332, "et ils ne s'échangent plus ensuite, même à portée tous les deux");
+    monde[20].mission = false, monde[21].mission = true, l.acteurs[0].rendu = true, l.acteurs[1].rendu = false, l.detailsMax = 150, l.details_ = 150;
+    verifier(!echange(332, 200) && !l.acteurs[1].rendu, "plus de place pour les détails : aucun n'est rendu pour rien");
+    l.detailsMax = 0, monde[20].la = false;
+    verifier(!echange(332, 200) && !l.acteurs[1].rendu, "reprise impossible : non plus");
 
     // Ce qui presse va plus loin, mais pas jusqu'au bout.
     tenues.occupees = 370, poser(9, 2, -1), poser(10, 2, -1);

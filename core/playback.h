@@ -6209,14 +6209,11 @@ struct Lecteur {
         const int limite = std::max(1, std::min(permis_[1], VOITURES) - FIBRES - 8);
         for (size_t i = 0; i < std::min<size_t>(v.size(), 4); i++) {
             const bool juste = serre(AISE + 8);  // un peu plus que soulager, qui le rendrait aussitôt : un contre un seulement
-            if (serre(LIBRES)) break;
-            if (tenus >= limite || juste) {
-                Acteur* q = aLaisser(1, bientot);
-                if (!q || d(*q) < v[i].first + 25) break;  // personne de nettement plus loin
-                laisser(*q), tenus--;
-            }
-            if (detailsMax && details_ > detailsMax - GARDE) break;
-            tenus += reprendre(*v[i].second);
+            if (serre(LIBRES) || (detailsMax && details_ > detailsMax - GARDE)) break;
+            Acteur* q = tenus >= limite || juste ? aLaisser(1, bientot) : nullptr;
+            if ((tenus >= limite || juste) && (!q || d(*q) < v[i].first + 25)) break;  // personne de nettement plus loin
+            if (!reprendre(*v[i].second)) continue;
+            if (q) laisser(*q); else tenus++;
         }
     }
     /// Garde de la place dans la réserve du jeu qui n'en a que 150 : les voitures les plus loin de la caméra, et de là où elle sera dans
