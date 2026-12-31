@@ -1147,6 +1147,9 @@ inline void enraciner(Prise& P, int i, int racine) {
 inline bool repare(const EtatVoiture& avant, const EtatVoiture& apres) {
     return (avant.pneus & ~apres.pneus) || (avant.jantes & ~apres.jantes) || (avant.vitres & ~apres.vitres) || (avant.hautes & ~apres.hautes) || (avant.portes & ~apres.portes) || apres.carrosserie > avant.carrosserie + 0.004f;
 }
+/// Une copie qui vient de jouer une voiture abîmée, puis en reprend une dont la prise n'a noté aucun état : rien ne dirait plus de la réparer.
+/// Ses vitres ne comptent pas : celles que son modèle n'a pas y sont dites cassées.
+inline bool degatsDUneAutre(EtatVoiture porte, bool cuite, bool vitresBrisees) { return porte.vitres = porte.hautes = 0, cuite || vitresBrisees || repare(porte, EtatVoiture{1, 1, 1}); }
 /// Les portières qu'une prise d'avant la 1.38.1 dit arrachées à tort (recorder.h).
 inline void portieresCrues(const Prise& P, Piste& p) {
     for (auto& [t, v] : p.voitures) {
@@ -4693,7 +4696,11 @@ struct Lecteur {
     /// Les dégâts d'un véhicule que ViceCut a créé (les autres portent encore les leurs). En revenant en arrière, il redevient neuf.
     void abimer(Acteur& a, const Piste& p, int piste) {
         const EtatVoiture* v = etatA(p.voitures);
-        if (!a.cree || !v) return;
+        if (!a.cree) return;
+        if (!v) {
+            if (porteDUneAutre(a)) a.aRefaire = true;
+            return;
+        }
         if (p.neuve) {  // elle portait déjà des dégâts : une copie neuve la remplace, et n'en recevra aucun
             if (a.pisteAbimee >= 0) a.aRefaire = true;
             for (int d = 0; d < 6 && a.battants[0] == -2; d++) a.battants[5 - d] = vh::appel<int>(jeu::GET_ENTITY_BONE_INDEX_BY_NAME, a.e, BATTANTS[5 - d]);
@@ -4783,7 +4790,7 @@ struct Lecteur {
     static constexpr float EN_LAIR = 220.f;
     static bool carcasse(const EtatVoiture& v) { return v.moteur <= 0 && v.reservoir <= 0 && v.carrosserie < 0.6f; }  // noyée, elle garde son essence
     void cuire(Acteur& a, const Piste& p) {
-        if (!a.cree || a.cuite == 4 || a.pisteAbimee < 0 || (a.repasses == 3 && tics < a.repasser)) return;
+        if (!a.cree || a.cuite == 4 || a.pisteAbimee < 0 || p.voitures.empty() || (a.repasses == 3 && tics < a.repasser)) return;
         const EtatVoiture& v = a.degats;
         if (!a.cuite) {
             if (!carcasse(v) || !a.montre) return;
@@ -5535,8 +5542,10 @@ struct Lecteur {
             if (!partages++ && journal) journal(L"deux rôles pour le même acteur (pistes " + std::to_wstring(q) + L" et " + std::to_wstring(&perd - P->pistes.data()) + L") : le second en redemande un");
         }
     }
+    static bool porteDUneAutre(const Acteur& a) { return a.pisteAbimee >= 0 && degatsDUneAutre(a.degats, a.cuite, !a.brisees.empty()); }
     /// Un taxi ne peut pas devenir une berline ordinaire, ni l'inverse. Une prise qui ne dit rien veut la version de base.
     static bool convient(const Acteur& a, const Piste& p) {
+        if (a.genre == prise::Voiture && a.cree && p.voitures.empty() && porteDUneAutre(a)) return false;
         return (!a.brulure && a.cuite < 2) && (a.genre != prise::Voiture || (p.version ? a.version == p.version : !version::rare(a.version)));
     }
     /// Les acteurs arrivés en retard, que ViceHook n'attend plus ou n'a pas vus.

@@ -163,6 +163,7 @@ int main() {
     {
         using prise::EtatVoiture; const EtatVoiture casse{0.5f, 0.3f, 1, 0, 0xFF, 1, 0}, neuve{1, 1, 1, 0, 0x3C, 0, 0}, rebosse{0.99f, 1, 1, 0, 0x3C, 0, 0};
         V(lecture::repare(casse, neuve)); V(!lecture::repare(neuve, casse)); V(!lecture::repare(neuve, neuve)); V(!lecture::repare(neuve, rebosse)); V(lecture::repare({1, 1, 1, 1, 0, 0, 0}, {1, 1, 1, 0, 0, 0, 0}));
+        V(lecture::degatsDUneAutre(casse, false, false)); V(lecture::degatsDUneAutre({0.3f, 0, 0}, false, false)); V(!lecture::degatsDUneAutre({1, 1, 1}, false, false)); V(!lecture::degatsDUneAutre(neuve, false, false)); V(lecture::degatsDUneAutre({1, 1, 1}, true, false)); V(lecture::degatsDUneAutre({1, 1, 1}, false, true));
         lecture::Prise P; P.o.assign(64, 0); P.o[20 + 4] = 9; P.o[40 + 4] = 9; lecture::Piste p; p.voitures = {{0.f, casse}, {5.f, neuve}, {12.f, rebosse}}; p.toles = {{0.f, 20, true}, {12.2f, 40, true}};
         lecture::Piste q = p; lecture::reparer(P, p); V(p.toles.size() == 3); V(p.toles[1].ou == 0 && !p.toles[1].entiere && fabsf(p.toles[1].t - 4.95f) < 1e-4f); V(p.toles[2].ou == 40);
         P.o[20 + 4] = 0; lecture::reparer(P, q); V(q.toles.size() == 2);  // la prise le disait déjà
