@@ -3,10 +3,15 @@
 // Lu dès son arrivée, il est souvent incomplet : le jeu monte certaines pièces plus tard, et n'écrit la plaque que vue de près (vide pour trois
 // véhicules sur quatre). Rejoué tel quel, chaque copie d'une même voiture tirait sa plaque au sort.
 #pragma once
+#include "transforms.h"
+#include "vehicle_version.h"
+
 #include <algorithm>
+#include <bitset>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <unordered_map>
 #include <vector>
 
 namespace aspect {
@@ -34,6 +39,46 @@ inline Pieces difference(const Pieces& de, const Pieces& moins) {
     return r;
 }
 
+/// L'emplacement de chaque pièce déjà vue montée : le jeu n'en garde qu'une par emplacement, et refuse la seconde.
+inline std::unordered_map<uint32_t, uint16_t> g_places;
+constexpr uint16_t PLACES = 0x420;
+/// Dans le composant des pièces (vehicle_version.h) : combien sont montées, puis lesquelles. Dans une pièce : son empreinte, puis son emplacement.
+inline int placesGarde(const Entite& e, uint32_t (&pieces)[256], uint16_t (&places)[256]) {
+    __try {
+        const auto o = static_cast<const uint8_t*>(static_cast<const void*>(place::g_resoudre(&e)));
+        const uint8_t* c = o ? version::g_composant(*reinterpret_cast<const uint32_t*>(o + 0x9C)) : nullptr;
+        if (!c) return 0;
+        const uint32_t n = *reinterpret_cast<const uint32_t*>(c + 0x304);
+        const auto l = *reinterpret_cast<const uint8_t* const* const*>(c + 0x308);
+        if (n > 256 || !l) return 0;
+        for (uint32_t i = 0; i < n; i++) pieces[i] = *reinterpret_cast<const uint32_t*>(l[i] + 0x20), places[i] = *reinterpret_cast<const uint16_t*>(l[i] + 0x6C);
+        return int(n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+inline void apprendre(const Entite& e) {
+    if (!version::pret() || !place::g_resoudre) return;
+    uint32_t p[256];
+    uint16_t q[256];
+    const int n = placesGarde(e, p, q);
+    std::bitset<PLACES> vues;
+    for (int i = 0; i < n; i++) {  // deux au même endroit : ce n'est pas ce que l'on croit lire
+        if (q[i] >= PLACES || vues[q[i]]) return;
+        vues[q[i]] = true;
+    }
+    for (int i = 0; i < n; i++) g_places[p[i]] = q[i];
+}
+/// Vrai, faux, ou -1 : pas encore vues montées toutes les deux.
+inline int memePlace(uint32_t x, uint32_t y) {
+    const auto a_ = g_places.find(x), b = g_places.find(y);
+    return a_ == g_places.end() || b == g_places.end() ? -1 : a_->second == b->second;
+}
+/// La place de X est-elle libre parmi P ? -1 : on ne sait pas.
+inline int libre(uint32_t x, const Pieces& p) {
+    int r = 1;
+    for (uint32_t y : p) if (const int m = memePlace(x, y); m > 0) return 0; else if (m < 0) r = -1;
+    return r;
+}
+
 /// Ce que l'enregistrement sait d'un véhicule, relu de temps en temps.
 struct Suivi {
     Pieces gardees, perdues, vues;  // telles qu'écrites en dernier ; parties depuis, sans rien à la place ; et la fois d'avant, si elle disait autre chose
@@ -43,15 +88,20 @@ struct Suivi {
 
     void noter(Pieces p, const char* texte) { gardees = std::move(p), perdues.clear(), vues.clear(), ecrit = true, memcpy(plaque, texte, 16); }
     /// Vrai s'il faut écrire GARDEES et PLAQUE, qui valent depuis VUESDE. Rien n'est cru avant d'être lu deux fois de suite pareil. Une pièce perdue dans un
-    /// choc n'est pas un autre aspect : elle reste dans la liste, même quand la voiture est repeinte ensuite.
+    /// choc n'est pas un autre aspect : elle reste dans la liste, même quand la voiture est repeinte ensuite, tant qu'aucune autre n'a pris sa place.
     bool relire(const Pieces& p, const char* texte, double t) {
         if (!ecrit || p.empty()) return false;
-        const bool autre = lisible(texte) && memcmp(texte, plaque, 8);
-        if (!autre && difference(p, gardees).empty()) return perdues = difference(gardees, p), vues.clear(), false;
+        const bool autre = lisible(texte) && memcmp(texte, plaque, 8), neuves = !difference(p, gardees).empty();
+        const Pieces parties = difference(gardees, p);
+        if (!autre && !neuves && parties.empty()) return perdues.clear(), vues.clear(), false;
         if (p != vues || memcmp(texte, plaqueVue, 8)) return vues = p, memcpy(plaqueVue, texte, 16), vuesDe = t, false;
-        Pieces tout = p;
-        for (uint32_t x : perdues) if (!a(p, x)) tout.push_back(x);
-        gardees = std::move(tout), vues.clear();
+        if (!autre && !neuves) return perdues = parties, false;
+        if (neuves) {
+            Pieces tout = p;
+            for (uint32_t x : parties) if (const int k = libre(x, p); k > 0 || (k < 0 && a(perdues, x))) tout.push_back(x);
+            gardees = std::move(tout);
+        } else perdues = parties;
+        vues.clear();
         if (autre) memcpy(plaque, texte, 16);
         return true;
     }

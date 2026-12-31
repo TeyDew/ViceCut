@@ -10,7 +10,7 @@ using aspect::Pieces;
 
 /// Les pièces d'un véhicule du jeu : l'emplacement est la centaine. Demandées, elles se disent là tout de suite ; montées à l'image d'après, la première demandée gagne.
 static std::vector<uint32_t> g_montees, g_attente, g_retraits;
-static std::string g_ecrite;
+static std::pair<uint32_t, uint32_t> g_support;  // la première porte la seconde
 static void image() {
     for (uint32_t x : g_retraits) std::erase(g_montees, x);
     for (uint32_t x : g_attente) if (std::none_of(g_montees.begin(), g_montees.end(), [&](uint32_t y) { return y / 100 == x / 100; })) g_montees.push_back(x);
@@ -42,6 +42,7 @@ struct Blocs {
 int main(int argc, char** argv) {
     SetConsoleOutputCP(65001);
     const char vide[16] = "        ", texte[16] = "AB1  23C", autre[16] = "CD4  56E", nul[16] = "";
+    for (uint32_t x = 100; x < 1000; x++) if (x / 100 != 9) aspect::g_places[x] = uint16_t(x / 100);  // la 900 : jamais vue montée
     {
         aspect::Suivi s;
         verifier(!s.relire({101}, texte, 1), "rien avant la première lecture");
@@ -56,6 +57,16 @@ int main(int argc, char** argv) {
         verifier(!s.relire({102, 301}, texte, 13) && !s.relire({102, 301}, texte, 14), "et plus rien à écrire");
         verifier(!s.relire({103, 301}, texte, 15) && !s.relire({104, 301}, texte, 16) && s.relire({104, 301}, texte, 17) && s.vuesDe == 16, "deux peintures essayées à la suite : seule celle qui reste");
         verifier(!s.relire({}, texte, 18), "illisible : ignorée");
+        s.noter({101, 201}, texte), s.relire({101}, texte, 1), s.relire({101}, texte, 2);
+        verifier(!s.relire({101, 202}, texte, 3) && s.relire({101, 202}, texte, 4) && pareil(s.gardees, {101, 202}), "un pare-chocs perdu, puis un autre à sa place : le nouveau seul");
+        s.noter({101, 201}, texte), s.relire({201}, texte, 1);
+        verifier(!s.relire({102, 201}, texte, 2) && s.relire({102, 201}, texte, 3) && pareil(s.gardees, {102, 201}), "peinture ôtée à une lecture, remise à la suivante : une seule");
+        s.noter({101, 201}, vide);
+        verifier(!s.relire({101}, texte, 1) && s.relire({101}, texte, 2) && pareil(s.gardees, {101, 201}) && !memcmp(s.plaque, texte, 8), "choc et plaque lus ensemble : la pièce reste");
+        s.noter({101, 201}, texte);
+        verifier(!s.relire({101, 301}, texte, 1) && s.relire({101, 301}, texte, 2) && pareil(s.gardees, {101, 201, 301}), "choc et pièce neuve lus ensemble : pareil");
+        s.noter({901, 201}, texte), s.relire({201}, texte, 1);
+        verifier(!s.relire({902, 201}, texte, 2) && s.relire({902, 201}, texte, 3) && pareil(s.gardees, {902, 201}), "places inconnues : une perte jamais confirmée ne reste pas");
         s.noter({}, nul);
         verifier(!s.relire({101}, vide, 1) && s.relire({101}, vide, 2), "arrivée sans aucune pièce : elles sont gardées dès qu'elles sont là");
     }
@@ -109,7 +120,9 @@ int main(int argc, char** argv) {
     // Ce que l'on redemande au jeu.
     vh::getVehicleParts = [](Entite, uint32_t* t, int cap) { const Pieces p = dites(); const int n = std::min(int(p.size()), cap); std::copy_n(p.begin(), n, t); return n; };
     vh::addVehiclePart = [](Entite, uint32_t x) -> BOOL { return g_attente.push_back(x), true; };
-    vh::removeVehiclePart = [](Entite, uint32_t x) -> BOOL { return std::erase(g_attente, x), g_retraits.push_back(x), true; };
+    vh::removeVehiclePart = [](Entite, uint32_t x) -> BOOL { std::erase(g_attente, x), g_retraits.push_back(x);
+        if (x == g_support.first) g_retraits.push_back(g_support.second);
+        return true; };
     const Entite e{1, 1};
     {
         g_montees = {101, 201}, g_attente = {305};  // la peinture tirée au sort par le jeu attend déjà
@@ -127,7 +140,13 @@ int main(int argc, char** argv) {
         image();
         verifier(pareil(g_montees, {101, 302}), "seule la peinture change, le pare-chocs perdu ne revient pas");
         g_montees.clear();
-        verifier(!lecture::ajuster(e, apres), "véhicule parti : rien");
+        verifier(lecture::ajuster(e, apres) == -1 && g_attente.empty(), "le jeu ne dit rien : rien demandé, à revoir");
+        g_montees = {101, 201, 501};
+        verifier(!lecture::ajuster(e, {101, 201}), "une pièce en trop qui ne gêne pas reste");
+        g_montees = {101, 205, 501}, g_support = {205, 501};
+        verifier(lecture::ajuster(e, {101, 201, 501}) == 2, "pare-chocs à changer");
+        image(), g_support = {};
+        verifier(pareil(g_montees, {101, 201, 501}), "ce qu'il portait revient avec le bon");
         g_montees = {101};
         verifier(!lecture::ajuster(e, {}), "aspect inconnu : on n'y touche pas");
     }

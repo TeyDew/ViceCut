@@ -1037,6 +1037,7 @@ inline std::string executer(const std::string& l) {
         return format("%d tenues rendues", n);
     }
     if (o == "studio") return studio::ordre(s);
+    if (o == "aspects") return s >> o, lecture::g_l ? lecture::g_l->direAspects(o == "tout") : "lecteur fermé";  // aspects [tout] : les véhicules du clip qui n'ont pas les pièces ou la plaque de la prise
     if (o == "traceurs") {  // traceurs : combien de véhicules du monde en portent un, et combien des nôtres
         static std::vector<Entite> v(4096);
         uint32_t t[256];

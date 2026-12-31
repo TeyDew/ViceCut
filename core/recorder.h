@@ -736,7 +736,7 @@ struct Enregistreur {
         uint32_t p[256];
         const int n = vh::getVehicleParts ? std::min(vh::getVehicleParts(s.e, p, 256), 256) : 0;
         char plaque[16]{};
-        listes::plaque(s.e, plaque);
+        listes::plaque(s.e, plaque), aspect::apprendre(s.e);
         std::vector<uint8_t> d(20);
         memcpy(d.data(), &s.id, 4), memcpy(d.data() + 4, plaque, 16);
         if (n > 0) d.insert(d.end(), reinterpret_cast<uint8_t*>(p), reinterpret_cast<uint8_t*>(p + n));
@@ -752,7 +752,7 @@ struct Enregistreur {
         const int n = vh::getVehicleParts ? std::min(vh::getVehicleParts(s.e, p, 256), 256) : 0;
         if (n <= 0) return;
         char plaque[16]{};
-        listes::plaque(s.e, plaque);
+        listes::plaque(s.e, plaque), aspect::apprendre(s.e);
         if (!s.aspectDe.relire({p, p + n}, plaque, t)) return;
         const float de = float(s.aspectDe.vuesDe);
         std::vector<uint8_t> d(24 + s.aspectDe.gardees.size() * 4);
