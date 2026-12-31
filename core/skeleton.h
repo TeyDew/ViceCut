@@ -183,6 +183,33 @@ inline int piece(const Entite& e, uint32_t nom) {
     }
     return -1;
 }
+/// Le bout du canon d'une arme telle qu'elle est faite, dans son repère : celui de sa pièce AAP_Muzzle ou AAP_Suppressor, sinon celui du canon lui-même.
+inline bool boutDuCanon(const Entite& e, float (&bout)[3]) {
+    constexpr uint32_t BOUCHE = 0xC1E8985B, CANON = 0x7A7963D8;
+    __try {
+        Vue v;
+        if (!pret() || !ouvrir(tout(e), v)) return false;
+        bool la = false, bouche = false;
+        for (int i = 0, b = 0; i < v.parties; i++) {
+            auto p = *reinterpret_cast<uint8_t**>(v.s + 0x18 + 8 * size_t(i));
+            auto os = *reinterpret_cast<uint8_t**>(p + 0x28);
+            const int n = *reinterpret_cast<uint16_t*>(p + 0x6C);
+            for (int k = 0; os && k < n; k++) {
+                const uint32_t nom = *reinterpret_cast<uint32_t*>(os + 0x50 * size_t(k) + 0x1C);
+                const int j = v.place[b + k];
+                if ((nom != BOUCHE && (nom != CANON || bouche)) || j < 0 || j >= v.places) continue;
+                const Pose48& o = v.objet[j];
+                if (!(o.p[0] > 0 && o.p[0] < 2 && std::fabs(o.p[1]) < 0.5f && std::fabs(o.p[2]) < 0.5f)) continue;  // le jeu ne l'a pas encore posée
+                if (la && (nom == CANON || bouche) && o.p[0] <= bout[0]) continue;  // un cache-flamme, puis un silencieux : le plus loin
+                memcpy(bout, o.p, sizeof bout), la = true, bouche |= nom == BOUCHE;
+            }
+            b += n;
+        }
+        return la;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 /// Labo : combien de places a son tableau de poses ; bien moins que d'os quand le jeu l'a allégé.
 inline int places(const Entite& e) {
     __try {

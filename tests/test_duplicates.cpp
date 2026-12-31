@@ -186,9 +186,39 @@ int main() {
             for (float t = x.nait; t < x.nait + 0.09f; t += 0.007f) {
                 const vfx::Repere arme = surLui(Q, Q.pistes[1], t, {VITE * t}, {}), r = vfx::hors(x.ou.front().v, &arme);
                 bon &= std::fabs(arme.m[12] - VITE * t - 0.3f) < 0.002f && std::fabs(r.m[12] - VITE * t - 0.674f) < 0.002f && std::fabs(r.m[14] - 0.462f) < 0.002f;
+                // L'arme refaite a un canon plus long que la vraie : la flamme sort du bout de celui que l'on voit.
+                const float bout[3]{0.511f, 0, 0.062f};
+                vfx::Repere long_ = arme;
+                auBout(long_, x.ou.front().v.p, bout);
+                const vfx::Repere f = vfx::hors(x.ou.front().v, &long_);
+                bon &= x.flamme && std::fabs(f.m[12] - VITE * t - 0.811f) < 0.002f && std::fabs(f.m[13]) < 0.002f && std::fabs(f.m[14] - 0.462f) < 0.002f;
             }
         }
         verifier(bon && vue, gardees ? "une vraie flamme suit l'arme de celui qui court" : "une flamme posee suit l'arme de celui qui court");
+    }
+    // Une arme dont on ne connaît pas le canon, tournée vers le nord, qui ne tire qu'une fois : sa flamme la suit aussi, dans son axe ; sa douille reste où part la balle.
+    // Si l'arme connue à cet instant est loin de la balle ou vise ailleurs, c'est sa jumelle qui a tiré : la flamme reste où part la balle.
+    for (const auto& [cote, tourne] : {std::pair{0.f, 0.f}, {0.6f, 0.f}, {0.f, 0.75f}}) {
+        const bool sienne = cote == 0 && tourne == 0;
+        Prise Q;
+        Q.duree = 5, Q.avecEffets = true;
+        Piste q, w;
+        q.genre = prise::Ped, q.fin = 5, q.id = 1, q.cles.push_back(Cle{0, {0, 0, 0}, {0, 0, 0}});
+        w.genre = prise::Objet, w.fin = 5, w.id = 2, w.arme = 0xD20C3144, w.porteurArme = 0, w.nomsArme.push_back({0, w.arme}), w.cles.push_back(Cle{0, {4 + cote, 7, 1}, {0, 0, 1.5707963f + tourne}});
+        Q.parId[1] = 0, Q.pistes.push_back(q), Q.pistes.push_back(w);
+        tirs::BlocTir b{};
+        b.id = 1, b.genre = tirs::BALLE, b.arme = w.arme, b.a[0] = 4, b.a[1] = 7.3f, b.a[2] = 1.05f, b.b[0] = 4, b.b[1] = 50, b.b[2] = 1.05f;
+        Q.tirs.push_back({2, b});
+        ejecter(Q);
+        bool bon = Q.particules.size() == 2;
+        for (const vfx::Effet& x : Q.particules) {
+            const auto& r = x.ou.front().v;
+            const bool flamme = x.effet == vfx::joaat("weap_muz_rifle");
+            bon &= x.flamme == (flamme && sienne) && x.arme == (flamme && sienne ? 1 : -1);
+            if (flamme && !sienne) bon &= std::fabs(r.p[0] - 4) < 0.002f && std::fabs(r.p[1] - 7.3f) < 0.002f && r.a[1] > 32000;
+            else if (flamme) bon &= std::fabs(r.p[0] - 0.3f) < 0.002f && std::fabs(r.p[1]) < 0.002f && std::fabs(r.p[2] - 0.05f) < 0.002f && r.a[0] > 32000;
+        }
+        verifier(bon, sienne ? "une arme au canon inconnu : sa flamme la suit" : "une autre arme que celle du tir : la flamme reste au depart de la balle");
     }
     // L'arme d'un policier, ramassée par le joueur à 6 s : une piste pour chacun, et les autres gardent leur rang.
     {

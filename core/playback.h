@@ -1402,15 +1402,24 @@ inline std::pair<int, int> ejecter(Prise& P) {
         const auto poser = [&](uint32_t effet, float quand_, float recul, float cote, float montee) {
             vfx::Repere m;
             vfx::Repere w{};
-            if (bout != bouts.end()) {
+            float ici[3]{};
+            bool dessus = bout != bouts.end();
+            if (dessus || (arme >= 0 && recul <= 0)) {
                 Vec o, t;
                 placeEn(P.pistes[size_t(arme)], quand_, o, t);
                 w = vfx::repere(o, t);
-                const float x = recul > 0 ? (q->bout > 0 ? q->bout : bout->second.first) - recul : bout->second.first;
+                if (dessus) ici[0] = bout->second.first, ici[2] = bout->second.second;
+                else {  // canon inconnu : elle ne suit l'arme que si la balle en sort bien, un tireur a parfois la même deux fois
+                    for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) ici[k] += (b.a[j] - w.m[12 + j]) * w.m[k * 4 + j];
+                    dessus = ici[0] > 0 && ici[0] < 1 && std::fabs(ici[1]) < 0.15f && std::fabs(ici[2]) < 0.2f && d[0] * w.m[0] + d[1] * w.m[1] + d[2] * w.m[2] > 0.94f;
+                }
+            }
+            if (dessus) {
+                const float x = recul > 0 && q->bout > 0 ? q->bout - recul : ici[0] - recul;
                 if (recul > 0) montee = montee > 0.6f ? 0.707f : 0, cote = montee > 0 ? 0.707f : 1.f; else montee = 0, cote = -1;  // les pistolets et les AK les jettent en biais, les autres à plat
                 for (int k = 0; k < 3; k++) {
                     m.m[k] = w.m[k], m.m[4 + k] = montee * w.m[8 + k] - cote * w.m[4 + k], m.m[8 + k] = -cote * w.m[8 + k] - montee * w.m[4 + k];
-                    m.m[12 + k] = w.m[12 + k] + x * w.m[k] + bout->second.second * w.m[8 + k];
+                    m.m[12 + k] = w.m[12 + k] + x * w.m[k] + ici[1] * w.m[4 + k] + ici[2] * w.m[8 + k];
                 }
             } else for (int k = 0; k < 3; k++) {
                 m.m[k] = d[k], m.m[4 + k] = cote * droite[k] + montee * haut[k], m.m[8 + k] = montee * droite[k] - cote * haut[k];
@@ -1422,15 +1431,15 @@ inline std::pair<int, int> ejecter(Prise& P) {
             const uint32_t rien = 0xFFFFFFFF;  // comme le jeu les donne aux siennes
             e.facteurs[0] = e.facteurs[1] = 1, memcpy(&e.facteurs[2], &rien, 4), e.facteurs[3] = 100, e.sol = 0xFFFF;
             for (float& x : e.teinte) x = 1;
-            e.ou = vfx::dans(m.m, bout != bouts.end() ? &w : nullptr), e.dedans = vfx::dans(vfx::repere(Vec{}, Vec{}).m, nullptr);
-            neuves.emplace_back(e, quand_), neuves.back().meurt = quand_ + 0.1f, neuves.back().arme = bout != bouts.end() ? arme : -1;  // comme les vraies
+            e.ou = vfx::dans(m.m, dessus ? &w : nullptr), e.dedans = vfx::dans(vfx::repere(Vec{}, Vec{}).m, nullptr);
+            neuves.emplace_back(e, quand_), neuves.back().meurt = quand_ + 0.1f, neuves.back().arme = dessus ? arme : -1;  // comme les vraies
         };
         if (!la) poser(q->effet, quand + 0.045f, q->recul, std::sqrt(1 - q->montee * q->montee), q->montee), douilles++;
         if (!P.avecFlammes) poser(q->flamme, quand, 0, -0.976f, -0.218f), flammes++;
     }
     // Les vraies aussi suivent l'arme à chaque image, là où la prise l'a lue : une image derrière la main.
-    std::unordered_set<uint32_t> noms;
-    for (const auto& [quand, b] : P.tirs) if (const Douille* q = douilleDe(b.arme)) noms.insert(q->flamme), noms.insert(q->effet);
+    std::unordered_set<uint32_t> noms, feux;
+    for (const auto& [quand, b] : P.tirs) if (const Douille* q = douilleDe(b.arme)) feux.insert(q->flamme), noms.insert(q->flamme), noms.insert(q->effet);
     noms.erase(0);
     for (vfx::Effet& e : P.particules) {
         if (e.arme >= 0 || !noms.contains(e.effet)) continue;
@@ -1452,6 +1461,7 @@ inline std::pair<int, int> ejecter(Prise& P) {
         }
     }
     P.particules.insert(P.particules.end(), std::make_move_iterator(neuves.begin()), std::make_move_iterator(neuves.end()));
+    for (vfx::Effet& e : P.particules) e.flamme = e.arme >= 0 && feux.contains(e.effet);
     return {douilles, flammes};
 }
 
@@ -3609,6 +3619,10 @@ inline mains::Repere vuDe(const Prise& P, const Piste& p, const Piste& q, float 
     for (int i = 0; i < 4; i++) a.q[i] += (s * b.q[i] - a.q[i]) * f, n += a.q[i] * a.q[i];
     for (float& i : a.q) i /= std::sqrt(n);
     return a;
+}
+/// L'arme refaite n'a pas toujours les pièces de la vraie, et son canon peut être plus long : la flamme, qui en sortait en ICI, passe au BOUT de celui que l'on voit.
+inline void auBout(vfx::Repere& r, const float* ici, const float* bout) {
+    for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) r.m[12 + k] += (bout[j] - ici[j]) * r.m[j * 4 + k];
 }
 /// Une arme là où on la voit : dans la main ou le dos de celui qui la porte, pas à sa propre trace, qui traîne d'une image derrière lui.
 inline vfx::Repere surLui(const Prise& P, const Piste& arme, float x, Vec o, Vec r) {
@@ -9453,6 +9467,12 @@ struct Lecteur {
             const Piste* p = sur >= 0 ? &P->pistes[size_t(sur)] : nullptr;
             const bool absent = g_cachees >> e.couche & 1 || (p && (p->joue < 0 || !acteurs[size_t(p->joue)].e || p->ecartee || (p->neuve && neuve::casse(e.effet))));
             if (absent && e.vie.phase == vfx::Vie::Absente) continue;
+            float bout[3];
+            int vu = -1;
+            const auto canon = [&] {  // lu une fois par image, et seulement pour une flamme qui brûle
+                if (vu < 0) vu = arme->joue >= 0 && acteurs[size_t(arme->joue)].piste == e.arme && acteurs[size_t(arme->joue)].e && squelette::boutDuCanon(acteurs[size_t(arme->joue)].e, bout);
+                return vu > 0;
+            };
             la &= vfx::vivre(tab, e.vie, e.nait, e.meurt, e.net, !e.sansFin, y, absent ? -1e6f : tv, [&](float u, uint32_t tour) {
                 vfx::Repere r;
                 Vec o, w;
@@ -9460,6 +9480,7 @@ struct Lecteur {
                 if (arme && arme->porteur < 0) placeA(*p, u, o, w), r = surLui(*P, *arme, u, o, w);
                 else if (arme) placeA(*arme, u, o, w), r = vfx::repere(o, w);  // posée dans une voiture : elle la suit
                 else if (p) placeEn(*p, u, o, w), r = vfx::repere(o, w);
+                if (e.flamme && !e.ou.empty() && canon()) auBout(r, e.ou.front().v.p, bout);
                 return vfx::toucher(1, i, tour, e.effet, !e.sansFin, e.a(u, p || arme ? &r : nullptr), neuf);
             }, duree);
             effetsLa += e.vie.phase == vfx::Vie::La;
