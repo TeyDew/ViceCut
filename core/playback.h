@@ -6208,12 +6208,14 @@ struct Lecteur {
         // La même limite que laisserAller : avec une autre, l'un reprenait ce que l'autre rendait, vingt fois par seconde.
         const int limite = std::max(1, std::min(permis_[1], VOITURES) - FIBRES - 8);
         for (size_t i = 0; i < std::min<size_t>(v.size(), 4); i++) {
-            if (tenus >= limite) {
+            const bool juste = serre(AISE + 8);  // un peu plus que soulager, qui le rendrait aussitôt : un contre un seulement
+            if (serre(LIBRES)) break;
+            if (tenus >= limite || juste) {
                 Acteur* q = aLaisser(1, bientot);
                 if (!q || d(*q) < v[i].first + 25) break;  // personne de nettement plus loin
                 laisser(*q), tenus--;
             }
-            if (serre(AISE + 8) || (detailsMax && details_ > detailsMax - GARDE)) break;  // un peu plus que soulager, qui le rendrait aussitôt
+            if (detailsMax && details_ > detailsMax - GARDE) break;
             tenus += reprendre(*v[i].second);
         }
     }

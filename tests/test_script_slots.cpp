@@ -181,6 +181,22 @@ int main() {
     verifier(!monde[12].la && l.enTrop.empty(), "il part aussi");
     oubli = false;
 
+    // La caméra s'approche d'un véhicule rendu : repris à la place d'un plus lointain quand la réserve est juste, et sans va-et-vient.
+    l.acteurs.clear(), l.parEntite.clear(), l.enTrop.clear();
+    poser(20, 2, -1), acteur(20, 1, true), poser(21, 2, -1), acteur(21, 1, false), monde[21].mission = true;
+    l.P->cams.resize(1), l.planLa = -3, l.regard = {}, l.permis_[1] = 90, l.crees[1] = 2, l.acteurs[0].p = {20, 0, 0, 0};
+    auto echange = [&](int prises, float loin) {
+        tenues.occupees = prises, l.acteurs[1].p = {loin, 0, 0, 0}, l.echangeA = l.soulageA = 0;
+        l.echanger(), l.soulager();
+        return !l.acteurs[0].rendu;
+    };
+    verifier(!echange(332, 30) && !l.acteurs[1].rendu, "68 places, l'autre est aussi près : rien ne bouge");
+    verifier(!echange(356, 200), "44 places : plus de reprise");
+    monde[21].mission = true, l.acteurs[1].rendu = false;
+    verifier(echange(332, 200) && l.acteurs[1].rendu && tenues.occupees == 332, "68 places, l'autre est loin : un contre un");
+    for (int k = 0; k < 5; k++) echange(tenues.occupees, 200);
+    verifier(!l.acteurs[0].rendu && l.acteurs[1].rendu && tenues.occupees == 332, "et ils ne s'échangent plus ensuite");
+
     // Ce qui presse va plus loin, mais pas jusqu'au bout.
     tenues.occupees = 370, poser(9, 2, -1), poser(10, 2, -1);
     verifier(!prendre(numero(9), L"essai") && prendre(numero(9), L"essai", true), "à 30 places, seul ce qui presse passe");
