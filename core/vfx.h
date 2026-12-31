@@ -196,6 +196,14 @@ inline const uint8_t* recetteDe(uint32_t effet) {
         return g_recette ? g_rang(&rang, effet), g_recette(rang) : nullptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
+/// Le nom d'un effet, s'il est chargé.
+inline std::string nomDe(uint32_t effet) {
+    char nom[64]{};
+    const uint8_t* r = recetteDe(effet);
+    const char* s = nullptr;
+    if (!r || !vh::memRead || !vh::memRead(r + 0x20, &s, sizeof s) || !s || !vh::memRead(s, nom, sizeof nom - 1)) return "?";
+    return nom;
+}
 /// Ce qu'il faut changer dans une recette pour teinter les flammes (CHAUD), ou la fumée.
 inline int aTeinter(const uint8_t* r, bool chaud, Reglage* l, int max) {
     int n = 0;

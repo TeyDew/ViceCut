@@ -1411,7 +1411,7 @@ inline std::string executer(const std::string& l) {
             }
             std::string x = "demandes";
             for (int i = 0; i < 512; i++)
-                if (const uint64_t k = vfx::g_notes[i]) x += format(" | %08x porte %u laissé %u : %d (verdict %d)", uint32_t(k >> 32), uint32_t(k) >> 1, uint32_t(k) & 1, vfx::g_combien[i].load(), vfx::verdict(uint32_t(k >> 32)));
+                if (const uint64_t k = vfx::g_notes[i]) x += format(" | %08x %s porte %u laissé %u : %d (verdict %d)", uint32_t(k >> 32), vfx::nomDe(uint32_t(k >> 32)).c_str(), uint32_t(k) >> 1, uint32_t(k) & 1, vfx::g_combien[i].load(), vfx::verdict(uint32_t(k >> 32)));
             return x;
         }
         if (int q; v == "anciens") return s >> q, vfx::g_anciens = q != 0, format("anciens %d", int(vfx::g_anciens));
