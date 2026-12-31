@@ -149,7 +149,10 @@ __declspec(dllexport) uint64_t* nativeCall() {
     case 0x650F4A03C4C6F56C: g_ret[0] = !g_mains.count(e) || !g_mains[e] || a(2) ? 0 : e == 1000 ? 1205 : e == 1004 ? 1206 : g_strict && g_crees.count(e) ? 1206 : 0; break;  // et son objet
     // Le joueur tire un coup par seconde, 120 ms durant, tant qu'il a son arme. Relu, chaque coup passe par SHOOT_TRIGGER_AT_COORDS.
     case 0x32F80E5ECB9E97D7: g_ret[0] = e == 1000 && g_mains.count(e) && g_mains[e] && GetTickCount64() % 1000 < 120; break;
-    case 0xEAAB194FB3A80D82: g_coups++, g_tirsFautifs += !pedEntier_(e); if (g_strict && e != 1000) for (double d : {300., 1500., 3000.}) g_temoins.push_back({e, g_horloge + d}); g_ret[0] = 1; break;
+    case 0x389F90D37989AB34: case 0xEAAB194FB3A80D82: {
+        const auto qui = g_id == 0x389F90D37989AB34 ? a(7) : e;  // SHOOT_SINGLE_BULLET_BETWEEN_COORDS : son tireur vient après
+        g_coups++, g_tirsFautifs += !pedEntier_(qui); if (g_strict && qui != 1000) for (double d : {300., 1500., 3000.}) g_temoins.push_back({qui, g_horloge + d}); g_ret[0] = 1; break;
+    }
     case 0xAA86B93EC62DDFCE: g_ret[0] = 63; break;
     case 0x1D4867B52FB3052E: g_ret[0] = g_etoiles; break;
     case 0x11DC91E6D75B42D3: g_etoiles = int(a(0)); break;

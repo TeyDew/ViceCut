@@ -9350,7 +9350,7 @@ struct Lecteur {
     }
     long tirsManques = 0, tirsRetenus = 0;
     void tirer(float quand, const tirs::BlocTir& b) {
-        if (b.genre != tirs::BALLE) return;  // une grenade, une roquette : la vraie ferait de vrais dégâts
+        if (b.genre != tirs::BALLE || b.arme == MAINS_NUES) return;  // une grenade, une roquette : la vraie ferait de vrais dégâts
         const auto q = P->parId.find(b.id);
         const int n = q == P->parId.end() ? -1 : P->pistes[size_t(q->second)].joue;
         if (n < 0 || !acteurs[size_t(n)].e) return;
@@ -9361,7 +9361,7 @@ struct Lecteur {
         }
         // Une arme refaite à part n'est pas dans sa main : sans elle, les trous venaient de la prise mais ni les étincelles, ni la poussière. La balle part seule.
         const Entite w = vh::appel<uint32_t>(jeu::GET_PED_CURRENT_HELD_WEAPON, a.e) == b.arme ? vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, a.e, 0) : Entite{};
-        if (!w && !place::g_resoudre) return void(tirsSansArme++);
+        if (!w && !place::g_resoudre) return;
         if (w && !a.munitions && (a.munitions = vh::appel<uint32_t>(jeu::GET_CURRENT_PED_WEAPON_AMMO_TYPE, a.e, w)) != 0) a.balles0 = vh::appel<int>(jeu::GET_PED_AMMO_BY_TYPE, a.e, a.munitions);
         if (w && a.munitions && a.balles0 < 50) vh::appel(jeu::SET_PED_AMMO_BY_TYPE, a.e, a.munitions, 50, RAISON);
         if (w) vh::appel<bool>(jeu::REFILL_AMMO_IN_CURRENT_PED_WEAPON, a.e);
@@ -9379,7 +9379,10 @@ struct Lecteur {
         }
         const Vec vers{b.b[0] + d[0] * k, b.b[1] + d[1] * k, b.b[2] + d[2] * k};
         if (w) vh::appel(jeu::SHOOT_TRIGGER_AT_COORDS, a.e, vers, true, 0.0f, 0, 1.0f);
-        else vh::appel(jeu::SHOOT_SINGLE_BULLET_BETWEEN_COORDS, Vec{de[0], de[1], de[2]}, vers, 0, true, b.arme, a.e, false, -1.0f, true), tirsSansArme++;
+        else {  // celle-ci s'arrête à son arrivée : elle va jusqu'à ce que la vraie a touché, souvent derrière le point visé
+            const float suite = l > 0.1f ? std::max(0.f, ((b.impact[0] - b.b[0]) * d[0] + (b.impact[1] - b.b[1]) * d[1] + (b.impact[2] - b.b[2]) * d[2]) / l) / l : 0;
+            vh::appel(jeu::SHOOT_SINGLE_BULLET_BETWEEN_COORDS, Vec{de[0], de[1], de[2]}, Vec{vers.x + d[0] * suite, vers.y + d[1] * suite, vers.z + d[2] * suite}, 0, true, b.arme, a.e, false, -1.0f, true), tirsSansArme++;
+        }
         dernierTir = GetTickCount64(), tirsLa++;
         a.tireA = vh::appel<int>(jeu::GET_GAME_TIMER), a.garde = true, a.gardeDit = a.allegeDit = false;
         if (P->avecImpacts && !P->tournage) ::rayures::g_sansDecor = 30;
