@@ -2417,7 +2417,7 @@ inline void ordre(const std::string& l) {
 // ---------------------------------------------------------------- les apparitions (plusieurs fibres, même fil que le lecteur)
 struct Demande { int session, piste; uint64_t modele; uint8_t genre; Vec p; float cap; uint32_t tenue; bool doublure = false, epave = false; Entite comme{}; std::vector<uint32_t> pieces{}; std::string plaque{};
                  Entite deja{}; bool neuf = false; uint32_t version = 0, arme = 0; bool rangee = false, enScene = false; std::vector<allure::Piece> porte{};
-                 std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; };  // mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
+                 std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; bool sansTete = false; };  // sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
                  // deja : il est là, à habiller ; neuf : le lecteur ne le connaît pas encore
 struct Livree { int session, piste; Entite e; bool ok; uint64_t modele; uint8_t genre; bool doublure, modeleLa, neuf, complet = false; int manque = 0; bool epave = false; };  // complet : refusé tout de suite, le script tient déjà trop d'acteurs
 /// Une création demandée à ViceHook. Il attend que le jeu dise « fini », 300 images au plus ; parfois le jeu ne le dit jamais
@@ -2815,6 +2815,7 @@ void balayer(Connu connu) {
     }
     std::erase_if(g_sousSol, [&](const SousSol& s) { return m - s.de > 3000; });
 }
+inline std::set<std::pair<int, uint64_t>> g_pasDeTete;  // par lecture : ces objets-là ne tombent d'aucune tête, inutile d'y revenir pour chacun de leurs pareils
 inline bool decoiffer(const Demande& d, Entite& e) {
     struct Compte { Compte() { g_decoiffent++; } ~Compte() { g_decoiffent--; } } compte;
     Entite q{};
@@ -2845,7 +2846,7 @@ inline bool decoiffer(const Demande& d, Entite& e) {
         }
     }
     if (e) vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true), g_chapeaux++;
-    else g_chapeauxRates++;
+    else if (g_chapeauxRates++; d.sansTete && d.session == session) g_pasDeTete.insert({d.session, d.modele});
     g_sousSol.push_back({p, e, GetTickCount64()});  // ses lunettes, sa montre, tombées avec : voir balayer
     g_porteurs.erase(prise::Enregistreur::cle(q));
     supprimer(q);
@@ -2877,7 +2878,8 @@ inline void apparitions() {
         auto annonce = std::make_unique<version::Annonce>(d.modele, p, lot);
         const bool ok = d.genre == prise::Ped      ? vh::spawnPed && vh::spawnPed(d.modele, p, d.cap, &e)
                         : d.genre == prise::Voiture ? vh::spawnVehicle && vh::spawnVehicle(d.modele, p, d.cap, &e)
-                        : d.tete                    ? decoiffer(d, e)
+                        : d.tete && decoiffer(d, e)  ? true
+                        : d.tete && !d.sansTete     ? false
                         : d.arme && forger(d, e)    ? true
                         : d.arme && sansCoque(d)    ? false
                                                     : vh::spawnObject && vh::spawnObject(d.modele, p, &e);
@@ -4340,9 +4342,10 @@ struct Lecteur {
         }
     }
     /// Celui que l'on voyait monter reste visible le temps que le jeu l'asseye : caché quelques images, il clignotait à la portière, et le joueur, lui, ne
-    /// revenait plus. Un nouveau venu, ou celui que le jeu ne veut toujours pas asseoir, attend caché : il serait debout au milieu de la route.
+    /// revenait plus. Un nouveau venu, ou celui que le jeu ne veut toujours pas asseoir, attend caché : il serait debout au milieu de la route. Après un saut
+    /// aussi : il est encore là où il était avant.
     static constexpr long LE_TEMPS_DE_S_ASSEOIR = 12;
-    bool resteVisible(const Acteur& a, const Piste& p) const { return a.montre && (p.joueur || tics - a.assisLe < LE_TEMPS_DE_S_ASSEOIR); }
+    bool resteVisible(const Acteur& a, const Piste& p) const { return a.montre && (p.joueur || (tics - a.assisLe < LE_TEMPS_DE_S_ASSEOIR && tics - ticsSaut > LE_TEMPS_DE_S_ASSEOIR)); }
     static bool passerParVoiture(const Entite& moi);
     static void remontrer(const Entite& e) { vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), vh::appel(jeu::SET_ENTITY_VISIBLE, e, true); }
     /// Un nouveau venu ne se voit qu'une fois que le temps du jeu a coulé un peu : arrivé après l'arrêt, il restait invisible jusqu'à la
@@ -5462,9 +5465,9 @@ struct Lecteur {
             crees[p.genre]++, enVol[p.genre]++, p.demandee = true, p.enScene = false, p.nu = !tenue && porte(p, d).empty() && habillable(p), attendus++, attendusPres += d < PRES * PRES, attendusVus += vu_;
             p.couleDe = coule;
             Demande x{session, i, modele, p.genre, o, r.z, tenue};
-            if (const int chez = p.chapeauDe >= 0 ? p.chapeauDe : p.chapeauComme; chez >= 0 && P->pistes[size_t(chez)].tombes.size()) {
+            if (const int chez = p.chapeauDe >= 0 ? p.chapeauDe : p.chapeauComme; chez >= 0 && P->pistes[size_t(chez)].tombes.size() && (p.chapeauDe >= 0 || ((P->memeJeu || habillable(P->pistes[size_t(chez)])) && !g_pasDeTete.count({session, p.modele})))) {
                 const Piste& q = P->pistes[size_t(chez)];
-                x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0;
+                x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
             x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
@@ -9691,7 +9694,7 @@ struct Lecteur {
                     if (v >= 0 && tics >= a.siegeA) {
                         const bool la = vh::appel<Entite>(jeu::GET_VEHICLE_PED_IS_USING, a.e, false) == acteurs[size_t(v)].e;
                         a.siegeA = tics + (la ? 15 : 4);
-                        if (!la && a.enSiege) a.auto_ = -2;  // il en est tombé
+                        if (!la && a.enSiege) a.auto_ = -2, a.assisLe = tics;  // il en est tombé
                         else if (!la) sieges++, vh::appel(jeu::SET_PED_INTO_VEHICLE, a.e, acteurs[size_t(v)].e, int(q->place));
                         a.enSiege = la;
                     }

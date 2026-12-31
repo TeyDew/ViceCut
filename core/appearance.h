@@ -574,6 +574,7 @@ struct Habilleur {
         const bool ok = mettreTenue(e, t);
         if (t && presse && g_grouper == 1) lacher(t);  // il la porte, elle reste ; le jeu n'en garde qu'environ 130
         else if (t && presse && ok) porter(e, t);
+        else if (t && !ok) lacher(t);  // refusée : personne ne la porte
         else if (t) g_copies.push_back(t);
         return ok;
     }
