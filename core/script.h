@@ -2285,7 +2285,7 @@ inline void prendreLeRythme() {
     static int essais = 0, encore = 0;
     static ULONGLONG prochain = 0;
     // Une ancienne copie du mod peut ne rendre la boucle qu'après coup.
-    if (dit && encore > 0 && GetTickCount64() >= prochain && !film::g_ouvert) {
+    if (dit && encore > 0 && GetTickCount64() >= prochain && !film::g_ouvert && !prise::actif) {
         prochain = GetTickCount64() + 10000;
         if (rythme::accrocher(lecture::module_)) encore = 0, journal(L"au rythme des images du jeu, trouvé après coup");
         else encore--;
@@ -2339,7 +2339,7 @@ inline void principal() {
     while (!arret) {
         battement = GetTickCount64(), tours++;
         prendreLeRythme();
-        cadence::g_secours = rythme::perdu();
+        if (const bool x = rythme::perdu(); cadence::g_secours.exchange(x) != x) video::dire(x ? "rythme 0" : "rythme 1");
         reserves::tic();
         if (const int n = epingles::tic()) journal(L"créations oubliées par ViceHook : " + std::to_wstring(n) + L" épingles rendues au jeu, " + std::to_wstring(epingles::g_libres) + L" places libres");
         if (static bool serre = false; epingles::serre(0) != serre) {

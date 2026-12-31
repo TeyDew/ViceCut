@@ -113,11 +113,23 @@ int main(int n, char** v) {
                 if (n > 1) printf("      %-10s %3.0f : %.4f s par seconde, une image au pire à %4.1f %%, pas au pire x%.2f ; sans le partage %.3f\n", x.nom, ips, b.vitesse, b.pireImage * 100, b.brusque, avant.vitesse);
             }
         printf("-- le script passe : %s (sans le partage, jusqu'à %.2f fois trop vite)\n", s.nom, sans);
+        if (&s != scripts) voir("sans le partage, le jeu allait trop vite", sans > 1.1);
         voir("la vidéo se finit", fini);
         voir("une seconde de jeu par seconde de vidéo", loin < 0.01, "au pire %.4f d'écart", loin);
         voir("le pas ne change jamais d'un coup", brusque < 1.3, "au pire %.2f fois", brusque);
         voir("chaque image vit à peu près le sien", image < s.image, "au pire %.0f %% d'écart", image * 100);
     }
+    double loin = 0, brusque = 0;
+    bool fini = true;
+    for (const int tous : {400, 1500})
+        for (const Flou& x : flous) {
+            cadence::g_rythme = 1;
+            const Bilan b = filmer(60, x.sous, x.ouvert, [&](long i) { const bool s = i / tous % 2; cadence::g_secours = s; return !s || i % 3 == 0; });
+            cadence::mener(-1), cadence::g_secours = false;
+            fini = fini && b.fini, loin = std::max(loin, std::fabs(b.vitesse - 1)), brusque = std::max(brusque, b.brusque);
+        }
+    printf("-- le mode de secours va et vient pendant l'export\n");
+    voir("la vidéo se finit", fini), voir("une seconde de jeu par seconde de vidéo", loin < 0.02, "au pire %.4f d'écart", loin), voir("le pas ne change jamais d'un coup", brusque < 1.3, "au pire %.2f fois", brusque);
     voir("après, le jeu retrouve ses réglages", g_sept[0] == 1 && g_sept[1] == 0.001f && g_plancher == 1.0f / 3000);
     printf(g_rates ? "%d RATES\n" : "tout va bien\n", g_rates);
 #endif

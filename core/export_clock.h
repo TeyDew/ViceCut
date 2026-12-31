@@ -54,7 +54,7 @@ inline void regler(float pas) {
 // arrêter les autres serait plus simple, mais un temps qui s'arrête et repart fait éclater les cheveux et les robes (export_frames.h).
 inline std::atomic<bool> g_secours{false};     // voulu
 inline bool g_partage;                         // en cours
-inline float g_voulu;                          // le pas demandé au dernier passage
+inline float g_voulu, g_vecu;                  // le pas demandé au dernier passage ; celui de la dernière image du jeu
 inline double g_reste, g_borne;                // demandé et pas encore vécu ; au plus
 inline double g_rythme = 1;                    // images du jeu d'un passage à l'autre, en moyenne
 inline int g_vues;                             // depuis le dernier passage
@@ -62,12 +62,12 @@ constexpr float DOUCEUR = 1.25f;               // d'une image du jeu à la suiva
 constexpr double LARGE = 10;                   // en pas
 /// À chaque image du jeu : elle vit le pas réglé, on prépare la suivante.
 inline void partager() {
-    g_reste -= g_pas, g_vues++;
+    g_vecu = g_pas, g_reste -= g_vecu, g_vues++;
     const double pas = g_voulu / g_rythme * std::clamp(1 + g_reste / (LARGE * g_voulu), 0.0, 1.5);
     regler(std::max(1e-6f, std::clamp(float(pas), g_pas / DOUCEUR, g_pas * DOUCEUR)));
 }
 inline void demander(float pas) {
-    if (!std::exchange(g_partage, true)) g_reste = g_borne = g_voulu = 0, g_vues = 0, regler(float(pas / g_rythme));
+    if (!std::exchange(g_partage, true)) g_reste = g_borne = g_voulu = 0, g_vues = 0, regler(g_pas > 0 ? float(g_pas) : float(pas / g_rythme));
     if (g_vues) g_rythme += (std::min(double(g_vues), 3 * g_rythme + 2) - g_rythme) * 0.05, g_reste += pas, g_vues = 0;
     else g_reste += pas - g_voulu;
     g_voulu = pas, g_borne = std::max(LARGE * pas, g_borne * 0.98), g_reste = std::clamp(g_reste, -g_borne, g_borne);
@@ -149,7 +149,9 @@ inline void mener(float pas) {
             g_mini0 = *g_mini, *g_mini = 1e-6f;
         }
         if (g_secours) return demander(pas);
-        g_partage = false, regler(pas);
+        // Au sortir du mode de secours, le pas revient peu à peu lui aussi.
+        const float va = g_partage && g_vecu > 0 ? std::clamp(pas, g_vecu / DOUCEUR, g_vecu * DOUCEUR) : pas;
+        g_partage = va != pas, g_vecu = va, regler(va);
         return;
     }
     if (std::exchange(g_tenus, false)) {

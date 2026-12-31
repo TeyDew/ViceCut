@@ -7,6 +7,7 @@
 //   poses : N poses locales de 48 octets (quaternion, place, échelle), la racine, N poses dans le repère de l'entité,
 //   puis à N*96+0x30 la place (i16) de chaque os, -1 pour un os absent à ce niveau de détail.
 #pragma once
+#include "export_clock.h"
 #include "engine.h"
 #include "transforms.h"
 #include "hooks.h"
@@ -749,6 +750,7 @@ inline std::atomic<int> g_reprises_{0}, g_reprisOs{0};  // combien de fois le je
 inline std::atomic<const void*> g_repris{nullptr};
 inline void __fastcall passe(void* s, void* tampon, void* table) {
     g_dedans++, g_passages++;
+    if (cadence::g_secours) cadence::accorder();  // personne d'autre ne mène la montre du dessin aux images où ViceCut ne passe pas
     if (g_nombre.load(std::memory_order_relaxed)) {
         AcquireSRWLockShared(&g_verrou);
         Voulue* v = g_banques[g_devant].chercher(s);
