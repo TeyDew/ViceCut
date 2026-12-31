@@ -740,6 +740,8 @@ struct Enregistreur {
 
     /// Le jeu ne garde qu'une dizaine de tenues : elles vont au joueur, puis aux premiers servis (les plus proches).
     bool tenuesPleines = false;
+    std::vector<allure::Piece> vetu, vetuVu;  // ce que porte le joueur : tel que gardé en dernier, et au passage d'avant
+    uint32_t vetuDe = 0;
     void garderTenue(Suivi& s) {
         std::vector<uint8_t> d(8);
         const bool joueur = s.e == moi;
@@ -760,7 +762,10 @@ struct Enregistreur {
         }
         blocBrut(Tenue, d);
         // La même chose sans dépendre de la mémoire du jeu : l'article et le lot de chaque pièce, cheveux, ongles et maquillage compris.
-        if (const auto p = allure::pieces(s.e); !p.empty()) garderAllure(s, AllurePieces, p.data(), p.size() * sizeof p[0]);
+        if (const auto p = allure::pieces(s.e); !p.empty()) {
+            garderAllure(s, AllurePieces, p.data(), p.size() * sizeof p[0]);
+            if (joueur) vetu = p, vetuDe = s.id;
+        }
         if (toute) garderAllure(s, AllureNom, nom.k, 4);
         if (joueur && vh::pedBody) {
             VhCorps c[128];
@@ -1442,6 +1447,12 @@ struct Enregistreur {
             int n = vh::pedsDressed(d, 64);
             for (int i = 0; i < n && i < 64; i++)
                 if (suivis.count(cle(d[i]))) aVetir.push_front(cle(d[i]));
+        }
+        // Le jeu ne dit pas tout : il ôte sans un mot la sangle d'une arme reprise en main.
+        if (const auto it = suivis.find(cle(moi)); it != suivis.end() && it->second.id == vetuDe) {
+            std::vector<allure::Piece> p = allure::pieces(moi);
+            if (!p.empty() && p != vetu && p == vetuVu) garderAllure(it->second, AllurePieces, p.data(), p.size() * sizeof p[0]), vetu = p;
+            vetuVu = std::move(p);
         }
         for (int n = 0; n < 2 && !aDecrire.empty(); aDecrire.pop_front())
             if (auto it = suivis.find(aDecrire.front()); it != suivis.end()) garderPieces(it->second), n++;

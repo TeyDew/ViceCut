@@ -253,6 +253,38 @@ int main() {
         const auto est = [](const auto& x, float de, float a) { return std::fabs(x.first - de) < 0.001f && std::fabs(x.second - a) < 0.001f; };
         verifier(v.size() == 2 && est(v[0], 10.4f, 11) && est(v[1], 20.5f, 21.3f), "une arme n'a plus de chargeur pendant la recharge");
     }
+    // La sangle d'une arme : la prise en note la mise, son corps seul dit qu'elle s'en va.
+    {
+        const auto personne = [](bool joueur) {
+            Piste q;
+            q.genre = prise::Ped, q.joueur = true, q.copie = !joueur, q.fin = 60;
+            std::vector<squelette::Partie> sans(4), avec(5);
+            for (uint32_t i = 0; i < 5; i++) { if (i < 4) sans[i].marque = 10 + i; avec[i].marque = i < 4 ? 10 + i : OS_SANGLE; }
+            q.formes = {sans, avec};
+            for (const auto& [t, f] : {std::pair{0.f, 0}, {5.03f, 1}, {9.f, 0}, {20.02f, 1}}) { RefPose r{}; r.t = t, r.forme = f; q.poses.push_back(r); }
+            const std::vector<allure::Piece> nu{{1, 7}, {2, 7}}, sangle{{1, 7}, {2, 7}, {SANGLE, 7}};
+            q.tenues = {{0.02f, nu}, {5.f, sangle}, {20.f, sangle}};
+            return q;
+        };
+        Prise Q;
+        Q.duree = 60;
+        Q.pistes = {personne(true), personne(false), personne(true), personne(true), personne(true)};
+        Q.pistes[4].tenues = {{0.02f, {{1, 7}}}, {5.f, {{1, 7}, {99, 7}}}, {9.05f, {{1, 7}}}, {20.f, {{1, 7}, {99, 7}}}};
+        for (auto& [t, v] : Q.pistes[2].tenues) for (auto& p : v) if (p.objet == SANGLE) p.objet = 99;  // celle d'un autre personnage, que l'on ne connaît pas
+        for (int i : {2, 4}) for (auto& f : Q.pistes[size_t(i)].formes) for (auto& p : f) if (p.marque == OS_SANGLE) p.marque = 77;
+        Q.pistes[3].poses.resize(1);
+        sangler(Q), muer(Q);
+        for (int i : {0, 2}) {
+            const auto& t = Q.pistes[size_t(i)].tenues;
+            const auto est = [&](size_t k, float x, size_t n) { return std::fabs(t[k].first - x) < 0.001f && t[k].second.size() == n; };
+            verifier(t.size() == 4 && est(0, 0.02f, 2) && est(1, 5.03f, 3) && est(2, 9, 2) && est(3, 20.02f, 3) && Q.pistes[size_t(i)].sangles.size() == 1, i ? "une sangle inconnue se reconnait a sa mise" : "la sangle s'en va avec l'arme prise en main");
+        }
+        Piste& c = Q.pistes[1];
+        c.joueur = false, muer(c);  // à l'ouverture : un autre tient déjà le rôle
+        verifier(tenueA(c, 6).size() == 3 && tenueA(c, 10).size() == 2 && tenueA(c, 21).size() == 3, "sur une copie du joueur aussi");
+        verifier(Q.pistes[4].sangles.empty() && Q.pistes[4].tenues.size() == 4, "une veste mise puis otee n'est pas une sangle");
+        verifier(Q.pistes[3].tenues.size() == 3 && Q.pistes[3].sangles.empty(), "sans corps qui change, la tenue reste celle de la prise");
+    }
     printf("%d ECHEC\n", rates);
     fflush(stdout), ExitProcess(UINT(rates));  // sans défaire le lecteur : il n'a pas de jeu
 }

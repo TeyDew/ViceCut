@@ -221,6 +221,7 @@ struct Piste {
     struct Tombe { uint32_t marque; float t; int objet; };
     struct Mue { float t; std::vector<allure::Piece> sans, plus; };  // ce qu'il a perdu et gagné depuis sa première tenue, jusqu'à la suivante
     std::vector<Mue> mues;
+    std::vector<allure::Piece> sangles;                // les pièces de sa tenue qui vont et viennent avec son arme rangée (sangler)
     std::vector<Tombe> tombes;
     std::vector<float> mainsVides;                     // un personnage : quand il n'a plus rien en main
     std::vector<std::pair<float, int>> enMain;         // et l'objet qu'il tient depuis tel instant ; -1 : rien (voir manier)
@@ -767,54 +768,113 @@ inline void chapeaux(Prise& P) {
                 if (const Piste& q = P.pistes[size_t(j)]; q.chapeauDe >= 0 && q.modele == o.modele && std::fabs(q.debut - o.debut) < mieux) mieux = std::fabs(q.debut - o.debut), o.chapeauComme = q.chapeauDe;
     }
 }
+/// La sangle d'une arme est une pièce de la tenue : le jeu la met un tiers de seconde après l'arme dans le dos, et l'ôte quand il la reprend en main. Jusqu'à la 0.6.0,
+/// la prise n'en voyait que la mise ; les os du corps, notés à chaque image, disent les deux.
+constexpr uint32_t SANGLE = 0xC23382AA, OS_SANGLE = 0x11D35478;
+inline void sangler(Prise& P) {
+    using Tenue = std::vector<allure::Piece>;
+    const auto moins = [](const Tenue& a, const Tenue& b) { return allure::Habilleur::manquent(a, b); };
+    for (Piste& p : P.pistes) {
+        if (p.genre != prise::Ped || !(p.joueur || p.copie) || p.tenues.empty()) continue;
+        std::vector<std::pair<float, int>> corps;
+        for (const RefPose& r : p.poses)
+            if (r.forme >= 0 && p.formes[size_t(r.forme)].size() >= 4 && (corps.empty() || corps.back().second != r.forme)) corps.push_back({r.t, r.forme});
+        if (corps.size() < 2) continue;
+        const auto a = [&](int forme, uint32_t marque) { const auto& f = p.formes[size_t(forme)]; return std::any_of(f.begin(), f.end(), [&](const auto& q) { return q.marque == marque; }); };
+        std::vector<std::pair<uint32_t, allure::Piece>> liens;
+        const auto lier = [&](uint32_t marque, const allure::Piece& q) {
+            if (std::none_of(liens.begin(), liens.end(), [&](const auto& l) { return l.first == marque || l.second == q; })) liens.push_back({marque, q});
+        };
+        const auto portee = [&](uint32_t marque) { return std::any_of(corps.begin(), corps.end(), [&](const auto& c) { return a(c.second, marque); }); };
+        // Partie sans que la prise le note : un vêtement, lui, change la tenue.
+        const auto sansUnMot = [&](uint32_t marque) {
+            for (size_t c = 1; c < corps.size(); c++)
+                if (a(corps[c - 1].second, marque) && !a(corps[c].second, marque) && std::none_of(p.tenues.begin(), p.tenues.end(), [&](const auto& x) { return std::fabs(x.first - corps[c].first) < 0.3f; })) return true;
+            return false;
+        };
+        for (const auto& [t, v] : p.tenues) for (const allure::Piece& q : v) if (q.objet == SANGLE && portee(OS_SANGLE)) lier(OS_SANGLE, q);
+        for (size_t k = 1; k < p.tenues.size(); k++) {
+            const Tenue neuves = moins(p.tenues[k].second, p.tenues[k - 1].second);
+            if (neuves.size() != 1 || !moins(p.tenues[k - 1].second, p.tenues[k].second).empty()) continue;
+            for (size_t c = 1; c < corps.size(); c++) {
+                if (std::fabs(corps[c].first - p.tenues[k].first) > 0.15f) continue;
+                std::vector<uint32_t> m;
+                for (const auto& q : p.formes[size_t(corps[c].second)]) if (!a(corps[c - 1].second, q.marque)) m.push_back(q.marque);
+                if (m.size() == 1 && sansUnMot(m[0])) lier(m[0], neuves[0]);
+            }
+        }
+        if (liens.empty()) continue;
+        std::vector<float> quand;
+        for (const auto& c : p.tenues) quand.push_back(c.first);
+        for (const auto& c : corps) if (c.first > quand.front()) quand.push_back(c.first);
+        std::sort(quand.begin(), quand.end());
+        std::vector<std::pair<float, Tenue>> suite;
+        for (float t : quand) {
+            const Tenue* v = &p.tenues.front().second;
+            for (const auto& c : p.tenues) if (c.first <= t) v = &c.second;
+            int forme = corps.front().second;
+            for (const auto& c : corps) if (c.first <= t) forme = c.second;
+            Tenue n = *v;
+            for (const auto& [marque, q] : liens) {
+                std::erase(n, q);
+                if (a(forme, marque)) n.push_back(q);
+            }
+            if (suite.empty() || !moins(n, suite.back().second).empty() || !moins(suite.back().second, n).empty()) suite.push_back({t, std::move(n)});
+        }
+        p.tenues = std::move(suite);
+        for (const auto& l : liens) p.sangles.push_back(l.second);
+    }
+}
 /// Ce que quelqu'un perd en route. Pour le jeu, une tête emportée par une balle, une casquette et des lunettes qui tombent sont des pièces de sa tenue qui s'en vont,
 /// et le moignon, une pièce de plus. La prise les avait toutes, mais la relecture ne remettait que la première tenue : le décapité gardait sa tête, et le policier sa
 /// casquette en plus de celle qui roulait par terre.
 /// La tenue n'est relue que de temps en temps, jusqu'à dix secondes après : l'instant exact est celui où l'objet naît par terre, ou celui où son corps change de forme.
-inline void muer(Prise& P) {
-    for (Piste& p : P.pistes) {
-        if (p.genre != prise::Ped || p.joueur || p.sansLot || p.tenues.size() < 2) continue;
-        std::vector<std::pair<float, uint32_t>> formes;  // les pièces qui s'en vont, d'après son corps
-        int avant = -1;
-        for (const RefPose& r : p.poses) {
-            if (r.forme < 0 || p.formes[size_t(r.forme)].size() < 4 || r.forme == avant) continue;
-            if (avant >= 0) {
-                std::vector<uint32_t> la;
-                for (const auto& q : p.formes[size_t(r.forme)]) la.push_back(q.marque);
-                for (const auto& q : p.formes[size_t(avant)]) {
-                    const auto it = std::find(la.begin(), la.end(), q.marque);
-                    if (it != la.end()) la.erase(it); else formes.push_back({r.t, q.marque});
-                }
+inline void muer(Piste& p) {
+    p.mues.clear();
+    if (p.genre != prise::Ped || p.sansLot || p.tenues.size() < 2) return;
+    std::vector<std::pair<float, uint32_t>> formes;  // les pièces qui s'en vont, d'après son corps
+    int avant = -1;
+    for (const RefPose& r : p.poses) {
+        if (r.forme < 0 || p.formes[size_t(r.forme)].size() < 4 || r.forme == avant) continue;
+        if (avant >= 0) {
+            std::vector<uint32_t> la;
+            for (const auto& q : p.formes[size_t(r.forme)]) la.push_back(q.marque);
+            for (const auto& q : p.formes[size_t(avant)]) {
+                const auto it = std::find(la.begin(), la.end(), q.marque);
+                if (it != la.end()) la.erase(it); else formes.push_back({r.t, q.marque});
             }
-            avant = r.forme;
         }
-        const std::vector<allure::Piece>& debut = p.tenues.front().second;
-        const auto moins = [](const std::vector<allure::Piece>& a, const std::vector<allure::Piece>& b) {
-            std::vector<allure::Piece> v;
-            for (const allure::Piece& q : a) if (std::find(b.begin(), b.end(), q) == b.end()) v.push_back(q);
-            return v;
-        };
-        float dernier = p.debut;
-        for (size_t k = 1; k < p.tenues.size(); k++) {
-            const auto &vieille = p.tenues[k - 1].second, &neuve = p.tenues[k].second;
-            if (vieille.empty() || neuve.empty()) continue;
-            const size_t partent = moins(vieille, neuve).size();
-            if (!partent && moins(neuve, vieille).empty()) continue;  // la même, dans un autre ordre
-            const float tk = p.tenues[k].first;
-            std::vector<float> quand;
-            for (const Piste::Tombe& x : p.tombes) if (x.t > dernier && x.t < tk + 0.2f) quand.push_back(x.t);
-            if (quand.size() != partent) {
-                quand.clear();
-                for (const auto& [x, m] : formes) if (x > dernier && x < tk + 0.2f) quand.push_back(x);
-            }
-            std::sort(quand.begin(), quand.end());
-            float t = tk;
-            if (!quand.empty() && quand.size() == partent) t = std::min(tk, quand.front());
-            else if (!quand.empty() && quand.back() > tk - 1.5f) t = std::min(tk, quand.back());
-            t = std::max(t, dernier + 0.001f), dernier = t;
-            p.mues.push_back({t, moins(debut, neuve), moins(neuve, debut)});
-        }
+        avant = r.forme;
     }
+    const std::vector<allure::Piece>& debut = p.tenues.front().second;
+    const auto moins = [](const std::vector<allure::Piece>& a, const std::vector<allure::Piece>& b) {
+        std::vector<allure::Piece> v;
+        for (const allure::Piece& q : a) if (std::find(b.begin(), b.end(), q) == b.end()) v.push_back(q);
+        return v;
+    };
+    float dernier = p.debut;
+    for (size_t k = 1; k < p.tenues.size(); k++) {
+        const auto &vieille = p.tenues[k - 1].second, &neuve = p.tenues[k].second;
+        if (vieille.empty() || neuve.empty()) continue;
+        const size_t partent = moins(vieille, neuve).size();
+        if (!partent && moins(neuve, vieille).empty()) continue;  // la même, dans un autre ordre
+        const float tk = p.tenues[k].first;
+        std::vector<float> quand;
+        for (const Piste::Tombe& x : p.tombes) if (x.t > dernier && x.t < tk + 0.2f) quand.push_back(x.t);
+        if (quand.size() != partent) {
+            quand.clear();
+            for (const auto& [x, m] : formes) if (x > dernier && x < tk + 0.2f) quand.push_back(x);
+        }
+        std::sort(quand.begin(), quand.end());
+        float t = tk;
+        if (!quand.empty() && quand.size() == partent) t = std::min(tk, quand.front());
+        else if (!quand.empty() && quand.back() > tk - 1.5f) t = std::min(tk, quand.back());
+        t = std::max(t, dernier + 0.001f), dernier = t;
+        p.mues.push_back({t, moins(debut, neuve), moins(neuve, debut)});
+    }
+}
+inline void muer(Prise& P) {
+    for (Piste& p : P.pistes) if (!p.joueur) muer(p);
 }
 /// La tenue de quelqu'un à cet instant.
 inline std::vector<allure::Piece> tenueA(const Piste& p, float t) {
@@ -1760,7 +1820,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
     detacher(*P);
     descendre(*P);
     for (Piste& p : P->pistes) saigner(p);
-    ecarter(*P), lacher(*P), chapeaux(*P), muer(*P);
+    ecarter(*P), lacher(*P), chapeaux(*P), sangler(*P), muer(*P);
     porter(*P);
     conduire(*P);
     const int eclates = P->version >= 7 ? eclater(*P) : 0;
@@ -1882,6 +1942,7 @@ inline void fusionner(Prise& P, Prise& Q, float a, int n) {
         for (auto& [t, q] : p.peds) if (q.voiture) q.voiture += id;
         for (Arrache& m : p.arraches) { if (m.relais >= 0) m.relais += np; m.piste += np, m.t += a, m.sur += a; for (auto& f : m.formes) f.first += a; }
         for (Piste::Tombe& x : p.tombes) x.t += a, x.objet += np;
+        for (Piste::Mue& x : p.mues) x.t += a;
         if (p.eclatDe >= 0) p.eclatDe += np;
         decaler(p.eclats), decaler(p.peds), decaler(p.voitures), decaler(p.saletes), decaler(p.usures), decaler(p.vitrages), decaler(p.chocs), decaler(p.feux), decaler(p.tenues), decaler(p.crasses), decaler(p.taches), decaler(p.nomsArme);
         for (float& x : p.mainsVides) x += a;
@@ -4343,7 +4404,7 @@ struct Lecteur {
         int changes = 0;
         for (Piste& p : P->pistes) {
             if (p.joueur && !role && meme(p.modele, mienne)) { p.acteur = acteurDe(moi, 0, mienne), role = true; continue; }
-            if (p.joueur) p.joueur = false, p.copie = true;
+            if (p.joueur) p.joueur = false, p.copie = true, muer(p);
             if (P->tournage && P->memeJeu && p.e) duClip.insert(cle(p.e));
             if (!P->memeJeu || !p.e || cle(p.e) == cle(moi) || (P->tournage && p.genre != prise::Objet)) continue;
             if (p.genre == prise::Objet && !p.poses.empty() && !p.orpheline && p.eclatDe < 0) continue;  // l'original est resté cassé : il en faut un neuf, dont on plie les os
@@ -5226,7 +5287,8 @@ struct Lecteur {
     ULONGLONG costumeA = 0, couvreA = 0;
     std::vector<allure::Piece> costumeManque, costumeAPart;  // ce qu'il a perdu la dernière fois ; et ce qui ne tient pas dans un bloc (Piste::aPart)
     bool dUnBloc() const { return costumeFois < 5 && (costumeAPart.empty() || !allure::Habilleur::manquent(costumeManque, costumeAPart).empty()); }
-    bool enUnBloc() { return habit.tasser() && (blocA = GetTickCount64(), true); }
+    bool enUnBloc() { return habit.tasser() && (blocA = GetTickCount64(), enBloc = true); }
+    bool enBloc = false;
     ULONGLONG blocA = 0;            // et depuis quand il porte ce bloc
     int costumeFois = 0, couvreFois = 0;  // les essais pour sa tenue, et pour la poser d'un bloc quand le jeu a refusé
     /// La tenue que le joueur portait à cet instant de la prise.
@@ -5238,8 +5300,14 @@ struct Lecteur {
             const int i = std::max(0, int(it - p.tenues.begin()) - 1);
             const Entite e = acteurs[size_t(p.acteur)].e;
             if (i != porteA) {
-                porteA = i, costumeFois = couvreFois = 0, costumeA = couvreA = 0, costumeManque.clear(), costumeAPart.clear();
                 std::vector<allure::Piece> v = p.tenues[size_t(i)].second;
+                // Seule la sangle change : le reste tient déjà d'un bloc, et elle se pose à part.
+                const auto quelleSangle = [&](const std::vector<allure::Piece>& x, const std::vector<allure::Piece>& y) { return allure::Habilleur::manquent(allure::Habilleur::manquent(x, y), p.sangles).empty(); };
+                if (allure::liste(e) == 1) enBloc = true;
+                const bool sangle = porteA >= 0 && enBloc && !p.sangles.empty() && habit.e == e && (!habit.occupe() || costumeAPart == p.sangles) && quelleSangle(v, habit.veut) && quelleSangle(habit.veut, v);
+                porteA = i, costumeFois = couvreFois = 0, costumeA = couvreA = 0, costumeManque.clear();
+                if (sangle) costumeAPart = p.sangles;
+                else costumeAPart.clear(), enBloc = false;
                 if (p.sansLot) {  // les lots des mêmes pièces, sinon le plus courant : presque toutes ses affaires viennent du même
                     habit.lots = g_moi.lots;
                     const uint32_t courant = habit.lots.empty() ? 0 : habit.lots[0];
@@ -5249,7 +5317,7 @@ struct Lecteur {
                     }
                 }
                 g_moi.dusHabits = true;
-                if (i == 0 && P->memeJeu && p.tenue) habit.entiere(e, v, p.tenue);
+                if (i == 0 && !sangle && P->memeJeu && p.tenue) habit.entiere(e, v, p.tenue);
                 else habit.lancer(e, v);
                 if (vh::pedBodySet) for (const VhCorps& c : p.corps) vh::pedBodySet(e, c.numero, c.valeur);
             }
@@ -5574,7 +5642,7 @@ struct Lecteur {
             (l.epave ? p.demandeeE : l.doublure ? p.demandeeD : p.demandee) = false;
             if (!l.neuf) {  // un acteur d'avant, habillé pour ce rôle
                 if (auto it = parEntite.find(cle(l.e)); it != parEntite.end()) p.acteur = it->second, acteurs[size_t(it->second)].loge = false;
-                p.aPart = l.aPart, p.avantBloc.clear(), p.sorties.clear(), p.recouvre = 0;
+                p.aPart = l.aPart, separer(p, l.e), p.avantBloc.clear(), p.sorties.clear(), p.recouvre = 0;
                 continue;
             }
             if (l.complet) {
@@ -5599,7 +5667,7 @@ struct Lecteur {
             pleins[l.genre] = 0, arrive = GetTickCount64();
             const int k = acteurDe(l.e, l.genre, l.modele);
             (l.epave ? p.epave : l.doublure ? p.doublure : p.acteur) = k;
-            if (!l.epave && !l.doublure) p.aPart = l.aPart, p.avantBloc.clear(), p.sorties.clear(), p.recouvre = 0;
+            if (!l.epave && !l.doublure) p.aPart = l.aPart, separer(p, l.e), p.avantBloc.clear(), p.sorties.clear(), p.recouvre = 0;
             if (P->tournage && l.genre == prise::Voiture) vh::appel(jeu::SET_VEHICLE_IS_CONSIDERED_BY_PLAYER, l.e, false);  // on ne monte pas dans une voiture du clip
             Acteur& a = acteurs[size_t(k)];
             a.horsPrise = a.intrus = false;  // livré en retard, il a pu passer pour un intrus
@@ -6117,7 +6185,7 @@ struct Lecteur {
             if (!p.avantBloc.empty()) {
                 std::vector<allure::Piece> s = allure::Habilleur::manquent(p.avantBloc, t);
                 if (!s.empty() && m - p.blocA < 1500) { p.rattrapeA = m + 200; continue; }  // il les charge peut-être encore
-                if (!s.empty() && s == p.sorties) p.aPart = s;
+                if (!s.empty() && s == p.sorties) p.aPart = s, separer(p, a.e);
                 p.sorties = std::move(s), p.avantBloc.clear();
             }
             if (!p.incomplet) {  // rien ne manque, mais une pièce a été mise à part : le corps se voit au travers
@@ -9795,6 +9863,11 @@ struct Lecteur {
     void rendrePretes(bool toutes) {
         const ULONGLONG m = GetTickCount64();
         std::erase_if(pretes, [&](const Prete& x) { const bool fini = toutes || m - x.vu > 4000; if (fini) allure::plusVouloir(x.k); return fini; });
+    }
+    /// Une copie du joueur, déjà vêtue d'un bloc : sa sangle ira toujours à part.
+    static void separer(Piste& p, const Entite& e) {
+        if (!p.copie || (p.aPart.empty() && allure::liste(e) != 1)) return;
+        for (const allure::Piece& q : allure::Habilleur::manquent(p.sangles, p.aPart)) p.aPart.push_back(q);
     }
     /// Ce qu'il perd à cet instant s'en va, ce qu'il gagne arrive ; en revenant en arrière, l'inverse. Voir muer.
     int muesFaites = 0, muesRendues = 0;
