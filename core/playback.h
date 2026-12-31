@@ -226,7 +226,7 @@ struct Piste {
     bool forgee = false;        // une arme que le jeu refuse de lui donner : refaite à part, à la place exacte de la prise
     std::vector<std::pair<uint64_t, float>> laches;  // les armes qu'il a lâchées : leur modèle, et quand
     int chapeauDe = -1;         // cet objet est le couvre-chef de cette piste
-    int decoiffes = 0;          // combien de fois on l'a demandée à une tête
+    int decoiffes = 0;          // combien de fois aucune tête ne l'a donnée
     int chapeauComme = -1;      // on ne sait pas de qui il est tombé, mais cette piste a perdu le même
     std::vector<Riche> riches;  // (Lecteur::completer)
     int jumeau = -2;            // une autre piste du même corps, vue de près ; -2 : pas encore cherchée
@@ -5316,6 +5316,7 @@ struct Lecteur {
                 crees[l.genre]--, refus++, sansModele += !l.modeleLa;
                 // À l'arrêt, le jeu ne crée plus personne : la demande se perd sans qu'il ait dit non. Comptée comme un refus, elle bannissait un conducteur après douze
                 // arrêts, même devant la caméra, et sa voiture roulait seule.
+                p.decoiffes += p.chapeauDe >= 0;
                 if (!l.epave && !l.doublure && coule - p.couleDe < 4000) { affames++, p.retenter = GetTickCount64() + 300; continue; }
                 (l.epave ? p.essaisE : l.doublure ? p.essaisD : p.essais)++;
                 p.retenter = GetTickCount64() + (1500ull << std::min(p.essais, 4));
@@ -5471,7 +5472,7 @@ struct Lecteur {
             Demande x{session, i, modele, p.genre, o, r.z, tenue};
             if (const int chez = p.chapeauDe >= 0 ? p.chapeauDe : p.chapeauComme; chez >= 0 && P->pistes[size_t(chez)].tombes.size() && (p.chapeauDe >= 0 || ((P->memeJeu || habillable(P->pistes[size_t(chez)])) && !g_pasDeTete.count({session, p.modele})))) {
                 const Piste& q = P->pistes[size_t(chez)];
-                x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0 || p.decoiffes++ > 2;
+                x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0 || p.decoiffes > 2;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
             x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
