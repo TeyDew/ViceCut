@@ -1,6 +1,6 @@
 # ViceCut
 
-**Version 0.6.0 beta**. [Download](../../releases). [Watch the video](https://youtu.be/05ISENOLfZY)
+**Version 0.6.1 beta**. [Download](../../releases). [Watch the video](https://youtu.be/05ISENOLfZY)
 
 [![Watch the ViceCut video on YouTube](docs/video.jpg)](https://youtu.be/05ISENOLfZY)
 
@@ -49,7 +49,7 @@ On the left, the live game while recording. On the right, ViceCut replaying the 
 
 What ViceCut replays today, and what is still missing:
 
-![Done and missing](docs/0.6.0/6-done-and-missing.png)
+![Done and missing](docs/0.6.1/done-and-missing.png)
 
 ## Shots made with ViceCut
 
@@ -67,13 +67,13 @@ What ViceCut replays today, and what is still missing:
 ## Requirements
 
 - A legal copy of GTA VI, Xbox Series version 1.0.2.1
-- The tequila launcher. ViceCut has only been tested with tequila (1.0.0): I don't know if it works with any other launcher
+- The tequila launcher. ViceCut has only been tested with tequila (1.0.0 and 1.1.0): I don't know if it works with any other launcher
 - Windows 11, or Windows 10 with Microsoft's "WebView2 Runtime"
 - ViceHook 0.28.1, already included in the zip
 
 ## Installation
 
-Download `ViceCut-0.6.0-beta.zip` from the [releases](../../releases) page.
+Download `ViceCut-0.6.1-beta.zip` from the [releases](../../releases) page.
 
 1. Back up your save, then close the game.
 2. Open the tequila folder (the one that holds tequila.exe), then its "mods" folder. Create it if it is missing.
@@ -90,7 +90,7 @@ Download `ViceCut-0.6.0-beta.zip` from the [releases](../../releases) page.
 
 **Uninstall**: delete mods\vicecut.dll and the mods\vicecut folder. Careful, it also holds your clips and projects.
 
-**Nothing opens?** Check that the files are directly in "mods", not in a "ViceCut-0.6.0-beta" subfolder. Then check that your antivirus has not blocked a .dll.
+**Nothing opens?** Check that the files are directly in "mods", not in a "ViceCut-0.6.1-beta" subfolder. Then check that your antivirus has not blocked a .dll.
 
 ## Good to know
 
