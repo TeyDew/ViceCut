@@ -492,7 +492,7 @@ const ACTIONS = {
   detourner: () => Cameras.detourner(),
   regardDevant: () => Cameras.regarderDes(null),
   oterRegard: (v) => Cameras.oterRegard(v),
-  piloter: () => Cameras.pret().then((la) => la && Cameras.piloter()),
+  piloter: () => Cameras.demander(() => Cameras.piloter()),
   mettreIci: () => Cameras.mettreIci(),
   pointCamera: () => (porteur() || Cameras).ajouterPoint(),
   memePlace: () => Cameras.memePlace(),
@@ -528,7 +528,13 @@ const ACTIONS = {
   gizmoMode: (v) => Gizmo.changer({ mode: v }),
   gizmoAxes: () => Gizmo.changer({ propre: !Gizmo.propre() }),
   allerPoint(v) { if (Lecture.joue) Lecture.lire(); Cameras.allerPoint(porteur().choisie(), +v); },
-  vueLibre: (v) => (v ? Cameras.pret().then((la) => la && Cameras.entrer()) : Cameras.libre && Cameras.sortir()),
+  vueLibre(v) {
+    if (!v) { Cameras.demande = Cameras.garde = null; if (!Cameras.libre) return; }
+    else if (Cameras.libre) return;
+    if (Lecture.joue) Lecture.lire();
+    if (v) return Cameras.demander(() => Cameras.entrer());
+    Cameras.sortir();
+  },
   selection: () => Scene.selection(),
   voirCameras: () => Cameras.BASCULES.voirCameras(!Cameras.voit()),
   meteo(v) { Monde.mettreMeteo(v); },

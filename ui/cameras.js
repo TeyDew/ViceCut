@@ -132,16 +132,28 @@ const Cameras = {
     return false;
   },
 
+  demande: null,     // la vue demandée pendant que le clip s'ouvre ; tout autre choix l'annule
+  demander(f) { const q = this.demande = {}; return this.pret().then((la) => { if (this.demande === q) { this.demande = null; if (la) f(); } }); },
+
   // ---------------------------------------------------------------- la vue libre
   dire(o) { this.ordreA = performance.now(); Lecture.dire(o); },
   entrer() {
     if (this.libre) return true;
+    this.garde = null;
     if (!Lecture.jeu?.prete) { annoncer(FILM.morceaux.length ? 'Le clip s’ouvre encore : attends qu’il soit prêt.' : 'Pose d’abord un clip dans le film.'); return false; }
     this.libre = true; this.dire('libre 1 neuve'); this.regler(); this.maj();  // droite, sans zoom ni flou, d'où que l'on parte
     return true;
   },
+  garde: null,       // d'où l'on regardait quand le même clip se rouvre (une piste ajoutée, cachée ou retirée)
+  retenir() { const v = this.vue; this.garde = this.libre && !this.pilote && v?.plan === -3 ? { ...v } : null; },
+  retrouver() {
+    const v = this.garde; this.garde = null;
+    if (!v || this.libre || S.nue || S.rendu || !Lecture.jeu?.prete) return;
+    this.libre = true; this.dire(`libre 1 ${[...v.p, ...v.r, v.champ].map((x) => +x.toFixed(5)).join(' ')}`); this.regler(); this.maj();
+  },
   /** L'image du film revient. */
   sortir() {
+    this.demande = this.garde = null;
     if (this.pilote) this.noter(true);
     this.dire('piloter'); this.dire('libre 0');
     this.quitter(); this.regler();
@@ -322,8 +334,9 @@ const Cameras = {
     annoncer(place ? `${c.nom} remplace ${ancienne.nom === c.nom ? 'l’ancienne' : ancienne.nom}.` : ancienne ? `${c.nom} prend la suite de ${ancienne.nom} à partir d’ici.` : `${c.nom} posée là d’où tu regardes, à partir de la tête de lecture.`, 'bien');
   },
   /** Autre chose est choisi. */
-  lacher() { if (this.cueille) this.cueillir(null); if (this.pilote) this.sortir(); S.camera = S.lumiere = S.vfx = S.couche = S.son = null; },
+  lacher() { this.demande = null; if (this.cueille) this.cueillir(null); if (this.pilote) this.sortir(); S.camera = S.lumiere = S.vfx = S.couche = S.son = null; },
   choisir(id) {
+    this.demande = null;
     if (id && Scene.montre) Scene.montrer(null);
     if (this.pilote && this.pilote !== id) this.sortir();
     if (this.cueille) this.cueillir(null);
@@ -684,7 +697,7 @@ const Cameras = {
     if (!b) return;
     const c = this.choisie(), voit = this.voit(), bt = (ic, nom, act, titre = nom, plus_ = '') => `<button class="bt ${plus_}" data-act="${act}" title="${titre}">${icone(ic, 16)}<span>${nom}</span></button>`;
     b.hidden = !FILM.morceaux.length || !Lecture.demandee;
-    b.innerHTML = `<div class="segments" role="group" aria-label="Ce que montre l’image">${[['', 'Film'], ['1', 'Vue libre']].map(([v, n]) => `<button class="${!!v === this.libre ? 'actif' : ''}" aria-pressed="${!!v === this.libre}" data-act="vueLibre" data-valeur="${v}" title="${v ? 'Te promener dans la scène sans toucher aux caméras (V)' : 'Ce que montre le film'}">${n}</button>`).join('')}</div>
+    const html = `<div class="segments" role="group" aria-label="Ce que montre l’image">${[['', 'Film'], ['1', 'Vue libre']].map(([v, n]) => `<button class="${!!v === this.libre ? 'actif' : ''}" aria-pressed="${!!v === this.libre}" data-act="vueLibre" data-valeur="${v}" title="${v ? 'Te promener dans la scène sans toucher aux caméras (V)' : 'Ce que montre le film'}">${n}</button>`).join('')}</div>
       <button class="bt nu ${voit ? 'actif' : ''}" aria-pressed="${voit}" data-act="voirCameras" title="${voit ? 'Cacher les caméras dans l’image' : 'Voir les caméras, leurs noms, leurs angles et leurs trajectoires'}" aria-label="Voir les caméras dans l’image">${icone('oeil')}</button>
       ${bt('pointer', 'Sélection', 'selection', 'Cliquer dans l’image sur une voiture, un personnage ou un objet pour le choisir (S). Recliquer au même endroit : ce qui est derrière', S.selection ? 'choix' : '').replace('<button', `<button aria-pressed="${!!S.selection}"`)}
       ${Gizmo.barre()}
@@ -693,6 +706,7 @@ const Cameras = {
           : c && this.dedans(c) ? bt('deplacer', 'Piloter', 'piloter', 'Te mettre à la place de cette caméra pour la déplacer') : ''}
       ${this.libre && Lumieres.choisie() ? bt('lumiere', `${echapper(Lumieres.choisie().nom)} ici`, 'lumiereIci', 'Mettre la lumière choisie là d’où tu regardes') : ''}
       ${Vfx.choisie() ? bt('viseur', `${echapper(Vfx.choisie().nom)} ici`, 'vfxIci', 'Poser le VFX choisi sur ce que tu regardes, au milieu de l’image') : ''}`;
+    if (b.html !== html) b.innerHTML = b.html = html;  // refaite pendant un clic, elle l'annulait : la lecture la redemande sans cesse
     $('#image').classList.toggle('vol', this.libre); $('#image').classList.toggle('pointe', Scene.pointe());
   },
   /** Les touches de la vue libre, comme elles sont écrites sur le clavier. */
@@ -811,7 +825,7 @@ const Cameras = {
     // Dans l'image : choisir une caméra, la tirer, ou regarder autour.
     addEventListener('pointerdown', (ev) => {
       const im = $('#image');
-      if (!im || !im.contains(ev.target) || ev.target.closest('button, input, .vue-barre') || ev.button === 1 || S.menu || S.feuille || S.nue || S.rendu) return;
+      if (!im || !im.contains(ev.target) || ev.target.closest('button, input, .vue-barre') || ![0, 2].includes(ev.button) || S.menu || S.feuille || S.nue || S.rendu) return;
       const x = ev.button === 0 ? this.cible(ev) : null, c = x && this.de(x.id);
       if (x?.quoi === 'gizmo') return Gizmo.tirer(ev, x.poignee);
       if (x?.par) return x.par.clic(ev, x);
@@ -824,14 +838,14 @@ const Cameras = {
       const pointe = ev.button === 0 && Scene.pointe();
       if (pointe && !this.libre) { ev.preventDefault(); return ev.detail < 2 && Scene.cliquer(ev); }
       if (ev.button === 0 && !this.libre) return;
-      if (!this.libre && !this.entrer()) return;
-      let x0 = ev.clientX, y0 = ev.clientY, tire = false;
+      let x0 = ev.clientX, y0 = ev.clientY, tire = false, refuse = false;
       const [xd, yd] = [x0, y0];
       im.classList.add('tourne');
       glisser(ev, (m) => {
         const dx = (m.clientX - x0) / im.clientHeight, dy = (m.clientY - y0) / im.clientHeight;
-        if (!dx && !dy) return;
-        if (pointe && !tire && Math.hypot(m.clientX - xd, m.clientY - yd) < 4) return;  // un clic qui tremble ne tourne pas la vue
+        if (refuse || (!dx && !dy)) return;
+        if ((pointe || !this.libre) && !tire && Math.hypot(m.clientX - xd, m.clientY - yd) < 4) return;  // un clic qui tremble ne tourne pas la vue, et ne quitte pas celle du film
+        if (!tire && !this.libre && !this.entrer()) return void (refuse = true);
         tire = true;
         x0 = m.clientX; y0 = m.clientY;
         if (this.reprise) return;

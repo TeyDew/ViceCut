@@ -41,6 +41,7 @@ const Lecture = {
     this.morceau = m.id;
     this.attendu = { t, quand: performance.now() };
     if (change) {
+      if (this.demandee === m.prise) Cameras.retenir(); else Cameras.garde = null;
       if (this.avec !== avec || Pistes.du(m.prise).length) Scene.oublier(m.prise);  // la liste a changé avec les pistes
       this.demandee = m.prise; this.avec = avec; this.jeu = null; Scene.clipChange(); Cameras.oublier();
       this.dire(`ouvrir ${m.prise} ${t.toFixed(4)} ${this.joue ? 1 : 0} #${++this.numero} ${avec}`.trim());
@@ -60,6 +61,7 @@ const Lecture = {
     if (!FILM.morceaux.length) return;
     this.joue = !this.joue;
     if (this.joue) {
+      Cameras.demande = null;
       if (Cameras.pilote) Cameras.sortir();
       if (S.t >= duree() - 0.02) Temps.montrer(0);
       this.suivre();
@@ -98,6 +100,7 @@ const Lecture = {
       if (q && m.a >= q.de && m.a <= q.a) Temps.montrer(Vitesse.place(q, m.a));
     }
     if (!avant || avant.prete !== m.prete || (!m.prete && avant.charge !== m.charge) || avant.manquants !== m.manquants || avant.proches !== m.proches || avant.presents !== m.presents) majVue();
+    if (m.prete && Cameras.garde) Cameras.retrouver();
   },
   /** La vitesse à cet instant de la lecture. */
   vite() { const m = this.jeu && places().find((x) => x.id === this.morceau); return m ? Vitesse.a(m, this.jeu.a) : 1; },

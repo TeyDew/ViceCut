@@ -71,4 +71,23 @@ voir('à mi-chemin, à moitié', pres(Cameras.voile(6), 0.5) && Cameras.voile(5.
 voir('noir à la dernière image, franc à la suivante', pres(Cameras.voile(15 - 1 / 60), 1) && Cameras.voile(15) === 0);
 voir('blanc à la fin du film', pres(Cameras.voile(60 - 1 / 60), -1) && pres(Cameras.voile(60), -1));
 { const [x, y] = Cameras.couper(FILM.cameras[0], 1); voir('coupée : l’arrivée d’un côté, le départ de l’autre', x.arrivee === 1 && !x.depart && !y.arrivee && y.depart === 4); }
+// ---- la vue : ce qui la change, et ce qui la garde
+{
+  const L = decor.Lecture, dits = [], dodo = (ms) => new Promise((r) => setTimeout(r, ms));
+  let ecrit = 0;
+  const barre = { set innerHTML(x) { ecrit++; }, hidden: false }, im = { classList: { toggle: rien } };
+  Object.assign(decor, { $: (q) => (q === '#vue-barre' ? barre : q === '#image' ? im : null), Scene: { montre: null, pointe: () => false, choisie: () => null, listes: {} }, Gizmo: { barre: () => '', vider: rien }, icone: () => '', echapper: (x) => x });
+  Object.assign(decor.Lumieres, { choisie: () => null }); Object.assign(decor.Vfx, { choisie: () => null });
+  Object.assign(L, { demandee: 'A', dire: (o) => dits.push(o), suivre: rien });
+  Cameras.regler = Cameras.maj = Cameras.tracer = rien; Cameras.pilote = null; Cameras.libre = false;
+  for (let i = 0; i < 20; i++) Cameras.barre();
+  const calme = ecrit; Cameras.libre = true; Cameras.barre(); Cameras.libre = false;
+  voir('la barre ne se refait que si elle change : un clic pendant la lecture tient', calme === 1 && ecrit === 2, `${calme} puis ${ecrit}`);
+  S.t = 1; L.jeu = { prete: false }; const vieux = Cameras.demander(() => Cameras.entrer()); Cameras.sortir(); L.jeu = { prete: true }; await vieux;
+  voir('vue libre demandée, puis Film avant que le clip s’ouvre : on reste sur le film', !Cameras.libre);
+  await Cameras.demander(() => Cameras.entrer()); voir('  demandée seule : on y va', Cameras.libre);
+  Cameras.vue = { plan: -3, p: [1, 2, 3], r: [0.1, 0, 0.5], champ: 40 }; Cameras.retenir(); Cameras.quitter(); dits.length = 0; Cameras.retrouver();
+  voir('le même clip rouvert : la vue libre reprend où elle était', Cameras.libre && dits.join() === 'libre 1 1 2 3 0.1 0 0.5 40', dits.join());
+  Cameras.quitter(); Cameras.retrouver(); voir('  une seule fois', !Cameras.libre);
+}
 console.log(rates ? `${rates} RATÉS` : 'TOUT BON'); process.exit(rates ? 1 : 0);

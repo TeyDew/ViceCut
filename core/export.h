@@ -285,6 +285,7 @@ inline void couperDlss(bool oui) {
     if (oui) {
         const bool mis = natif::mettre();
         if (journal && !mis) journal(L"export : le DLSS ne se laisse pas couper dans cette version de tequila");
+        dire(compteur::possible() ? "compteur 1" : "compteur 0");
         return dire(mis ? "natif 1" : "natif 0");
     }
     if (!g_ouvert) neuronal::rendre(), natif::rendre();
@@ -306,6 +307,7 @@ inline void ouvrir(const film::Reglages& r, const std::string& codec, uint32_t d
     if (!g_codeur.lancer(o, true)) return ranger(), rater("le programme qui écrit la vidéo ne se lance pas");
     g_ouvert = true;
     if (!film::ouvrir(r, [](const uint8_t* i, size_t n) { return g_codeur.ecrire(i, n); }, suivre)) return rater(film::g_erreur), annuler();
+    if (compteur::g_reste) dire("compteur 0");
     if (journal) {
         wchar_t t[300];
         const wchar_t* s = son ? L"" : L", sans le son";

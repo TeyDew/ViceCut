@@ -21,6 +21,13 @@
 //   mov eax,ecx ; xchg [inter],al ; test al,al ; setne al ; cmp cl,al ; je pareil ; lock inc [tour] ; mov [lance],0 ; mov [refus],0
 // « tour » dit au rendu de refaire le modèle ; « lance » passe à 1 quand il est fait. Tous trois suivent l'interrupteur : +6, +15 et +14.
 // Depuis la 0.8.3, la suite est plus loin (cmp cl,al ; jne différent), et un octet s'est glissé entre eux : +6, +16 et +15.
+//
+// Ces suites d'instructions changent de registres et d'ordre d'une version à l'autre (la classique 1.0.0 en a cassé une). Quand l'une manque, on cherche donc ce
+// que le code fait, et plus comment il est écrit :
+//   intensité  : les quatre flottants voisins que lit la fonction qui nomme « DLSSNR.Intensity » (quatreReglages)
+//   classique  : un nombre passé de 0 à 1 par lock cmpxchg, et remis à 0 ailleurs, juste à côté d'un voisin remis à 0 aussi (etatLarge)
+//   native     : un octet échangé, puis un compteur voisin augmenté et deux octets voisins remis à 0 (interrupteurLarge)
+// Deux réponses possibles : aucune n'est prise.
 #pragma once
 #include "launcher.h"
 #include "vicehook.h"
@@ -32,6 +39,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <mutex>
+#include <vector>
 
 namespace neuronal {
 inline volatile LONG64* g_marche;              // 0 éteint, 1 demandé, au-delà le modèle est là
@@ -49,7 +57,7 @@ struct Nombres { volatile float force; volatile LONG vues; };
 inline float g_force = 1;
 inline volatile LONG* g_reglage;              // l'intensité de tequila, depuis la 0.8
 inline volatile char* g_inter;                 // l'interrupteur de la version native ; nul dans la classique
-inline int g_lance = 15;                      // où est « lance » après lui ; « refus » est juste avant
+inline int g_tour = 6, g_lance = 15, g_refuse = 14;  // où sont « tour », « lance » et « refus » après lui
 inline LONG g_reglage0;                       // celle du joueur
 
 /// Le code, rangé avec celui du mod : ViceHook n'envoie que vers le module qui le demande. Les adresses s'écrivent au premier usage.
@@ -96,6 +104,95 @@ inline const uint8_t* reglages(const uint8_t* de, const uint8_t* p) {
     }
     return nullptr;
 }
+using lanceur::mot;
+/// Les quatre réglages, sans tenir compte des registres ni de l'ordre des lectures. P : là où la fonction nomme l'intensité.
+inline const uint8_t* quatreReglages(const uint8_t* b, const uint8_t* p) {
+    const auto* e = reinterpret_cast<const IMAGE_NT_HEADERS*>(b + reinterpret_cast<const IMAGE_DOS_HEADER*>(b)->e_lfanew);
+    const IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(e);
+    const uint8_t *de, *fin, *donnees = nullptr, *finDonnees = nullptr;
+    for (int i = 0; i < e->FileHeader.NumberOfSections; i++) if (!memcmp(s[i].Name, ".data", 6)) donnees = b + s[i].VirtualAddress, finDonnees = donnees + s[i].Misc.VirtualSize;
+    if (!donnees || !lanceur::fonctionDe(b, p, de, fin)) return nullptr;
+    std::vector<const uint8_t*> lus;
+    for (const uint8_t* q = de + 2; q + 4 <= fin; q++) {
+        if ((q[-1] & 0xC7) != 0x05 || (q[-2] != 0x8B && q[-2] != 0x10)) continue;
+        const uint8_t* const a = q + 4 + mot(q);
+        if (a >= donnees && a + 4 <= finDonnees && !(reinterpret_cast<uintptr_t>(a) & 3)) lus.push_back(a);
+    }
+    std::sort(lus.begin(), lus.end()), lus.erase(std::unique(lus.begin(), lus.end()), lus.end());
+    const uint8_t* r = nullptr;
+    for (size_t i = 0; i < lus.size();) {
+        size_t n = 1;
+        while (i + n < lus.size() && lus[i + n] == lus[i] + 4 * n) n++;
+        if (n >= 4) {
+            if (r) return nullptr;
+            r = lus[i + n - 4];  // un voisin peut les précéder
+        }
+        i += n;
+    }
+    if (!r) return nullptr;
+    for (int i = 0; i < 4; i++) {
+        float f;
+        memcpy(&f, r + 4 * i, 4);
+        if (!(f >= (i ? -1.0f : 0.0f) && f <= 4)) return nullptr;
+    }
+    return r;
+}
+/// La classique : son nombre et la part de l'image.
+inline bool etatLarge(const uint8_t* de, const uint8_t* fin, const uint8_t*& etat, const uint8_t*& part) {
+    struct Zero { const uint8_t *a, *ou; };
+    std::vector<Zero> zeros;
+    for (const uint8_t* p = de; p + 64 < fin; p++) {
+        p = static_cast<const uint8_t*>(memchr(p, 0x48, size_t(fin - p - 64)));
+        if (!p) break;
+        if (p[1] == 0xC7 && p[2] == 0x05 && !mot(p + 7)) zeros.push_back({p + 11 + mot(p + 3), p});
+    }
+    std::sort(zeros.begin(), zeros.end(), [](const Zero& x, const Zero& y) { return x.a < y.a; });
+    etat = part = nullptr;
+    for (const uint8_t* p = de + 24; p + 64 < fin; p++) {
+        p = static_cast<const uint8_t*>(memchr(p, 0xF0, size_t(fin - p - 64)));
+        if (!p) break;
+        if ((p[1] != 0x48 && p[1] != 0x4C) || p[2] != 0x0F || p[3] != 0xB1 || (p[4] & 0xC7) != 0x05) continue;
+        const uint8_t* const a = p + 9 + mot(p + 5);
+        if (reinterpret_cast<uintptr_t>(a) & 7) continue;
+        bool un = false, nul = false;
+        for (const uint8_t* q = p - 24; q < p - 1; q++) un |= q + 5 <= p && (q[0] & 0xF8) == 0xB8 && mot(q + 1) == 1, nul |= (q[0] == 0x31 || q[0] == 0x33) && q[1] == 0xC0;
+        if (!un || !nul) continue;
+        for (auto z = std::lower_bound(zeros.begin(), zeros.end(), a, [](const Zero& x, const uint8_t* v) { return x.a < v; }); z != zeros.end() && z->a == a; ++z)
+            for (const uint8_t* q = (std::max)(de, z->ou - 24); q < z->ou + 40 && q + 10 < fin; q++) {
+                if (q[0] != 0xC7 || q[1] != 0x05 || mot(q + 6)) continue;
+                const uint8_t* const v = q + 10 + mot(q + 2);
+                if (v == a || v < a - 64 || v > a + 64 || (reinterpret_cast<uintptr_t>(v) & 3)) continue;
+                if (etat && (etat != a || part != v)) return false;
+                etat = a, part = v;
+            }
+    }
+    return etat != nullptr;
+}
+inline volatile char* interrupteurLarge(const uint8_t* de, const uint8_t* fin, int& tour, int& lance, int& refus) {
+    const uint8_t* r = nullptr;
+    for (const uint8_t* p = de; p + 160 < fin; p++) {
+        p = static_cast<const uint8_t*>(memchr(p, 0x86, size_t(fin - p - 160)));
+        if (!p) break;
+        if ((p[1] & 0xC7) != 0x05) continue;
+        const uint8_t* const a = p + 6 + mot(p + 2);
+        for (const uint8_t* q = p + 6; q < p + 96; q++) {
+            if (memcmp(q, "\xF0\x48\xFF\x05", 4)) continue;
+            const auto t = q + 8 + mot(q + 4) - a;
+            if (t <= 0 || t > 32 || (reinterpret_cast<uintptr_t>(a + t) & 7)) continue;
+            int mis[2] = {}, n = 0;
+            for (const uint8_t* z = q + 8; z < q + 40; z++) {
+                if (z[0] != 0xC6 || z[1] != 0x05 || z[6]) continue;
+                const auto o = z + 7 + mot(z + 2) - a;
+                if (o >= t + 8 && o <= t + 32 && (!n || (n == 1 && o != mis[0]))) mis[n++] = int(o);
+            }
+            if (n != 2) continue;
+            const int haut = (std::max)(mis[0], mis[1]), bas = (std::min)(mis[0], mis[1]);
+            if (r && (r != a || tour != int(t) || lance != haut || refus != bas)) return nullptr;
+            r = a, tour = int(t), lance = haut, refus = bas;
+        }
+    }
+    return r && uint8_t(*r) < 2 ? reinterpret_cast<volatile char*>(const_cast<uint8_t*>(r)) : nullptr;
+}
 inline volatile char* interrupteur(const uint8_t* de, const uint8_t* fin) {
     const auto vers = [](const uint8_t* q, int n) { int32_t v; return memcpy(&v, q, 4), q + n + v; };
     const uint8_t* r = nullptr;
@@ -109,14 +206,15 @@ inline volatile char* interrupteur(const uint8_t* de, const uint8_t* fin) {
         const auto lance = vers(q + 10, 5) - a;
         if (vers(q + 4, 4) != a + 6 || (lance != 15 && lance != 16) || vers(q + 17, 5) != a + lance - 1 || (reinterpret_cast<uintptr_t>(a + 6) & 7)) continue;
         if (r && r != a) return nullptr;
-        r = a, g_lance = int(lance);
+        r = a, g_tour = 6, g_lance = int(lance), g_refuse = g_lance - 1;
     }
+    if (!r) return interrupteurLarge(de, fin, g_tour, g_lance, g_refuse);
     return r && uint8_t(*r) < 2 ? reinterpret_cast<volatile char*>(const_cast<uint8_t*>(r)) : nullptr;
 }
 /// Comme les réglages de la version native. Vrai : il a changé.
 inline bool actionner(bool oui) {
     if (_InterlockedExchange8(g_inter, char(oui)) == char(oui)) return false;
-    InterlockedIncrement64(reinterpret_cast<volatile LONG64*>(g_inter + 6)), g_inter[g_lance] = 0, g_inter[g_lance - 1] = 0;
+    InterlockedIncrement64(reinterpret_cast<volatile LONG64*>(g_inter + g_tour)), g_inter[g_lance] = 0, g_inter[g_refuse] = 0;
     return true;
 }
 /// Le modèle est fait.
@@ -148,11 +246,11 @@ inline bool chercher(HMODULE module) {
     }
     if (!g_lieu) {
         const uint8_t* r = nullptr;
-        for (const uint8_t* p = de; p + 64 < fin; p++) {
+        for (int large = 0; large < 2 && !r; large++) for (const uint8_t* p = de; p + 64 < fin; p++) {
             p = static_cast<const uint8_t*>(memchr(p, 0x48, size_t(fin - p - 64)));
             if (!p) break;
             if (p[1] != 0x8D || p[2] != 0x15 || vers(p + 3, 4) != nom) continue;
-            const uint8_t* const x = reglages(de, p);
+            const uint8_t* const x = large ? quatreReglages(b, p) : reglages(de, p);
             if (x && r && x != r) return false;
             if (x) r = x;
         }
@@ -175,7 +273,7 @@ inline bool chercher(HMODULE module) {
             break;
         }
     }
-    if (n != 1 || (part + 24 != etat && part + 28 != etat) || (reinterpret_cast<uintptr_t>(etat) & 7)) return false;
+    if ((n != 1 || (part + 24 != etat && part + 28 != etat) || (reinterpret_cast<uintptr_t>(etat) & 7)) && !etatLarge(de, fin, etat, part)) return false;
     g_marche = reinterpret_cast<volatile LONG64*>(const_cast<uint8_t*>(etat)), g_part = reinterpret_cast<volatile LONG*>(const_cast<uint8_t*>(part));
     return *g_marche >= 0 && *g_marche < 16;
 }

@@ -84,6 +84,28 @@ voir('un jeu en 4K la donne d’un seul tenant', prises('16:9', 3840, 2160) === 
     }
     voir(`flou, ${res} ${qualite} ${k}`, juste && plein && tient, dit + (juste && plein && tient ? '' : ` ${+juste}${+plein}${+tient}`));
   }
+  // Le nombre d'échantillons choisi : c'est lui que rend le jeu, et le temps estimé le suit.
+  for (const res of ['1080p', '4K']) for (const k of [24, 60, 144]) {
+    let juste = true, monte = true, tient = true;
+    for (const force of [5, 25, 50, 100]) {
+      let d = 0;
+      for (let n = 8; n <= 256; n += 8) {
+        Object.assign(Export.reglages, { flou: true, force, res, qualite: 'Haute', instants: n }); FILM.ips = String(k);
+        const p = Export.poses(), c = p.cote ** 2, large = Math.max(1, (force / 2400) * k), t = Export.attente();
+        juste &&= Math.abs(p.expo - n) <= c * large + c && Math.abs((p.ouvert < 1 ? p.ouvert / k : p.expo / p.sous / k) - force / 2400) <= Math.max(force / 2400 * 0.02, c / p.sous / k / 2 + 1e-9);
+        monte &&= t >= d - 1e-9; d = t;
+        tient &&= p.sous <= 256 && p.sous % c === 0 && p.expo % c === 0 && Math.ceil(p.expo / p.sous) <= 8;
+      }
+    }
+    const t = (n) => { Object.assign(Export.reglages, { force: 50, instants: n }); return Export.attente() - Export.plan().length; };
+    voir(`échantillons, ${res} ${k}`, juste && monte && tient && t(256) > t(32) * 1.5, `${+juste}${+monte}${+tient}, 32 : ${Export.temps(t(32))}, 256 : ${Export.temps(t(256))}`);
+  }
+  Object.assign(Export.reglages, { force: 40, instants: null, res: '4K' }); FILM.ips = '60';
+  const vieux = JSON.stringify(Export.poses()); delete Export.reglages.instants;
+  voir('un réglage d’avant, sans échantillons, rend comme avant', JSON.stringify(Export.poses()) === vieux, vieux);
+  Export.reglages.instants = 200; Export.regler('qualite', 'Maximale'); voir('changer de qualité remet le nombre conseillé', Export.reglages.instants === null);
+  Object.assign(Export.reglages, { qualite: 'Haute', instants: 200 }); const fixe = Export.poses().expo, conseil = Export.poses('Maximale').expo; Object.assign(Export.reglages, { qualite: 'Maximale', instants: null });
+  voir('l’autre qualité se compare avec son nombre à elle', fixe === 200 && Export.poses().expo === conseil, `${fixe}, ${conseil}`);
   Object.assign(Export.reglages, avant);
 }
 
