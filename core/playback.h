@@ -7466,12 +7466,6 @@ struct Lecteur {
     void viderArme(Acteur& a, bool vide, squelette::Banque& b, squelette::Banque& ancienne) {
         uint8_t* s = vide || !a.osAvant.empty() ? squelette::deGarde(a.e) : nullptr;
         if (!s) return;
-        static std::vector<Os> vu(squelette::MAX_OS);
-        int pr = 0;
-        if (a.osAvant.empty()) {
-            const int m = squelette::lire(a.e, vu.data(), int(vu.size()), &pr);
-            a.osAvant.assign(vu.begin(), vu.begin() + m);
-        }
         squelette::Partie q[squelette::MAX_PARTIES];
         const int os = osChargeur(a.e), parts = squelette::parties(a.e, q);
         int n = 0, fin = -1;
@@ -7479,7 +7473,14 @@ struct Lecteur {
             if (n == os) fin = n + q[i].os;
             n += q[i].os;
         }
-        if (fin < 0 || n != int(a.osAvant.size())) return a.osAvant.clear();
+        if (os < 0 || fin < 0) return;  // illisible un instant : ce qu'on en sait reste bon
+        if (a.osAvant.empty()) {
+            static std::vector<Os> vu(squelette::MAX_OS);
+            int pr = 0;
+            const int m = squelette::lire(a.e, vu.data(), int(vu.size()), &pr);
+            a.osAvant.assign(vu.begin(), vu.begin() + m);
+        }
+        if (n != int(a.osAvant.size())) return a.osAvant.clear();
         squelette::Voulue& w = b.ajouter(s);
         if (int(w.os.size()) < n) w.os.resize(size_t(n));
         w.n = n, w.objet = false;
@@ -7508,7 +7509,7 @@ struct Lecteur {
             Piste& p = P->pistes[ip];
             const bool muette = p.genre == prise::Voiture && (p.poses.empty() || p.poses[0].t > tv + 0.5f);
             if (p.chargeurDe && p.joue >= 0 && acteurs[size_t(p.joue)].piste == int(ip)) { isolerChargeur(acteurs[size_t(p.joue)], b, ancienne); continue; }
-            if (!p.vides.empty() && p.joue >= 0 && acteurs[size_t(p.joue)].piste == int(ip) && acteurs[size_t(p.joue)].e) {
+            if (p.joue >= 0 && acteurs[size_t(p.joue)].piste == int(ip) && acteurs[size_t(p.joue)].e && (!p.vides.empty() || (p.genre == prise::Objet && !acteurs[size_t(p.joue)].osAvant.empty()))) {
                 viderArme(acteurs[size_t(p.joue)], std::any_of(p.vides.begin(), p.vides.end(), [&](const auto& x) { return tv >= x.first && tv < x.second; }), b, ancienne);
                 continue;
             }
