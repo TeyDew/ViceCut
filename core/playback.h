@@ -226,6 +226,7 @@ struct Piste {
     bool forgee = false;        // une arme que le jeu refuse de lui donner : refaite à part, à la place exacte de la prise
     std::vector<std::pair<uint64_t, float>> laches;  // les armes qu'il a lâchées : leur modèle, et quand
     int chapeauDe = -1;         // cet objet est le couvre-chef de cette piste
+    int decoiffes = 0;          // combien de fois on l'a demandée à une tête
     int chapeauComme = -1;      // on ne sait pas de qui il est tombé, mais cette piste a perdu le même
     std::vector<Riche> riches;  // (Lecteur::completer)
     int jumeau = -2;            // une autre piste du même corps, vue de près ; -2 : pas encore cherchée
@@ -2826,6 +2827,10 @@ inline bool decoiffer(const Demande& d, Entite& e) {
     Demande x{d.session, d.piste, d.tete, prise::Ped, p, 0, d.tenue};
     x.porte = d.porte, x.nom = d.nom;
     preparer(q, x);
+    static std::vector<Entite> t(8192);
+    std::unordered_set<uint64_t> avant;  // un objet pareil était déjà là, à l'étage du dessous : ce n'est pas lui qui tombe
+    for (int k = 0, n = listes::toutes(prise::Objet, t.data(), int(t.size())); k < n; k++)
+        if (vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, t[size_t(k)]) == d.modele) avant.insert(cleDe(t[size_t(k)]));
     vh::appel(jeu::SET_ENTITY_VISIBLE, q, true);  // née de quelqu'un d'invisible, elle le resterait
     for (int i = 0; i < 150 && !e && d.session == session && !*g_arret; i++) {
         // La casquette, et les lunettes si elle ne vient pas ; jamais les quatre à la fois : le dernier fait aussi tomber sa montre, qui restait posée par terre
@@ -2835,10 +2840,9 @@ inline bool decoiffer(const Demande& d, Entite& e) {
         if (const Entite c = vh::appel<Entite>(jeu::GET_PED_LAST_DROPPED_HAT, q); c && vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, c) == d.modele) e = c;
         // Le jeu ne dit que le dernier chapeau. Les lunettes d'un policier qui en a un aussi ne venaient donc jamais : prises là où elles tombent.
         if (!e && i > 10 && i % 10 == 5) {
-            static std::vector<Entite> t(8192);
             const int n = listes::toutes(prise::Objet, t.data(), int(t.size()));
             for (int k = 0; k < n && !e; k++) {
-                if (vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, t[size_t(k)]) != d.modele || vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, t[size_t(k)])) continue;
+                if (vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, t[size_t(k)]) != d.modele || avant.count(cleDe(t[size_t(k)])) || vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, t[size_t(k)])) continue;
                 const Vec o = vh::appel<Vec>(jeu::GET_ENTITY_COORDS, t[size_t(k)], false);
                 const float x = o.x - p.x, y = o.y - p.y, z = o.z - p.z;
                 if (x * x + y * y + z * z < 2.5f * 2.5f && !adoptes.count(cleDe(t[size_t(k)]))) e = t[size_t(k)];
@@ -2879,7 +2883,7 @@ inline void apparitions() {
         const bool ok = d.genre == prise::Ped      ? vh::spawnPed && vh::spawnPed(d.modele, p, d.cap, &e)
                         : d.genre == prise::Voiture ? vh::spawnVehicle && vh::spawnVehicle(d.modele, p, d.cap, &e)
                         : d.tete && decoiffer(d, e)  ? true
-                        : d.tete && !d.sansTete     ? false
+                        : d.tete && (!d.sansTete || d.session != session || *g_arret) ? false
                         : d.arme && forger(d, e)    ? true
                         : d.arme && sansCoque(d)    ? false
                                                     : vh::spawnObject && vh::spawnObject(d.modele, p, &e);
@@ -4993,7 +4997,7 @@ struct Lecteur {
                 }
             }
             if (!habit.occupe()) {
-                if (const ULONGLONG m = GetTickCount64(); couvreFois < 6 && m > couvreA && allure::liste(e) > 1) {
+                if (const ULONGLONG m = GetTickCount64(); enMarche && couvreFois < 6 && m > couvreA && allure::liste(e) > 1) {
                     couvreA = m + 500, couvreFois++;
                     if (habit.tasser()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
                 }
@@ -5467,7 +5471,7 @@ struct Lecteur {
             Demande x{session, i, modele, p.genre, o, r.z, tenue};
             if (const int chez = p.chapeauDe >= 0 ? p.chapeauDe : p.chapeauComme; chez >= 0 && P->pistes[size_t(chez)].tombes.size() && (p.chapeauDe >= 0 || ((P->memeJeu || habillable(P->pistes[size_t(chez)])) && !g_pasDeTete.count({session, p.modele})))) {
                 const Piste& q = P->pistes[size_t(chez)];
-                x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0;
+                x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0 || p.decoiffes++ > 2;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
             x.pieces = p.pieces, x.plaque = p.plaque, x.version = p.version, x.arme = arme, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
