@@ -607,6 +607,11 @@ struct Habilleur {
     static int absentes(const std::vector<Piece>& de, const std::vector<Piece>& dans) {
         return int(std::count_if(de.begin(), de.end(), [&](const Piece& p) { return std::find(dans.begin(), dans.end(), p) == dans.end(); }));
     }
+    static std::vector<Piece> manquent(const std::vector<Piece>& de, const std::vector<Piece>& dans) {
+        std::vector<Piece> r;
+        for (const Piece& p : de) if (std::find(dans.begin(), dans.end(), p) == dans.end()) r.push_back(p);
+        return r;
+    }
     bool demander(Neuve& n, ULONGLONG m) {
         n.depuis = m;
         while (!cle(e, n.p, n.k)) {

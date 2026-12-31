@@ -149,8 +149,8 @@ struct Piste {
     bool oublie = false;        // le jeu l'a retiré loin de l'image : on attend de le voir pour le refaire
     int rattrape = 0;           // combien de fois on a dû s'y reprendre pour ses vêtements (rattraper)
     int recouvre = 0;           // et pour les reposer d'un bloc
-    int perdues = 0;            // combien de fois ce bloc a perdu une pièce ; la sangle d'une arme n'y tient jamais
-    bool dUnBloc = false;       // on vient de les reposer ainsi
+    std::vector<allure::Piece> avantBloc, sorties, aPart;  // portées juste avant ; ce que ce bloc a perdu ; et perdu deux fois : la sangle d'une arme n'y tient jamais
+    ULONGLONG blocA = 0;
     int incomplet = 0;          // combien il lui en manque encore, tant qu'on y travaille
     ULONGLONG rattrapeA = 0;    // pas d'autre regard avant
     ULONGLONG guette = 0;       // l'export l'attend, depuis quand ; LASSE : en vain, le film continue sans lui
@@ -2420,9 +2420,10 @@ inline void ordre(const std::string& l) {
 // ---------------------------------------------------------------- les apparitions (plusieurs fibres, même fil que le lecteur)
 struct Demande { int session, piste; uint64_t modele; uint8_t genre; Vec p; float cap; uint32_t tenue; bool doublure = false, epave = false; Entite comme{}; std::vector<uint32_t> pieces{}; std::string plaque{};
                  Entite deja{}; bool neuf = false; uint32_t version = 0, arme = 0; bool rangee = false, enScene = false; std::vector<allure::Piece> porte{};
-                 std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; bool sansTete = false; };  // sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
+                 std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; bool sansTete = false;
+                 std::vector<allure::Piece> aPart{}; };  // sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
                  // deja : il est là, à habiller ; neuf : le lecteur ne le connaît pas encore
-struct Livree { int session, piste; Entite e; bool ok; uint64_t modele; uint8_t genre; bool doublure, modeleLa, neuf, complet = false; int manque = 0; bool epave = false; };  // complet : refusé tout de suite, le script tient déjà trop d'acteurs
+struct Livree { int session, piste; Entite e; bool ok; uint64_t modele; uint8_t genre; bool doublure, modeleLa, neuf, complet = false; int manque = 0; bool epave = false; std::vector<allure::Piece> aPart{}; };  // complet : refusé tout de suite, le script tient déjà trop d'acteurs
 /// Une création demandée à ViceHook. Il attend que le jeu dise « fini », 300 images au plus ; parfois le jeu ne le dit jamais
 /// alors que l'acteur est là. Jusqu'à la 1.7.3, personne ne le récupérait : 122 personnages perdus en une heure, plus que ce
 /// que le jeu permet, et plus aucun ne venait dans les clips suivants.
@@ -2673,7 +2674,7 @@ inline void habiller(Entite e, const Demande& d) {
     if (manque) g_incomplets++, g_piecesRefusees += manque;
 }
 /// Invisible, sourd à ce qui l'entoure, avec ses pièces ou sa tenue. Attend le jeu.
-inline int preparer(Entite e, const Demande& d) {  // rend combien de ses vêtements n'étaient pas encore chargés : ceux-là, on y reviendra
+inline int preparer(Entite e, Demande& d) {  // rend combien de ses vêtements n'étaient pas encore chargés : ceux-là, on y reviendra
     int manque = 0, pasChargees_ = 0;
     if (!d.enScene) vh::appel(jeu::SET_ENTITY_VISIBLE, e, false);  // enScene : il joue déjà, il ne manque que ses vêtements
     if (d.genre == prise::Voiture) vh::appel(jeu::SET_VEHICLE_AUTOMATICALLY_ATTACHES, e, false, false);  // sinon le jeu l'accroche lui-même à la remorque la plus proche, et les deux se tirent
@@ -2704,12 +2705,11 @@ inline int preparer(Entite e, const Demande& d) {  // rend combien de ses vêtem
                 const ULONGLONG de = GetTickCount64();
                 while (d.session == session && (perdues = allure::Habilleur::absentes(avant, allure::pieces(e))) && GetTickCount64() - de < 1500) vh::scriptWait(0);
                 if (perdues && d.session == session) {  // ce qui s'est perdu en route est remis, pièce par pièce
-                    std::vector<allure::Piece> sorties;
-                    for (const std::vector<allure::Piece> la = allure::pieces(e); const allure::Piece& q : avant) if (std::find(la.begin(), la.end(), q) == la.end()) sorties.push_back(q);
+                    const std::vector<allure::Piece> sorties = allure::Habilleur::manquent(avant, allure::pieces(e));
                     allure::g_perdues += perdues, h.lancer(e, d.porte);
                     while (h.tic() && d.session == session) vh::scriptWait(0);
                     h.fini(), allure::g_remises += perdues - allure::Habilleur::absentes(avant, allure::pieces(e));
-                    if (sorties == parties) break;
+                    if (sorties == parties) { d.aPart = sorties; break; }
                     parties = sorties;
                 }
             }
@@ -2735,7 +2735,7 @@ inline void livrer(const Demande& d, Entite e, bool ok, bool neuf, int manque = 
     if (e) g_passees.insert(prise::Enregistreur::cle(e));
     if (e && ok && neuf && (g_nees.push_back(e), g_nees.size() > 48)) g_nees.pop_front();
     if (const uint64_t x = e && neuf && !g_notreScript ? vh::appel<uint64_t>(Recreee::SCRIPT_DE, e) : 0) g_notreScript = x;
-    if (d.session == session) livrees.push_back({d.session, d.piste, e, ok && e, d.modele, d.genre, d.doublure, e || vh::appel<bool>(jeu::HAS_MODEL_LOADED, d.modele), neuf, false, manque, d.epave});
+    if (d.session == session) livrees.push_back({d.session, d.piste, e, ok && e, d.modele, d.genre, d.doublure, e || vh::appel<bool>(jeu::HAS_MODEL_LOADED, d.modele), neuf, false, manque, d.epave, d.aPart});
     else if (e && neuf) supprimer(e);
 }
 inline uint64_t cleDe(const Entite& e) { return prise::Enregistreur::cle(e); }
@@ -3042,6 +3042,7 @@ struct Acteur {
     int essaisAssis = 0;
     int siegePour = -1;             // la piste pour laquelle on compte ces essais
     bool enSiege = false;           // le jeu l'a vraiment assis là, et quand le revoir
+    ULONGLONG deboutDe = 0;         // … et depuis quand il n'y est pas
     long siegeA = 0, assisLe = 0;   // … et depuis quel passage on le lui demande
     Vec attendu{};                  // où la prise le veut, à la dernière vérification
     EtatVoiture degats;             // ce qu'on lui a déjà cassé
@@ -4969,6 +4970,8 @@ struct Lecteur {
     int macules = 0, tachesRefaites = 0, porteA = -1;
     allure::Habilleur habit;
     ULONGLONG costumeA = 0, couvreA = 0;
+    std::vector<allure::Piece> costumeManque, costumeAPart;  // ce qu'il a perdu la dernière fois ; et ce qui ne tient pas dans un bloc (Piste::aPart)
+    bool dUnBloc() const { return costumeAPart.empty() || !allure::Habilleur::manquent(costumeManque, costumeAPart).empty(); }
     int costumeFois = 0, couvreFois = 0;  // les essais pour sa tenue, et pour la poser d'un bloc quand le jeu a refusé
     /// La tenue que le joueur portait à cet instant de la prise.
     void costumer() {
@@ -4979,7 +4982,7 @@ struct Lecteur {
             const int i = std::max(0, int(it - p.tenues.begin()) - 1);
             const Entite e = acteurs[size_t(p.acteur)].e;
             if (i != porteA) {
-                porteA = i, costumeFois = couvreFois = 0, costumeA = couvreA = 0;
+                porteA = i, costumeFois = couvreFois = 0, costumeA = couvreA = 0, costumeManque.clear(), costumeAPart.clear();
                 std::vector<allure::Piece> v = p.tenues[size_t(i)].second;
                 if (p.sansLot) {  // les lots des mêmes pièces, sinon le plus courant : presque toutes ses affaires viennent du même
                     habit.lots = g_moi.lots;
@@ -5000,12 +5003,15 @@ struct Lecteur {
                 const std::vector<allure::Piece> porte = allure::pieces(e);
                 if (!porte.empty() && allure::Habilleur::absentes(habit.veut, porte)) {
                     costumeFois++;
+                    std::vector<allure::Piece> s = allure::Habilleur::manquent(habit.veut, porte);
+                    if (s == costumeManque && !allure::Habilleur::absentes(porte, habit.veut)) costumeAPart = s;  // avec des pièces en trop, c'est le jeu qui l'a rhabillé
+                    costumeManque = std::move(s);
                     if (journal) journal(L"tenue du clip perdue (" + std::to_wstring(allure::Habilleur::absentes(habit.veut, porte)) + L" pièces), remise n° " + std::to_wstring(costumeFois) + L" ; dernières : " + allure::g_dites);
                     habit.lancer(e, std::vector<allure::Piece>(habit.veut));
                 }
             }
             if (!habit.occupe()) {
-                if (const ULONGLONG m = GetTickCount64(); enMarche && couvreFois < 6 && costumeFois < 2 && m > couvreA && allure::liste(e) > 1) {
+                if (const ULONGLONG m = GetTickCount64(); enMarche && couvreFois < 6 && dUnBloc() && m > couvreA && allure::liste(e) > 1) {
                     couvreA = m + 500, couvreFois++;
                     if (habit.tasser()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
                 }
@@ -5015,7 +5021,7 @@ struct Lecteur {
             // Mises une à une, les pièces ne cachent pas toutes le corps qu'elles couvrent : la peau dépassait d'un short. D'un seul bloc, si, même
             // quand une pièce manque.
             // Une pièce perdue deux fois de suite n'y tient pas (la sangle d'une arme) : elle reste à part.
-            if (!habit.occupe() && costumeFois < 2 && allure::liste(e) > 1 && habit.tasser()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
+            if (!habit.occupe() && dUnBloc() && allure::liste(e) > 1 && habit.tasser()) for (Acteur& a : acteurs) if (a.e == e) a.taches = -2;
             if (!habit.occupe() && journal)
                 journal(L"tenue du clip : " + std::to_wstring(p.tenues[size_t(i)].second.size()) + L" pièces, " + std::to_wstring(std::max(0, habit.manque)) + L" manquantes, " + std::to_wstring(habit.trop) + L" en trop, " + std::to_wstring(habit.inconnues) + L" inconnues (" + habit.dire() + L"), " + std::to_wstring(GetTickCount64() - habit.commence) + L" ms");
             return;
@@ -5325,8 +5331,8 @@ struct Lecteur {
                 crees[l.genre]--, refus++, sansModele += !l.modeleLa;
                 // À l'arrêt, le jeu ne crée plus personne : la demande se perd sans qu'il ait dit non. Comptée comme un refus, elle bannissait un conducteur après douze
                 // arrêts, même devant la caméra, et sa voiture roulait seule.
-                p.decoiffes += p.chapeauDe >= 0;
                 if (!l.epave && !l.doublure && coule - p.couleDe < 4000) { affames++, p.retenter = GetTickCount64() + 300; continue; }
+                p.decoiffes += p.chapeauDe >= 0;
                 (l.epave ? p.essaisE : l.doublure ? p.essaisD : p.essais)++;
                 p.retenter = GetTickCount64() + (1500ull << std::min(p.essais, 4));
                 continue;
@@ -5335,6 +5341,7 @@ struct Lecteur {
             pleins[l.genre] = 0, arrive = GetTickCount64();
             const int k = acteurDe(l.e, l.genre, l.modele);
             (l.epave ? p.epave : l.doublure ? p.doublure : p.acteur) = k;
+            if (!l.epave && !l.doublure) p.aPart = l.aPart, p.avantBloc.clear(), p.sorties.clear(), p.recouvre = 0;
             if (P->tournage && l.genre == prise::Voiture) vh::appel(jeu::SET_VEHICLE_IS_CONSIDERED_BY_PLAYER, l.e, false);  // on ne monte pas dans une voiture du clip
             Acteur& a = acteurs[size_t(k)];
             a.horsPrise = a.intrus = false;  // livré en retard, il a pu passer pour un intrus
@@ -5771,11 +5778,17 @@ struct Lecteur {
         int piste = -1;
         Entite e;
         allure::Habilleur h;
+        std::vector<allure::Piece> manquaient;
         ~Rattrapage() { h.fini(); }
     };
     std::list<Rattrapage> rattrapages;
     size_t rondeHabits = 0;
     int rattrapes = 0, rattrapesPieces = 0;
+    static bool reposer(Piste& p, allure::Habilleur& h, ULONGLONG m, bool important) {
+        std::vector<allure::Piece> avant = allure::pieces(h.e);
+        if (!h.couvrir(important)) return false;
+        return p.avantBloc = std::move(avant), p.blocA = m, true;
+    }
     void rattraper() {
         if (!allure::pret() || (g_essai & 1024) || acteurs.empty()) return;
         const ULONGLONG m = GetTickCount64();
@@ -5784,7 +5797,7 @@ struct Lecteur {
             Piste& p = P->pistes[size_t(x->piste)];
             const bool bon = p.acteur >= 0 && acteurs[size_t(p.acteur)].e == x->e && !p.demandee;
             if (bon && x->h.tic()) { ++x; continue; }
-            if (bon && p.perdues < 2) p.dUnBloc = x->h.couvrir(p.copie || p.tenues.front().second.size() >= size_t(allure::LISTE));  // remise à part, une pièce ne cache pas le corps
+            if (bon && !allure::Habilleur::manquent(x->manquaient, p.aPart).empty()) reposer(p, x->h, m, p.copie || p.tenues.front().second.size() >= size_t(allure::LISTE));  // remise à part, une pièce ne cache pas le corps
             if (bon) {
                 const int reste = allure::Habilleur::absentes(x->h.veut, allure::pieces(x->e));
                 rattrapes++, rattrapesPieces += std::max(0, p.incomplet - reste), acteurs[size_t(p.acteur)].taches = -2;  // un vêtement ajouté emporte ses taches
@@ -5803,13 +5816,18 @@ struct Lecteur {
             const std::vector<allure::Piece> t = allure::pieces(a.e);
             if (t.empty() && !allure::corps(a.e)) continue;
             p.rattrapeA = m + 1500, p.incomplet = allure::Habilleur::absentes(tenueA(p, tv), t);
-            if (std::exchange(p.dUnBloc, false) && p.incomplet) p.perdues++;
+            if (!p.avantBloc.empty()) {
+                std::vector<allure::Piece> s = allure::Habilleur::manquent(p.avantBloc, t);
+                if (!s.empty() && m - p.blocA < 1500) { p.rattrapeA = m + 200; continue; }  // il les charge peut-être encore
+                if (!s.empty() && s == p.sorties) p.aPart = s;
+                p.sorties = std::move(s), p.avantBloc.clear();
+            }
             if (!p.incomplet) {  // rien ne manque, mais une pièce a été mise à part : le corps se voit au travers
-                if (p.copie && p.recouvre < RATTRAPAGES && p.perdues < 2 && allure::liste(a.e) > 1) {
+                if (p.copie && p.recouvre < RATTRAPAGES && p.aPart.empty() && allure::liste(a.e) > 1) {
                     p.recouvre++;
                     allure::Habilleur h;
                     h.e = a.e, h.presse = true;
-                    if (h.couvrir(true)) p.dUnBloc = true, acteurs[i].taches = -2, p.rattrapeA = m + 300;
+                    if (reposer(p, h, m, true)) acteurs[i].taches = -2, p.rattrapeA = m + 300;
                 }
                 continue;
             }
@@ -5819,6 +5837,7 @@ struct Lecteur {
             if (allure::aLEtroit(manque)) { p.rattrapeA = m + 300; continue; }
             p.rattrape++;
             Rattrapage& r = rattrapages.emplace_back();
+            r.manquaient = allure::Habilleur::manquent(tenueA(p, tv), t);
             r.piste = a.piste, r.e = a.e, r.h.presse = r.h.garde = true, r.h.lancer(a.e, tenueA(p, tv));
         }
     }
@@ -9632,7 +9651,7 @@ struct Lecteur {
         instant();
         const bool saute = demande || bond(tv - tvTic);
         if (!charge || saute) oeil.surprendre();
-        if (charge && saute) { pose = ici_ + 450, attente = sautA = ici_, ticsSaut = tics; for (int g = 0; g < 3; g++) plein[g] = 0; for (Piste& q : P->pistes) { q.essaisArme = 0, q.essais = std::min(q.essais, ESSAIS / 2); if (!q.essais) q.retenter = q.perdu = 0; } }  // un saut : les vêtements rattrapent le corps
+        if (charge && saute) { pose = ici_ + 450, attente = sautA = ici_, ticsSaut = tics; for (int g = 0; g < 3; g++) plein[g] = 0; for (Piste& q : P->pistes) { q.essaisArme = 0, q.essais = std::min(q.essais, ESSAIS / 2); if (!q.essais) q.retenter = q.perdu = 0; } for (Acteur& a : acteurs) a.essaisAssis = 0, a.deboutDe = 0; }  // un saut : les vêtements rattrapent le corps
         else if (charge && !avance() && tv != tvTic && !(std::fabs(tv - tvTic) < 0.07f && ici_ - avanceA < 300)) pose = std::max<ULONGLONG>(pose, ici_ + 350), pasA = ici_;  // image par image aussi
         // Après un saut, comme l'éditeur de Rockstar : la lecture ne repart que quand tous ceux du nouvel instant sont là.
         if (attente && ((tics > ticsSaut + 2 && !foyer::g_attendre && (!attendusVus || (ici_ - attente > 2500 && !attendusPres))) || ici_ - attente > 8000) && (!joue || caler(bonsGyros, ici_))) {
@@ -9692,7 +9711,7 @@ struct Lecteur {
                         continue;
                     }
                     if (v >= 0 && acteurs[size_t(v)].cuite) v = -1;  // une épave tuerait encore ses passagers : portés eux aussi
-                    if (a.siegePour != int(i)) a.siegePour = int(i), a.essaisAssis = 0, a.enSiege = false, a.siegeA = 0;
+                    if (a.siegePour != int(i)) a.siegePour = int(i), a.essaisAssis = 0, a.enSiege = false, a.siegeA = 0, a.deboutDe = 0;
                     if (v >= 0 && a.essaisAssis >= 3 && !p.invente) {  // il ne veut pas s'asseoir : porté à sa place exacte, dans sa pose
                         if (a.auto_ != -1) lever(a);
                         v = -1;
@@ -9702,8 +9721,7 @@ struct Lecteur {
                         if (a.auto_ != -1) lever(a);
                         figer(a, false);
                         vh::appel(jeu::SET_PED_INTO_VEHICLE, a.e, acteurs[size_t(v)].e, int(q->place));
-                        a.auto_ = v, a.place = q->place, a.bouge = true, a.pose = false, a.enSiege = false, a.siegeA = 0;
-                        if (!a.essaisAssis) a.assisLe = tics;
+                        a.auto_ = v, a.place = q->place, a.bouge = true, a.pose = false, a.enSiege = false, a.siegeA = 0, a.assisLe = tics;
                     }
                     // Le jeu refuse parfois, sans le dire, d'asseoir quelqu'un dans une voiture à peine arrivée : un conducteur restait debout au milieu de la route, et sa
                     // voiture partait vide. On regarde donc s'il y est ; d'ici là il ne se voit pas.
@@ -9714,7 +9732,9 @@ struct Lecteur {
                         else if (!la) sieges++, vh::appel(jeu::SET_PED_INTO_VEHICLE, a.e, acteurs[size_t(v)].e, int(q->place));
                         a.enSiege = la;
                         // Trois essais prenaient 1,7 s, et sa voiture roulait vide : passé ce délai, on le porte.
-                        if (!la && a.auto_ != -2 && tics - a.assisLe > LE_TEMPS_DE_S_ASSEOIR) a.essaisAssis = 3;
+                        if (la) a.deboutDe = 0;
+                        else if (!a.deboutDe) a.deboutDe = ici_;
+                        else if (a.auto_ != -2 && ici_ - a.deboutDe > 400) a.essaisAssis = 3;
                     }
                 }
                 if (g == 0) QueryPerformanceCounter(&ev), tenirPersonnage(a, p.joueur), chronoTic(39, ev);
