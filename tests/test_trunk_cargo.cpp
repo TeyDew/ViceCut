@@ -41,6 +41,7 @@ static uint64_t* appeler() {
         if (k >= 0 && !monde[k].part) monde[k].part = passe + 2, ecrire(k), horsGel += monde[k].sur >= 0 && !monde[monde[k].sur].fige;
         return ret;
     }
+    if (id == jeu::IS_MODEL_A_VEHICLE) ret[0] = args[0] == 7;
     if (i < 0) return ret;
     Chose& c = monde[i];
     fautes += c.part && id != jeu::DOES_ENTITY_EXIST;
@@ -49,6 +50,7 @@ static uint64_t* appeler() {
     else if (id == jeu::IS_ENTITY_VISIBLE || id == jeu::IS_ENTITY_VISIBLE_TO_SCRIPT) ret[0] = c.visible;
     else if (id == jeu::IS_ENTITY_ATTACHED) ret[0] = c.sur >= 0;
     else if (id == jeu::GET_ENTITY_ATTACHED_TO && c.sur >= 0) { const Entite q = numero(c.sur); memcpy(ret, &q, 16); }
+    else if (id == jeu::GET_ENTITY_MODEL) ret[0] = fiche(i)[0x30] == 2 ? 7 : 9;
     else if (id == jeu::IS_ENTITY_FROZEN) ret[0] = c.fige;
     else if (id == jeu::IS_ENTITY_A_MISSION_ENTITY) ret[0] = c.mission;
     else if (id == jeu::SET_ENTITY_AS_MISSION_ENTITY) c.mission = true;
@@ -148,6 +150,34 @@ int main() {
     monde[2].fige = true, l.acteurs[2].piste = 0, l.acteurs[2].modele = 8, l.montrer(l.acteurs[2], true);
     suivre(30);
     verifier(monde[8].la && monde[8].visible && monde[8].forme, "une copie qui attendait et joue un véhicule entier montre son coffre");
+
+    // Clip rouvert juste après la prise. 600 : le vrai pick-up percuté, remplacé par une copie, donc caché. 601 : le cône de sa benne, deux fois dans le clip.
+    // 602 : dans un vrai véhicule qui joue son rôle. 603 : tombé par terre. 605 : dans la main de 604, un passant.
+    // 606 : dans la benne aussi, sans identifiant. 607 : pareil, mais déjà caché avant le clip.
+    l.P->pistes.resize(11);
+    poser(600, 2, 50, -1, false), poser(601, 4, 50, 600, true), poser(602, 4, 3, 3, true), poser(603, 4, 50, -1, true), poser(604, 3, 50, -1, false), poser(605, 4, 50, 604, true);
+    poser(606, 4, 50, 600, false), poser(607, 4, 50, 600, false);
+    monde[600].fige = true, montrer(600, false), montrer(601, true);
+    const int objet[]{601, 602, 603, 605, 606, 607, 601};
+    for (int k = 0; k < 7; k++) {
+        Piste& p = l.P->pistes[size_t(4 + k)];
+        p.genre = prise::Objet, p.modele = 9, p.e = numero(objet[k]);
+        if (k < 6) acteur(objet[k], prise::Objet, -1, 9, true), l.acteurs.back().cree = false, l.acteurs.back().visible0 = objet[k] != 607;
+        p.acteur = l.parEntite[Lecteur::cle(p.e)];
+    }
+    const int auxCopies = l.laisserChargements();
+    verifier(auxCopies == 4 && l.P->pistes[4].acteur < 0 && l.P->pistes[8].acteur < 0 && l.P->pistes[9].acteur < 0 && l.P->pistes[10].acteur < 0 && !l.parEntite.count(Lecteur::cle(numero(601))), "le chargement d'un vrai véhicule remplacé laisse son rôle à une copie");
+    verifier(l.P->pistes[5].acteur >= 0 && l.P->pistes[6].acteur >= 0 && l.P->pistes[7].acteur >= 0, "les autres vrais objets gardent le leur");
+    suivre(30);
+    verifier(monde[601].la && !monde[601].visible && monde[606].la && !monde[606].visible, "le vrai chargement reste caché avec son véhicule, sans être retiré");
+    verifier(l.chargementLaisse(numero(601)) && l.chargementLaisse(numero(606)) && !l.chargementLaisse(numero(602)) && !l.chargementLaisse(numero(603)), "il n'est jamais pris pour un objet de la carte, même sans identifiant");
+    monde[606].sur = -1, ecrire(606);
+    verifier(!l.chargementLaisse(numero(606)), "détaché de son véhicule, il redevient un objet comme un autre");
+    monde[606].sur = 600, ecrire(606), montrer(607, false);
+    std::unordered_set<uint64_t> remontres;
+    montrer(600, true), l.rendreChargements(remontres);
+    verifier(monde[601].visible && monde[601].forme && monde[606].visible && monde[606].forme, "clip fermé, il se redessine avec son véhicule");
+    verifier(remontres.size() == 2 && !monde[607].forme && l.chargementsLaisses.empty(), "celui que le jeu cachait déjà n'est pas remontré");
     verifier(!fautes, "aucun objet à moitié défait n'est donné au jeu");
     verifier(!redites && !horsGel, "aucun retrait répété, aucun sur un véhicule qui bouge");
     puts(rates ? "RATE" : "tout est bon");

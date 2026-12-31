@@ -4767,6 +4767,8 @@ struct Lecteur {
             if (auto it = la_.find(cle(p.e)); it != la_.end() && meme(p.modele, it->second) && !(aChange(p) && ++changes) && prises_.try_emplace(it->first, p.couche).first->second == p.couche)
                 p.acteur = acteurDe(p.e, p.genre, it->second), retrouves++;
         }
+        const int auxCopies = laisserChargements();
+        retrouves -= auxCopies;
         trierDebris(*P);
         // Toujours suivi : au pire, caché. Et toujours remontré à la fin : le jeu le dit encore invisible juste après une relecture.
         if (!P->tournage) acteurs[size_t(acteurDe(moi, 0, mienne))].visible0 = true;
@@ -4830,12 +4832,38 @@ struct Lecteur {
         g_incomplets = g_piecesRefusees = 0;
         if (journal)
             journal(L"relecture de " + std::wstring(P->nom.begin(), P->nom.end()) + L" : " + std::to_wstring(P->pistes.size()) + L" entités, " +
-                    std::to_wstring(retrouves) + L" encore dans le jeu (" + std::to_wstring(changes) + L" ont trop changé : des copies les remplacent), caméra " + std::to_wstring(cam) + (loin ? L", loin d'ici" : L"") +
+                    std::to_wstring(retrouves) + L" encore dans le jeu (" + std::to_wstring(changes) + L" ont trop changé : des copies les remplacent ; " + std::to_wstring(auxCopies) + L" restés dans un véhicule remplacé), caméra " + std::to_wstring(cam) + (loin ? L", loin d'ici" : L"") +
                     (P->version >= 5 ? tole::g_crochet > 0 ? L", bosses prêtes" : L", bosses impossibles à montrer" : L"") + (gestes ? L", gestes prêts" : aPoses ? L", gestes impossibles à remettre" : L", prise sans gestes") +
                     (garde ? L"" : L", pièces sans os non surveillées") + (versions ? L"" : L", versions des véhicules non choisies") + L", " + std::to_wstring(P->racines.size()) + L" objets de la carte touchés, " +
                     std::to_wstring(P->fumees.size()) + L" fumées et " + std::to_wstring(P->traces.size()) + L" points de traces des pneus, " + std::to_wstring(P->tirs.size()) + L" coups de feu, " + std::to_wstring(P->impacts.size()) + L" impacts" + (pneus::g_etat == 0 ? L" (fonctions du jeu introuvables)" : L""));
     }
 
+    /// Un vrai véhicule qui ne joue pas son rôle (percuté dans le clip, une copie neuve le remplace) est caché avec tout ce qui est encore accroché à lui.
+    /// Le cône et le bidon de sa benne gardaient pourtant le leur, joué par ces vrais-là : clip rouvert juste après la prise, la benne était vide.
+    /// Rend le nombre de pistes ainsi laissées à des copies.
+    std::vector<std::pair<Entite, bool>> chargementsLaisses;  // ces vrais-là, et s'ils se voyaient avant le clip
+    int laisserChargements() {
+        int n = 0;
+        for (const Piste& p : P->pistes) {
+            if (p.genre != prise::Objet || p.acteur < 0 || p.arme || !vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, p.e)) continue;
+            const Entite v = vh::appel<Entite>(jeu::GET_ENTITY_ATTACHED_TO, p.e);
+            if (!v || parEntite.count(cle(v)) || !vh::appel<bool>(jeu::IS_MODEL_A_VEHICLE, vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, v))) continue;
+            const int k = p.acteur;
+            for (Piste& q : P->pistes) if (q.acteur == k) q.acteur = -1, n++;
+            chargementsLaisses.push_back({p.e, acteurs[size_t(k)].visible0});
+            parEntite.erase(cle(p.e)), acteurs[size_t(k)] = {};
+        }
+        return n;
+    }
+    /// Encore dans son véhicule : montré ou caché avec lui, jamais pris pour un objet de la carte.
+    bool chargementLaisse(const Entite& e) const {
+        return std::any_of(chargementsLaisses.begin(), chargementsLaisses.end(), [&](const auto& x) { return x.first == e; }) && vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, e);
+    }
+    /// Après leur véhicule : le montrer les dit visibles, sans toujours les redessiner.
+    void rendreChargements(std::unordered_set<uint64_t>& remontres) {
+        for (const auto& [e, seVoyait] : chargementsLaisses) if (seVoyait && !defait(e)) remontrer(e), remontres.insert(cle(e));
+        chargementsLaisses.clear();
+    }
     /// L'original encore dans le jeu n'est-il plus celui du clip ? Une voiture cabossée ou brûlée depuis, un personnage blessé, mort ou carbonisé : rien de
     /// tout ça ne se rend, une copie neuve joue le rôle et l'original se cache avec les autres. Rouvrir un clip juste après l'avoir tourné donnait
     /// des pneus déjà crevés et des corps déjà brûlés.
@@ -7721,6 +7749,11 @@ struct Lecteur {
             if (decor::Vu v{}; r_ < 0 && decor::fiche(x, v) && v.axes[5] > 0.8f && vegetaux::arbre(vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, x))) continue;
             if ((duFil(x) && dit(3)) || (jumelle(x) && dit(4))) continue;  // le fil d'une laisse : pris pour un objet du jeu absent du clip, il était caché à chaque image
             if (mannequins::en(vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, x)) && dit(5)) continue;
+            if (chargementLaisse(x) && dit(7)) {  // encore dans son véhicule : rejugé plus tard, au cas où il en tombe
+                if (r_ < 0 && !P->tournage) inconnus[e] = m;
+                continue;
+            }
+            if (r_ >= 0 && P->racines[size_t(r_)].hote >= 0 && vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, x) && dit(7)) continue;
             // Le chargement que le jeu a mis dans une de nos voitures est au même endroit que celui de la prise : pris pour l'objet de la carte d'où celui-ci venait, il
             // était montré et caché tour à tour. C'était la bouée d'un pickup garé. suivreChargements s'en occupe.
             if (r_ >= 0 && vh::appel<bool>(jeu::IS_ENTITY_ATTACHED, x) && parEntite.count(cle(vh::appel<Entite>(jeu::GET_ENTITY_ATTACHED_TO, x))) && dit(6)) continue;
@@ -11446,6 +11479,7 @@ struct Lecteur {
         seuls.clear();
         for (Entite e : caches) if (vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) remontrer(e), remontres.insert(cle(e)), revoir_.push_back({e, false});
         for (const auto& [k, e] : passagers) if (vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) remontrer(e), remontres.insert(k), revoir_.push_back({e, false});
+        rendreChargements(remontres);
         g_remontres.swap(remontres);
         g_revenants.ouvrir(std::move(revoir_)), g_fantomes.ouvrir();
         vh::appel(jeu::SET_CLOCK_TIME, avantMonde.h, avantMonde.mn, avantMonde.s, false);
