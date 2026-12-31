@@ -8129,7 +8129,7 @@ struct Lecteur {
         if (const EtatVoiture* v = etatA(p.voitures); v && carcasse(*v)) return false;
         for (int j = 0; j < int(m->os.size()); j++) {
             const assise::Garde& g = m->os[size_t(j)];
-            if (!g.la || O[j].la || O[j].parti || std::find(a.battants, a.battants + 6, j) != a.battants + 6) continue;
+            if (!g.la || O[j].la || O[j].parti || O[j].libre || std::find(a.battants, a.battants + 6, j) != a.battants + 6) continue;
             memcpy(O[j].p, g.p, 12), memcpy(O[j].q, g.q, 16), O[j].la = true, O[j].libre = false;
         }
         return true;

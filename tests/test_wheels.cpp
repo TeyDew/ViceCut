@@ -112,6 +112,22 @@ int main(int n, char** a) {
         printf("      en patinant : de %.1f à %.1f rad/s\n", bas, haut);
         verifier(bas > 2 * 28 / 0.33f - 4 && haut < 2 * 28 / 0.33f + 4, "elle patine toujours dans le bon sens");
     }
+    {
+        // Une roue arrachée, là où elle est tombée : ce qui rend ses roues à une copie ne la remet pas sur la voiture.
+        static Lecteur l;
+        assise::Modele m;
+        m.os.resize(4);
+        for (int j : {1, 2}) m.os[size_t(j)] = {{0.1f * float(j), 0, 0}, {0, 0, 0, 1}, 1};
+        assise::g_modeles[77] = m;
+        Piste p;
+        Acteur a;
+        p.modele = 77, a.cree = true, a.pieces.resize(1), a.pieces[0].os = 4;
+        Os O[4]{};
+        O[1] = {{0, 0, 0, 1}, {5, 6, 7}, false, false, true};
+        const bool faite = l.completerRoues(a, p, O, 4);
+        verifier(faite && O[1].libre && O[1].p[0] == 5 && O[1].p[2] == 7, "une roue tombée reste où elle est");
+        verifier(O[2].la && !O[2].libre && std::fabs(O[2].p[0] - 0.2f) < 1e-6f && !O[3].la, "celle dont la prise ne dit rien est rendue à la voiture");
+    }
     printf("%d raté(s)\n", rates);
     return rates;
 }
