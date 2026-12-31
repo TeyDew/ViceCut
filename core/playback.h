@@ -4910,7 +4910,9 @@ struct Lecteur {
             Piste& p = P->pistes[size_t(a.piste)];
             if (std::exchange(a.osPour, a.piste) != a.piste) a.casse = {}, a.casse.passages = a.gele ? fragments::ATTENTE : 0;
             // Un objet cassable ne reçoit son squelette qu'avec sa physique, un instant après sa naissance. Figé avant, il n'en a jamais et reste debout.
-            if (!p.poses.empty() && !squelette::deGarde(a.e)) {
+            if (p.poses.empty()) {}
+            else if (squelette::deGarde(a.e)) a.casse.passages = fragments::ATTENTE;
+            else {
                 const bool tombe = tombeParSesOs(p);
                 a.casse.passages++;
                 if (!a.gele && a.casse.passages <= (tombe ? fragments::ATTENTE : fragments::SEULS)) return;
@@ -7302,7 +7304,7 @@ struct Lecteur {
     void jouerOriginal(Racine& q, Piste* p, int w, bool plie) {
         const auto muette = [&] {
             const Acteur* a = p->acteur >= 0 ? &acteurs[size_t(p->acteur)] : nullptr;
-            return a && a->e && a->cree && a->gele && !squelette::deGarde(a->e);
+            return a && a->e && a->cree && a->gele && (a->brise || !squelette::deGarde(a->e));
         };
         const auto immobile = [&] {
             if (p->immobile < 0) p->immobile = std::all_of(p->cles.begin(), p->cles.end(), [&](const Cle& c) { return decor::carre(c.p, q.p) < 0.05f * 0.05f; });
