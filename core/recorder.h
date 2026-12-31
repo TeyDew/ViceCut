@@ -1275,7 +1275,7 @@ struct Enregistreur {
     std::unordered_map<uint64_t, Porteur> porteurs;
     void garderEffets() {
         if (vfx::g_etat != 1 || vfx::g_anciens || !place::g_resoudre || !pneus::pret()) return;
-        if (!particules) particules = std::make_unique<vfx::Ecoute>(), blocOctets(Effet, "", 0), blocOctets(Effet, "\1", 1);  // le second : ses douilles y sont aussi (0.5.4)
+        if (!particules) particules = std::make_unique<vfx::Ecoute>(), blocOctets(Effet, "", 0), blocOctets(Effet, "\2", 1);  // le second : 1, ses douilles y sont aussi (0.5.4) ; 2, ses flammes de canon (0.6.1)
         std::erase_if(porteurs, [&](auto& x) {
             const auto it = suivis.find(x.first);
             Vec p, u;

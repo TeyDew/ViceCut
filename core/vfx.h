@@ -113,9 +113,9 @@ inline void quiJoue(const uint32_t* numeros, int n) {
 enum Sorte : uint8_t { Jamais = 1, Porte = 2, Partout = 3 };  // Porte : seulement sur quelqu'un de la prise
 inline bool commence(const char* s, const char* d) { return !strncmp(s, d, strlen(d)); }
 inline Sorte trier(const char* n) {
-    // Les coups de feu sont retirés pour de vrai par la relecture : leurs flammes, leurs impacts et le sang en viennent. Pas leurs douilles : le jeu ne les éjecte pas d'une arme rejouée.
-    if (commence(n, "weap_muz_")) return strstr(n, "extinguisher") || strstr(n, "fuel") || strstr(n, "spray") || strstr(n, "rpg") || strstr(n, "grenade") || strstr(n, "rocket") ? Partout : Jamais;
-    for (const char* d : {"weap_bul", "weap_tracer", "weap_barrel", "weap_heist", "blood_entry", "blood_exit", "lens_", "focus_mode", "water_sim", "region_", "env_", "int_", "sp_"}) if (commence(n, d)) return Jamais;
+    // Les coups de feu sont retirés pour de vrai par la relecture : leurs impacts et le sang en viennent. Ni la flamme, ni la fumée du canon, ni la traînée, ni la
+    // douille : le jeu ne les fait que pour un tir venu de la manette ou d'un personnage qui vise, jamais pour celui qu'un script demande.
+    for (const char* d : {"weap_bul", "weap_heist", "blood_entry", "blood_exit", "lens_", "focus_mode", "water_sim", "region_", "env_", "int_", "sp_"}) if (commence(n, d)) return Jamais;
     for (const char* d : {"ent_amb_", "ent_wtr_", "wtr_", "wind_", "anm_", "ent_anm_"}) if (commence(n, d)) return Porte;
     return Partout;
 }

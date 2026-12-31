@@ -60,6 +60,7 @@
 #include "export.h"
 
 #include <set>
+#include <map>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -139,6 +140,7 @@ struct Piste {
     uint32_t arme = 0;          // un objet qui est une arme en main : laquelle ; un personnage : celle à lui donner
     std::vector<std::pair<float, uint32_t>> nomsArme;  // les noms que la prise lui donne, et quand (nommer)
     int porteurArme = -1;       // la piste de celui qui la tient
+    std::vector<std::pair<float, int>> porteurs;  // et les suivants, depuis quand (passer)
     uint32_t lancee = 0;        // un objet qui se lance (seLance) : rejoué comme un objet, plus comme une arme
     int armeDe = -1, essaisArme = 0;  // l'acteur à qui on l'a demandée, et combien de fois en vain
     bool armeRangee = false;    // un personnage qui n'a pas toujours son arme en main : elle attend, rangée, le moment de la prise
@@ -338,6 +340,7 @@ struct Prise {
     std::unordered_map<uint32_t, size_t> parEffet;              // pendant la lecture du fichier : où est chacun
     bool avecEffets = false;                                    // cette prise les garde tous, même si elle n'en a pas
     bool avecDouilles = false;                                  // … et ses douilles aussi (0.5.4)
+    bool avecFlammes = false;                                   // … et la flamme de ses coups de feu (0.6.1)
     std::vector<float> tracesT;                                // les traces de pneus, dans l'ordre, et l'instant de chacune
     std::vector<pneus::BlocTrace> traces;
     std::vector<uint8_t> tracesDe;                             // de quelle couche est chacune ; vide : toutes du clip
@@ -559,6 +562,39 @@ inline void lacher(Prise& P) {
         p.fin = t;
         P.parId[s.id] = int(P.pistes.size()), P.pistes.push_back(std::move(s));  // P et Q ne valent plus rien après
     }
+}
+/// Une arme ramassée sur quelqu'un reste pour le jeu le même objet. Donnée pour tout le clip à celui qui la prend en dernier, il l'avait dans le dos bien avant, et
+/// l'autre gardait les mains vides : chacun a donc sa piste. Les nouvelles vont à la fin, les films désignent les autres par leur rang.
+inline int passer(Prise& P) {
+    const size_t n = P.pistes.size();
+    uint32_t neuf = 0;
+    int combien = 0;
+    for (const auto& [id, i] : P.parId) neuf = std::max(neuf, id);
+    for (size_t i = 0; i < n; i++) {
+        const auto l = std::move(P.pistes[i].porteurs);
+        P.pistes[i].porteurs.clear();
+        size_t ici = i;
+        for (size_t k = 1; k < l.size(); k++) {
+            const float t = l[k].first;
+            if (P.pistes[ici].cles.empty() || t <= P.pistes[ici].debut || t >= P.pistes[ici].fin) continue;
+            Piste s = P.pistes[ici];
+            Vec o, r;
+            placeEn(s, t, o, r);
+            s.id = ++neuf, s.debut = s.vue = t, s.racine = -1, s.porteurArme = l[k].second, s.ajoutees = 0;
+            std::erase_if(s.cles, [&](const Cle& c) { return c.t <= t; });
+            s.cles.insert(s.cles.begin(), Cle{t, {o.x, o.y, o.z}, {r.x, r.y, r.z}});
+            std::erase_if(s.nomsArme, [&](const auto& x) { return x.first < t; });
+            if (!s.nomsArme.empty()) s.arme = s.nomsArme.back().second;
+            Piste& p = P.pistes[ici];
+            p.fin = t, p.porteurArme = l[k - 1].second;
+            std::erase_if(p.cles, [&](const Cle& c) { return c.t > t; });
+            std::erase_if(p.nomsArme, [&](const auto& x) { return x.first >= t; });
+            if (!p.nomsArme.empty()) p.arme = p.nomsArme.back().second;
+            for (vfx::Effet& e : P.particules) if (e.porteur == int(ici) && e.nait >= t) e.porteur = int(P.pistes.size());
+            ici = P.pistes.size(), P.parId[s.id] = int(ici), P.pistes.push_back(std::move(s)), combien++;
+        }
+    }
+    return combien;
 }
 /// Un rocher qu'une voiture emporte finit par disparaître, et le jeu remet celui de la carte : la prise le découvre alors comme un autre objet, déjà là. Son
 /// passé allait jusqu'avant le choc, et l'on voyait deux rochers. C'est celui de la carte, qui revient de lui-même.
@@ -1071,49 +1107,82 @@ inline void reparer(const Prise& P, Piste& p) {
     }
 }
 inline void (*journal)(const std::wstring&);
-/// Les douilles. ViceCut comptait sur l'arme rejouée pour les éjecter, et le jeu ne le fait pas : elles manquaient toutes. Une prise les garde
-/// désormais comme les autres effets. Dans celles d'avant, une douille est posée à chaque coup, à la fenêtre de l'arme : un peu derrière le bout du canon,
-/// vers la droite. Pas pour un revolver, qui garde les siennes, ni pour un fusil à pompe, qui ne les rend qu'une fois réarmé.
-struct Douille { uint32_t arme, effet; float recul; };
+/// La douille et la flamme d'un coup de feu. Le jeu ne les fait pas pour un tir demandé par un script, et la relecture tire ainsi : une prise les garde donc
+/// comme les autres effets (douilles depuis la 0.5.4, flammes depuis la 0.6.1). Celles qui manquent sont posées ici, aux places relevées sur de vrais tirs : la
+/// flamme au départ de la balle, la douille un peu derrière. Le jeu n'éjecte pas non plus celles d'un tireur loin de l'image. Pas de douille pour un
+/// revolver, qui garde les siennes, ni pour un fusil à pompe, qui ne les rend qu'une fois réarmé.
+struct Douille { uint32_t arme, effet; float recul, montee; uint32_t flamme; };
 inline const Douille* douilleDe(uint32_t arme) {
     using vfx::joaat;
     static constexpr uint32_t P9 = joaat("weap_eject_pistol_9"), P45 = joaat("weap_eject_pistol_45"), P50 = joaat("weap_eject_pistol_50"), M9 = joaat("weap_eject_smg_9"), M57 = joaat("weap_eject_smg_570"),
-        A556 = joaat("weap_eject_rifle_556"), AK = joaat("weap_eject_rifle_762x39_ak"), NATO = joaat("weap_eject_rifle_762x51_nato"), R22 = joaat("weap_eject_rifle_22"), L556 = joaat("weap_eject_mg_556"), C12 = joaat("weap_eject_shotgun");
+        A556 = joaat("weap_eject_rifle_556"), AK = joaat("weap_eject_rifle_762x39_ak"), NATO = joaat("weap_eject_rifle_762x51_nato"), R22 = joaat("weap_eject_rifle_22"), L556 = joaat("weap_eject_mg_556"), C12 = joaat("weap_eject_shotgun"),
+        FP = joaat("weap_muz_handgun"), FM = joaat("weap_muz_handgun_alt"), FF = joaat("weap_muz_rifle"), FC = joaat("weap_muz_mg_compensator_2"), F12 = joaat("weap_muz_shotgun");
     static constexpr Douille L[]{
-        {0x63701876, P45, .12f}, {0x29EB8AE0, P50, .15f}, {0x362C337E, P9, .12f}, {0x58A6DAA2, P9, .12f}, {0x5875B5DC, P9, .12f}, {0x7F0243FE, P9, .12f}, {0x9FCAD864, P9, .12f}, {0xB46F4EFE, P9, .12f},
-        {0x78F78BAD, M57, .3f}, {0x5EA6E528, M9, .2f}, {0x3B209582, M9, .25f}, {0x42A2194A, M9, .25f}, {0x9B877501, M9, .3f}, {0xEDDA1BF8, M9, .2f}, {0x241C85A2, M9, .2f}, {0x817F229B, M9, .25f},
-        {0xD20C3144, A556, .5f}, {0xA13BCF8E, A556, .5f}, {0x298D4E30, A556, .5f}, {0x1CDD313E, A556, .45f}, {0xB371B958, A556, .5f}, {0x01B42DD9, AK, .5f}, {0x5DD5E66D, AK, .5f},
-        {0xACBF3E81, NATO, .55f}, {0xCF339C0D, NATO, .55f}, {0x77080F3E, NATO, .6f}, {0x2F824957, NATO, .6f}, {0x5694B416, R22, .5f}, {0xD1882243, L556, .55f}, {0xF2FB85F4, L556, .55f}, {0x62315124, C12, .5f}, {0xA4C51AAE, C12, .55f}};
+        {0x63701876, P45, .18f, .68f, FP}, {0x29EB8AE0, P50, .2f, .68f, FP}, {0x362C337E, P9, .18f, .68f, FP}, {0x58A6DAA2, P9, .18f, .68f, FP}, {0x5875B5DC, P9, .18f, .68f, FP}, {0x7F0243FE, P9, .18f, .68f, FP},
+        {0x9FCAD864, P9, .18f, .68f, FP}, {0xB46F4EFE, P9, .18f, .68f, FP}, {0xB0942FB7, 0, 0, 0, FP},
+        {0x78F78BAD, M57, .25f, .49f, FM}, {0x5EA6E528, M9, .15f, .49f, FM}, {0x3B209582, M9, .2f, .49f, FM}, {0x42A2194A, M9, .2f, .49f, FM}, {0x9B877501, M9, .2f, .49f, FM}, {0xEDDA1BF8, M9, .15f, .49f, FM},
+        {0x241C85A2, M9, .15f, .49f, FM}, {0x817F229B, M9, .2f, .49f, FM},
+        {0xD20C3144, A556, .35f, .17f, FF}, {0xA13BCF8E, A556, .35f, .17f, FF}, {0x298D4E30, A556, .35f, .17f, FC}, {0x1CDD313E, A556, .35f, .17f, FF}, {0xB371B958, A556, .35f, .17f, FF},
+        {0x01B42DD9, AK, .45f, .84f, FF}, {0x5DD5E66D, AK, .45f, .84f, FF},
+        {0xACBF3E81, NATO, .45f, .17f, FF}, {0xCF339C0D, NATO, .45f, .17f, FF}, {0x77080F3E, NATO, .45f, .17f, FF}, {0x2F824957, NATO, .45f, .17f, FF}, {0x5694B416, R22, .4f, .17f, FF},
+        {0xD1882243, L556, .45f, .17f, FF}, {0xF2FB85F4, L556, .45f, .17f, FF}, {0x62315124, C12, .4f, .17f, F12}, {0xA4C51AAE, C12, .4f, .17f, F12}};
     for (const Douille& d : L) if (d.arme == arme) return &d;
     return nullptr;
 }
-inline int ejecter(Prise& P) {
-    if (!P.avecEffets || P.avecDouilles) return 0;
-    int n = 0;
+/// Rend combien de douilles, puis combien de flammes, manquaient.
+inline std::pair<int, int> ejecter(Prise& P) {
+    if (!P.avecEffets) return {};
+    std::vector<const vfx::Effet*> siennes;
+    if (P.avecDouilles) {
+        std::unordered_set<uint32_t> noms;
+        for (const auto& [quand, b] : P.tirs) if (const Douille* q = douilleDe(b.arme); q && q->effet) noms.insert(q->effet);
+        for (const vfx::Effet& e : P.particules) if (noms.contains(e.effet)) siennes.push_back(&e);
+        std::sort(siennes.begin(), siennes.end(), [](const auto* a, const auto* b) { return a->nait < b->nait; });
+    }
+    std::vector<vfx::Effet> neuves;
+    std::vector<char> prises(siennes.size(), 0);
+    int douilles = 0, flammes = 0;
     for (const auto& [quand, b] : P.tirs) {
         const Douille* const q = b.genre == tirs::BALLE ? douilleDe(b.arme) : nullptr;
         if (!q) continue;
+        bool la = !q->effet;
+        const auto de = std::lower_bound(siennes.begin(), siennes.end(), quand - 0.03f, [](const auto* e, float t) { return e->nait < t; });
+        for (auto it = de; !la && it != siennes.end() && (*it)->nait < quand + 0.2f; ++it) {
+            char& prise_ = prises[size_t(it - siennes.begin())];
+            if (prise_ || (*it)->effet != q->effet || ((*it)->porteur < 0 && decor::carre((*it)->ou.front().v.p, b.a) > 1.5f * 1.5f)) continue;
+            if (const int tenue_ = (*it)->porteur; tenue_ >= 0) {  // deux tireurs, la même arme : à chacun les siennes
+                const int a_qui = P.pistes[size_t(tenue_)].genre == prise::Ped ? tenue_ : P.pistes[size_t(tenue_)].porteurArme;
+                if (const auto qui = P.parId.find(b.id); a_qui >= 0 && qui != P.parId.end() && qui->second != a_qui) continue;
+            }
+            prise_ = 1, la = true;
+        }
+        if (la && P.avecFlammes) continue;
         float d[3]{b.b[0] - b.a[0], b.b[1] - b.a[1], b.b[2] - b.a[2]};
         const float l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), plat = std::sqrt(d[0] * d[0] + d[1] * d[1]);
         if (l < 0.05f || plat < 0.02f * l) continue;
         for (float& x : d) x /= l;
         const float h = plat / l, droite[3]{d[1] / h, -d[0] / h, 0}, haut[3]{-d[2] * d[0] / h, -d[2] * d[1] / h, h};
-        // Son premier axe est le sens où elle part : à droite et un peu vers le haut, comme par la fenêtre de l'arme.
-        vfx::Repere m;
-        for (int k = 0; k < 3; k++) {
-            m.m[k] = 0.94f * droite[k] + 0.342f * haut[k], m.m[4 + k] = d[k], m.m[8 + k] = -0.342f * droite[k] + 0.94f * haut[k];
-            m.m[12 + k] = b.a[k] - d[k] * q->recul + droite[k] * 0.02f + haut[k] * 0.015f;
-        }
-        m.m[3] = m.m[7] = m.m[11] = 0, m.m[15] = 1;
-        vfx::BlocEffet e{};
-        e.n = 0x7F000000u + uint32_t(n++), e.effet = q->effet, e.taille = 1, e.loin = 1;
-        const uint32_t rien = 0xFFFFFFFF;  // comme le jeu les donne aux siennes
-        e.facteurs[0] = e.facteurs[1] = 1, memcpy(&e.facteurs[2], &rien, 4), e.facteurs[3] = 100, e.sol = 0xFFFF;
-        for (float& x : e.teinte) x = 1;
-        e.ou = vfx::dans(m.m, nullptr), e.dedans = vfx::dans(vfx::repere(Vec{}, Vec{}).m, nullptr);
-        P.particules.emplace_back(e, quand);
+        // Son premier axe suit le canon ; le deuxième va vers la droite, relevé de MONTEE (la douille), ou vers la gauche (la flamme).
+        const auto poser = [&](uint32_t effet, float quand_, float recul, float cote, float montee) {
+            vfx::Repere m;
+            for (int k = 0; k < 3; k++) {
+                m.m[k] = d[k], m.m[4 + k] = cote * droite[k] + montee * haut[k], m.m[8 + k] = montee * droite[k] - cote * haut[k];
+                m.m[12 + k] = b.a[k] - d[k] * recul;
+            }
+            m.m[3] = m.m[7] = m.m[11] = 0, m.m[15] = 1;
+            vfx::BlocEffet e{};
+            e.effet = effet, e.taille = 1, e.loin = 1;
+            const uint32_t rien = 0xFFFFFFFF;  // comme le jeu les donne aux siennes
+            e.facteurs[0] = e.facteurs[1] = 1, memcpy(&e.facteurs[2], &rien, 4), e.facteurs[3] = 100, e.sol = 0xFFFF;
+            for (float& x : e.teinte) x = 1;
+            e.ou = vfx::dans(m.m, nullptr), e.dedans = vfx::dans(vfx::repere(Vec{}, Vec{}).m, nullptr);
+            neuves.emplace_back(e, quand_), neuves.back().meurt = quand_ + 0.1f;  // comme les vraies
+        };
+        if (!la) poser(q->effet, quand + 0.045f, q->recul, std::sqrt(1 - q->montee * q->montee), q->montee), douilles++;
+        if (!P.avecFlammes) poser(q->flamme, quand, 0, -0.976f, -0.218f), flammes++;
     }
-    return n;
+    P.particules.insert(P.particules.end(), std::make_move_iterator(neuves.begin()), std::make_move_iterator(neuves.end()));
+    return {douilles, flammes};
 }
 
 constexpr float DEJA_LA = 0.15f;
@@ -1311,7 +1380,9 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
             if (uint32_t qui = 0, arme = 0; prendre(d, n, k, id) && prendre(d, n, k, qui) && prendre(d, n, k, arme))
                 if (Piste *o_ = piste(id), *q = piste(qui); !id && q) q->mainsVides.push_back(t);
                 else if (o_ && q && o_->genre == prise::Objet && q->genre == prise::Ped) {
-                    o_->nomsArme.push_back({t, arme}), o_->arme = arme, o_->porteurArme = P->parId[qui];
+                    const int a_qui = P->parId[qui];
+                    if (o_->porteurs.empty() || o_->porteurs.back().second != a_qui) o_->porteurs.push_back({t, a_qui});
+                    o_->nomsArme.push_back({t, arme}), o_->arme = arme, o_->porteurArme = a_qui;
                 }
             break;
         case prise::Tir:
@@ -1340,7 +1411,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
             break;
         case prise::Effet:
             if (!n) P->avecEffets = true;
-            if (n == 1) P->avecDouilles = true;
+            if (n == 1) P->avecDouilles = true, P->avecFlammes = d[0] >= 2;
             if (vfx::BlocEffet b; n == sizeof b) {
                 memcpy(&b, d, sizeof b);
                 const auto q = P->parId.find(b.porteur);
@@ -1452,6 +1523,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
         }
         i += n;
     }
+    if (const int n = passer(*P); n && journal) journal(std::to_wstring(n) + L" armes passées d'une main à une autre : une piste pour chacun");
     if (P->duree <= 0) P->duree = t;
     for (Piste& p : P->pistes) if (p.genre == prise::Voiture && !p.version) p.version = version::deviner(p.pieces);
     if (P->images.empty() || P->pistes.empty()) return raison = "cette prise est vide", nullptr;
@@ -1534,7 +1606,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
         }
     g_msRoues = int(GetTickCount64() - avantRoues);
     if (eclairs && journal) journal(std::to_wstring(eclairs) + L" poses de voitures remises à plat par un choc, ôtées");
-    if (const int n = ejecter(*P); n && journal) journal(std::to_wstring(n) + L" douilles posées : la prise date d'avant qu'elles soient gardées");
+    if (const auto [n, m] = ejecter(*P); (n || m) && journal) journal(std::to_wstring(n) + L" douilles et " + std::to_wstring(m) + L" flammes de canon posées : la prise ne les avait pas");
     return P;
 }
 
@@ -2314,12 +2386,36 @@ inline void retenirFragile(uint64_t modele) {
     snprintf(t, sizeof t, "%llx\n", (unsigned long long)modele);
     std::ofstream(g_fragiles.c_str(), std::ios::app) << t;
 }
+/// Prend une entité au nom du script. Vrai si elle est à nous. Le jeu a refusé trois entités de suite après un saut dans un clip chargé, et ViceHook coupe alors
+/// la fonction jusqu'au redémarrage : après un refus, elle sert une fois sur une entité déjà à nous, ce qui rompt la série, et l'entité refusée attend.
+inline std::unordered_map<uint64_t, ULONGLONG> g_refuses;
+inline std::deque<Entite> g_nees;  // nos dernières créations
+inline int g_refus = 0, g_deSuite = 0;
+inline ULONGLONG g_refusA = 0;
+inline bool prendre(const Entite& e, const wchar_t* qui) {
+    if (vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) return true;
+    const uint64_t c = prise::Enregistreur::cle(e);
+    if (const auto it = g_refuses.find(c); it != g_refuses.end() && GetTickCount64() < it->second) return false;
+    if (GetTickCount64() < g_refusA || !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) return false;
+    vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, e, true, true);
+    if (vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) return g_deSuite = 0, g_refuses.erase(c), true;
+    g_refuses[c] = GetTickCount64() + 2000;
+    g_deSuite++;
+    for (auto it = g_nees.rbegin(); it != g_nees.rend(); ++it) {
+        if (*it == e || !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, *it) || !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, *it)) continue;
+        vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, *it, true, true), g_deSuite = 0;
+        break;
+    }
+    if (g_deSuite >= 2) g_refusA = GetTickCount64() + 30000;  // aucune à nous pour rompre la série : la troisième couperait la fonction
+    if (g_refus++ < 20 && journal) journal(std::wstring(L"le jeu refuse de nous laisser une entité (") + qui + L")");
+    return false;
+}
 /// Le jeu ne supprime que ce que le script tient : un acteur rendu au jeu est repris d'abord. Vrai s'il est bien parti.
 inline bool supprimer(Entite e) {
     if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) return true;
     if (population::lire(e) == population::Rediffusion) population::mettre(e, population::Passant);
     if (squelette::sansCorps(e)) return false;  // le jeu le retirera lui-même
-    if (!vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, e, true, true);
+    if (!prendre(e, L"suppression")) return !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e);
     g_passees.insert(prise::Enregistreur::cle(e));
     Entite x = e;
     vh::appel(jeu::DELETE_ENTITY, &x);
@@ -2555,6 +2651,7 @@ inline void livrer(const Demande& d, Entite e, bool ok, bool neuf, int manque = 
         return;
     }
     if (e) g_passees.insert(prise::Enregistreur::cle(e));
+    if (e && ok && neuf && (g_nees.push_back(e), g_nees.size() > 48)) g_nees.pop_front();
     if (const uint64_t x = e && neuf && !g_notreScript ? vh::appel<uint64_t>(Recreee::SCRIPT_DE, e) : 0) g_notreScript = x;
     if (d.session == session) livrees.push_back({d.session, d.piste, e, ok && e, d.modele, d.genre, d.doublure, e || vh::appel<bool>(jeu::HAS_MODEL_LOADED, d.modele), neuf, false, manque, d.epave});
     else if (e && neuf) supprimer(e);
@@ -3877,14 +3974,14 @@ struct Lecteur {
             prendreEnMain(a);
             a.gele = a.bouge = true;
             vh::appel(jeu::FREEZE_ENTITY_POSITION, v, true);
-            if (!vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v)) vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, v, true, true), empruntes.push_back(v);
+            if (!vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) && prendre(v, L"emprunt")) empruntes.push_back(v);
         }
     }
 
     void commencer() {
         foyer::relacher();  // un clip après l’autre : figé par nous, il passerait pour figé par le jeu
         if (!P->cams.empty()) regard = vec(P->cams.front().p);
-        session++;
+        session++, g_refuses.clear();
         aFaire.clear(), livrees.clear(), rattrapages.clear();
         for (const Piste& p : P->pistes) if (p.genre < 2 && !p.ecartee && P->version > 1) g_modelesDemandes.insert(p.modele);
         for (Mesure* m : {&g_naissance[0], &g_naissance[1], &g_annonce}) *m = {};
@@ -5164,6 +5261,7 @@ struct Lecteur {
         std::vector<std::pair<float, int>> m;
         manquent = la = attendus = attendusPres = attendusVus = enHabillage = 0;
         absents = {}, oublies = 0;
+        std::erase_if(enTrop, [](const Entite& e) { return supprimer(e); });
         const ULONGLONG maintenant = GetTickCount64();
         for (const Piste& p : P->pistes)  // après un saut dans l'épave : la lecture attend celle que l'on prépare
             if (p.epaveVient && vivante(p, t) && enEpave(p) && !epavePrete(p)) attendus++, attendusPres++, attendusVus++;
@@ -5425,10 +5523,10 @@ struct Lecteur {
         a.rendu = true, rendus++, gardes += population::mettre(a.e, population::Rediffusion);  // sinon le jeu le retire bientôt
     }
     bool reprendre(Acteur& a) {
-        if (squelette::sansCorps(a.e)) return false;  // perdus() s'en occupe
+        if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, a.e) || squelette::sansCorps(a.e)) return false;  // perdus() s'en occupe
         population::mettre(a.e, population::Passant);
-        vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, a.e, true, true), g_passees.insert(cle(a.e));
-        if (vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, a.e)) return rappeles++, a.rendu = false, true;
+        g_passees.insert(cle(a.e));
+        if (prendre(a.e, L"reprise")) return rappeles++, a.rendu = false, true;
         population::mettre(a.e, population::Rediffusion);
         return false;
     }
@@ -5502,11 +5600,12 @@ struct Lecteur {
         if (v >= 0) oter(v);
         return v >= 0;
     }
+    std::vector<Entite> enTrop;  // ôtés, mais le jeu ne nous les a pas encore laissés
     void oter(int v) {
         Acteur& a = acteurs[size_t(v)];
         for (Piste& p : P->pistes) if (p.acteur == v) p.acteur = -1;
         parEntite.erase(cle(a.e));
-        supprimer(a.e);
+        if (!supprimer(a.e)) vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, false), enTrop.push_back(a.e);
         a.e = {}, a.cree = false, occupes[size_t(v)] = 1;
         crees[a.genre]--, departs++, g_otes++;
     }
@@ -9339,12 +9438,37 @@ struct Lecteur {
                 // elle est alors refaite entière, à part, à la place exacte de la prise. Il gardait les mains vides, ou une ébauche en gros blocs.
                 if (++p.essaisArme >= (la ? 60 : a.cree ? 12 : 3) && p.acteur < 0) {
                     if (journal) journal(L"arme " + std::to_wstring(p.arme) + L" refusée (piste " + std::to_wstring(i) + L") : refaite à part");
-                    p.forgee = true, p.attendArme = false, p.essais = 0, p.retenter = 0;
+                    p.forgee = true, p.attendArme = false, p.essais = 0, p.retenter = 0, mainsA = 0;
                 }
                 continue;
             }
             p.essaisArme = 0;
             lier(e);
+        }
+    }
+    /// Le vrai joueur garde ses armes d'aujourd'hui : celle qu'il a dans le dos, à la main, à la ceinture n'est pas forcément dans le clip à cet instant. Le jeu
+    /// cache alors lui-même la sangle qui les porte.
+    std::array<int8_t, 13> etuis{};
+    Entite etuisDe{};
+    void rendreEtuis() {
+        for (int k = 0; k < int(etuis.size()); k++)
+            if (std::exchange(etuis[size_t(k)], int8_t(0)) && etuisDe && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, etuisDe)) vh::appel(jeu::SET_PED_WEAPON_ATTACH_POINT_VISIBILITY, etuisDe, k, true);
+    }
+    void voirEtuis() {
+        for (size_t i = 0; i < P->pistes.size(); i++) {
+            const Piste& p = P->pistes[i];
+            if (!p.joueur || p.acteur < 0 || !vivante(p, tv)) continue;
+            const Acteur& a = acteurs[size_t(p.acteur)];
+            if (!a.e || a.cree) continue;
+            if (!(a.e == etuisDe)) rendreEtuis(), etuisDe = a.e;
+            for (int k = 0; k < int(etuis.size()); k++) {
+                const Entite w = vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, a.e, k);
+                if (!w) continue;
+                const uint64_t m = vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, w);
+                const bool sienne = std::any_of(armes.begin(), armes.end(), [&](int j) { const Piste& q = P->pistes[size_t(j)]; return q.porteurArme == int(i) && !q.forgee && vivante(q, tv) && (q.modele == m || (q.acteur >= 0 && acteurs[size_t(q.acteur)].e == w)); });
+                if (!sienne || etuis[size_t(k)]) vh::appel(jeu::SET_PED_WEAPON_ATTACH_POINT_VISIBILITY, a.e, k, sienne), etuis[size_t(k)] = !sienne;
+            }
+            return;
         }
     }
     void tic() {
@@ -9420,7 +9544,7 @@ struct Lecteur {
         echanger(), chronoTic(6, et);
         if (!armes.empty()) armer();
         chronoTic(7, et);
-        desarmer(), tomber(), garderCamera(), chronoTic(8, et);
+        desarmer(), P->tournage ? rendreEtuis() : voirEtuis(), tomber(), garderCamera(), chronoTic(8, et);
         for (Acteur& a : acteurs) a.piste = -1;
         for (Piste& p : P->pistes) p.joue = -1;
         chronoTic(9, et);
@@ -9700,7 +9824,7 @@ struct Lecteur {
         }
         for (; mainsA < P->pistes.size(); mainsA++) {
             Piste& p = P->pistes[mainsA];
-            if (p.genre != prise::Objet || p.mainVue || p.ecartee || p.morceau || p.arme || p.porteur >= 0 || p.cles.size() < 8) continue;
+            if (p.genre != prise::Objet || p.mainVue || p.ecartee || p.morceau || (p.arme && !p.forgee) || p.porteur >= 0 || p.cles.size() < 8) continue;
             const Vec z = vec(p.cles[p.cles.size() / 2].p);
             if (std::none_of(p.cles.begin(), p.cles.end(), [&](const Cle& k) { return d2(vec(k.p), z) > 0.02f * 0.02f; })) { p.mainVue = 1; continue; }
             bool tous = true;
@@ -9747,7 +9871,7 @@ struct Lecteur {
         const float der = p.cles.back().t;
         float tenu = -1;
         for (const mains::Lien& l : p.liens) tenu = std::max(tenu, l.a);
-        if (tenu > der - 0.1f && tenu < der + 0.1f && p.fin > der + 0.02f && p.fin < der + 1.5f) p.fin = der + 0.01f;
+        if (!p.arme && tenu > der - 0.1f && tenu < der + 0.1f && p.fin > der + 0.02f && p.fin < der + 1.5f) p.fin = der + 0.01f;
         return true;
     }
     /// Les moments où P est dans une main de Q. Rend combien il s'en écarte.
@@ -9835,7 +9959,7 @@ struct Lecteur {
     void poserMains() {
         mainsPosees = 0;
         for (Acteur& a : acteurs) {
-            if (!a.e || a.genre != prise::Objet || a.piste < 0 || !a.pris) continue;
+            if (!a.e || a.genre != prise::Objet || a.piste < 0 || !a.pris || a.estArme) continue;
             const Piste& p = P->pistes[size_t(a.piste)];
             if (p.liens.empty() || !(g_mains & 1)) continue;
             if (!vivante(p, tv)) {  // il vient de disparaître : le script ne le cache qu'à son prochain passage, une image ou deux trop tard
@@ -9962,7 +10086,7 @@ struct Lecteur {
     /// Tout ce que la prise a créé s'en va, même si une autre suit. De la 1.8.0 à la 1.9.0 ces acteurs y resservaient : le jeu, qui
     /// les dessinait encore avec des pièces déjà retirées de la mémoire, plantait une fois sur trois au retour en ville.
     void finir() {
-        session++;
+        session++, g_refuses.clear();
         rattrapages.clear();
         enMarche = affiner = false;
         ecoute::fermer();
@@ -10012,6 +10136,11 @@ struct Lecteur {
             }
             reprises = 0;
         };
+        for (const Entite& e : enTrop) {
+            std::erase(caches, e);
+            if (!supprimer(e)) restes++, vh::appel(jeu::SET_ENTITY_VISIBLE, e, false), aRetirer.push_back(e);
+        }
+        enTrop.clear();
         for (int tour_ = 0; tour_ < 4; tour_++)
             for (Acteur& a : acteurs)
                 if (a.cree && a.e && a.rendu == bool(tour_ & 1) && (a.genre == prise::Ped) == (tour_ < 2)) {
@@ -10021,7 +10150,7 @@ struct Lecteur {
                 }
         for (Acteur& a : acteurs)
             if (a.intrus && !a.cree && a.e && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, a.e)) {
-                if (!supprimer(a.e)) revoir_.push_back({a.e, true});
+                if (!supprimer(a.e)) std::erase(caches, a.e), vh::appel(jeu::SET_ENTITY_VISIBLE, a.e, false), aRetirer.push_back(a.e);
                 a.e = {};
             }
         for (int g : {1, 0, 2})
@@ -10056,6 +10185,7 @@ struct Lecteur {
                 if (g == 1) aReposer.push_back(a.e);
             }
         confier(aRetirer, aReposer);
+        rendreEtuis();
         for (Entite e : empruntes) if (vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) vh::appel(vh::appel<bool>(jeu::IS_MODEL_A_VEHICLE, vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, e)) ? jeu::SET_VEHICLE_AS_NO_LONGER_NEEDED : jeu::SET_PED_AS_NO_LONGER_NEEDED, &e);
         empruntes.clear();
         rendreVertes(), fermerPortes(), rendreFixes();

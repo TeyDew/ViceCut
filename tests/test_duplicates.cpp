@@ -98,7 +98,7 @@ int main() {
         verifier(Q.pistes[size_t(d1)].orpheline && Q.pistes[size_t(d3)].orpheline, "un vrai debris est encore dans le jeu : pas de copie des autres");
         verifier(!Q.pistes[size_t(e1)].orpheline && Q.pistes[size_t(e2)].orpheline, "aucun vrai : un seul tombe, celui qui part le moins loin");
     }
-    // Les douilles d'une prise d'avant qu'elles soient gardées : un pistolet vise le nord, puis un revolver.
+    // Les douilles et les flammes d'une prise d'avant qu'elles soient gardées : un pistolet vise le nord, puis un revolver.
     {
         Prise Q;
         Q.duree = 5, Q.avecEffets = true;
@@ -106,11 +106,38 @@ int main() {
         b.genre = tirs::BALLE, b.arme = 0x362C337E, b.a[0] = 10, b.a[2] = 2, b.b[0] = 10, b.b[1] = 50, b.b[2] = 2;
         Q.tirs.push_back({1.5f, b});
         b.arme = 0xB0942FB7, Q.tirs.push_back({2, b});
-        verifier(ejecter(Q) == 1 && Q.particules.size() == 1 && Q.particules[0].nait == 1.5f && Q.particules[0].effet == vfx::joaat("weap_eject_pistol_9"), "une douille par balle de pistolet, aucune pour un revolver");
-        const auto& r = Q.particules[0].ou.front().v;
-        verifier(r.p[0] > 10 && r.p[0] < 10.1f && std::fabs(r.p[1] + 0.12f) < 0.01f && r.a[0] > 28000 && r.a[2] > 8000, "elle sort a droite de l'arme, derriere le bout du canon");
+        const auto [d, f] = ejecter(Q);
+        const uint32_t DOUILLE = vfx::joaat("weap_eject_pistol_9"), FLAMME = vfx::joaat("weap_muz_handgun");
+        const auto combien = [&](uint32_t e) { return std::count_if(Q.particules.begin(), Q.particules.end(), [&](const vfx::Effet& x) { return x.effet == e; }); };
+        verifier(std::all_of(Q.particules.begin(), Q.particules.end(), [](const vfx::Effet& x) { return x.meurt < x.nait + 0.2f; }), "elles ne durent qu'un instant");
+        verifier(d == 1 && f == 2 && combien(DOUILLE) == 1 && combien(FLAMME) == 2, "une douille par balle de pistolet, aucune pour le revolver, une flamme pour chacun");
+        const auto c = std::find_if(Q.particules.begin(), Q.particules.end(), [&](const vfx::Effet& x) { return x.effet == DOUILLE; });
+        const auto& r = c->ou.front().v;
+        verifier(c->nait > 1.5f && c->nait < 1.6f && std::fabs(r.p[0] - 10) < 0.01f && std::fabs(r.p[1] + 0.18f) < 0.01f, "elle sort juste apres la balle, derriere le bout du canon");
         Q.avecDouilles = true;
-        verifier(ejecter(Q) == 0, "la prise a deja les siennes");
+        const auto [d2_, f2_] = ejecter(Q);
+        verifier(d2_ == 0 && f2_ == 2, "la prise a deja ses douilles, pas ses flammes");
+        Q.avecFlammes = true;
+        const auto [d3_, f3_] = ejecter(Q);
+        verifier(d3_ == 0 && f3_ == 0, "la prise a deja les deux");
+    }
+    // L'arme d'un policier, ramassée par le joueur à 6 s : une piste pour chacun, et les autres gardent leur rang.
+    {
+        Prise Q;
+        Q.duree = 10;
+        for (int i = 0; i < 2; i++) { Piste q; q.genre = prise::Ped, q.fin = 10, q.id = uint32_t(i + 1), Q.parId[q.id] = i, Q.pistes.push_back(q); }
+        Piste a = piste(prise::Objet, 0, 1, 10, [](float t, float* p, float*) { p[0] = t; });
+        a.id = 3, a.modele = 9, a.arme = 7, a.porteurArme = 1, a.nomsArme = {{1.f, 7u}, {6.f, 7u}}, a.porteurs = {{1.f, 0}, {6.f, 1}};
+        Q.parId[3] = 2, Q.pistes.push_back(a);
+        Piste apres;
+        apres.genre = prise::Voiture, apres.id = 4, Q.parId[4] = 3, Q.pistes.push_back(apres);
+        const int combien = passer(Q);
+        const Piste &un = Q.pistes[2], &deux = Q.pistes.back();
+        verifier(combien == 1 && Q.pistes.size() == 5 && Q.pistes[3].id == 4 && Q.parId[3] == 2, "une arme passee d'une main a l'autre : sa suite va a la fin, rien ne change de rang");
+        verifier(un.porteurArme == 0 && un.fin == 6 && un.nomsArme.size() == 1 && un.cles.back().t <= 6, "le premier l'a jusqu'a ce qu'on la lui prenne");
+        verifier(deux.porteurArme == 1 && deux.debut == 6 && deux.nomsArme.size() == 1 && deux.cles.front().t == 6 && std::fabs(deux.cles.front().p[0] - 6) < 0.05f && deux.id != 3 && Q.parId[deux.id] == 4, "le second ne l'a que depuis");
+        manier(Q);
+        verifier(tenue(Q, Q.pistes[0], 3) == 2 && tenue(Q, Q.pistes[1], 3) < 0 && tenue(Q, Q.pistes[1], 8) == 4 && tenue(Q, Q.pistes[0], 8) < 0, "chacun la tient a son tour");
     }
     printf("%d ECHEC\n", rates);
     fflush(stdout), ExitProcess(UINT(rates));  // sans défaire le lecteur : il n'a pas de jeu
