@@ -73,6 +73,42 @@ inline void mettreAssise(const Entite& e, float a) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
+/// La carte pose certains objets plus petits ou plus grands que leur modèle : la même quatrième colonne garde cette taille, moins un. Une copie naît à un.
+inline bool lireTaille(const uint8_t* s, float& a) {
+    __try {
+        float b;
+        if (!s || s[0x30] != 4) return false;
+        memcpy(&a, s + 0x5C, 4), memcpy(&b, s + 0x6C, 4);
+        return a == b && a > -0.99f && a < 20;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+inline bool lireTaille(const Entite& e, float& a) {
+    __try {
+        return g_resoudre && lireTaille(g_resoudre(&e), a);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+inline bool mettreTaille(const Entite& e, float a) {
+    __try {
+        uint8_t* s = g_resoudre ? g_resoudre(&e) : nullptr;
+        float u;
+        if (!lireTaille(s, u)) return false;
+        if (uint8_t* m = *reinterpret_cast<uint8_t**>(s + 0x38)) {
+            float v, x[3], y[3];
+            memcpy(&u, m + 0x6C, 4), memcpy(&v, m + 0x7C, 4), memcpy(x, m + 0x50, 12), memcpy(y, s + 0x40, 12);
+            const float n = x[0] * x[0] + x[1] * x[1] + x[2] * x[2], d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+            if (!(u == v && u > -0.99f && u < 20 && std::fabs(n - 1) < 0.01f && d > 0.5f)) return false;  // c'est bien elle, à une image près
+            memcpy(m + 0x6C, &a, 4), memcpy(m + 0x7C, &a, 4);
+        }
+        memcpy(s + 0x5C, &a, 4), memcpy(s + 0x6C, &a, 4);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 /// Son orientation (ordre 2), écrite dans sa matrice : la prochaine place donnée par le jeu l'emporte partout. SET_ENTITY_ROTATION, à chaque image, remettait
 /// ses cheveux à zéro : ils restaient raides pendant toute la lecture, puis se recalaient d'un coup.
 inline bool tourner(const Entite& e, const Vec& r) {

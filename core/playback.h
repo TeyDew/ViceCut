@@ -96,6 +96,8 @@ constexpr float TOUR = 6.2831853f;
 struct Roue { int os; std::vector<int8_t> tours; std::vector<float> recale; };  // pour chaque pose, les tours entiers faits d'ici la suivante, en plus de l'angle qui se voit, et de combien la recaler
 struct Ouvertures { float t; uint8_t p[8]; };  // les portières, sur 200
 
+constexpr float SANS_TAILLE = -1;
+constexpr uint32_t LED = 0x66b3ba3f;  // le_led_diode_01, née contre des armes de policiers
 /// Un morceau arraché à une voiture, depuis T : la piste de l'objet qu'il est devenu, et les os de la voiture qu'il montre, dans son repère à lui.
 /// TIENNENT : ceux de ses os qui restent sur la voiture (tenir) ; un entier, un bit chacun.
 struct Arrache {
@@ -276,6 +278,8 @@ struct Piste {
     std::vector<float> passages;  // quand quelqu'un y monte ou en descend
     bool repose = false;        // un véhicule garé : on a regardé s'il touche le sol (reposer)
     int racine = -1;            // un objet de la carte : son original (Prise::racines)
+    int bris = -1;              // un morceau d'un objet de la carte : l'original d'où il semble venir (rattacher)
+    float taille = SANS_TAILLE; // celle que la prise a notée, moins un (place::lireTaille)
     size_t ajoutees = 0;        // les clés que `enraciner` a mises devant
     int bagage = -1;            // une affaire rangée dans un véhicule (Prise::bagages), et quand la prise l'a vraiment vue bouger
     float bougeDe = 0, bougeA = 0;
@@ -301,6 +305,7 @@ struct Racine {
     bool cachee = false, debout = false;
     bool pied = false;          // l'original est cassé, il n'en reste que le pied
     int teinte = -1;            // sa couleur parmi celles de son modèle ; -1 : pas encore lue
+    float taille = SANS_TAILLE; // celle que la carte lui donne, moins un
     bool exacte = false;        // l'instant du choc est connu, et c'est bien son original
     bool ajoutee = false, rangee = false, revue = false;  // sa pose est au début de la piste ; rangée par modèle ; vérifiée
     int refus = 0;              // labo : pourquoi l'original n'a pas été retenu
@@ -593,7 +598,6 @@ inline void lacher(Prise& P) {
 /// Les chargeurs : nés contre l'arme de celui qui recharge. Le modèle d'un vrai ne va qu'avec une arme, et l'un d'eux au moins naît là où elle le porte. Faits
 /// d'après leur seul modèle, ils sont noirs.
 inline int chargeurs(Prise& P) {
-    constexpr uint32_t LED = 0x66b3ba3f;  // le_led_diode_01, née contre des armes de policiers
     struct Vu { uint32_t arme = 0; bool ailleurs = false; float pres = 1; };
     std::map<uint64_t, Vu> vus;
     std::vector<int> armes;
@@ -1274,6 +1278,19 @@ inline void enraciner(Prise& P, int i, int racine) {
     p.debut = debut;
 }
 
+/// Un morceau né tout près d'un objet du même modèle, après son choc : il a la taille que la carte donne à cet objet.
+inline void rattacher(Prise& P) {
+    std::unordered_multimap<uint64_t, int> la;
+    for (size_t i = 0; i < P.racines.size(); i++)
+        if (const Racine& q = P.racines[i]; q.piste >= 0 && std::fabs(q.t) < 1e8f) la.emplace(P.pistes[size_t(q.piste)].modele, int(i));
+    for (Piste& p : P.pistes) {
+        if (p.genre != prise::Objet || p.ecartee || p.arme || p.morceau || uint32_t(p.modele) == LED || p.porteur >= 0 || p.racine >= 0 || p.vue <= 0.3f || p.cles.empty()) continue;
+        float mieux = 8 * 8;
+        for (auto [it, fin] = la.equal_range(p.modele); it != fin; ++it)
+            if (const Racine& q = P.racines[size_t(it->second)]; q.t < p.vue + 0.1f)
+                if (const float d = decor::carre(q.p, p.cles.front().p); d < mieux) mieux = d, p.bris = it->second;
+    }
+}
 /// Un véhicule a-t-il été réparé entre deux états ? Il a retrouvé ce qu'il avait perdu.
 inline bool repare(const EtatVoiture& avant, const EtatVoiture& apres) {
     return (avant.pneus & ~apres.pneus) || (avant.jantes & ~apres.jantes) || (avant.vitres & ~apres.vitres) || (avant.hautes & ~apres.hautes) || (avant.portes & ~apres.portes) || apres.carrosserie > avant.carrosserie + 0.004f;
@@ -1776,6 +1793,10 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
         case prise::Rameau:
             if (buissons::Rameau b; prendre(d, n, k, b) && std::isfinite(b.p[0] + b.p[1] + b.p[2]) && b.n >= 2 && b.n <= squelette::OS_CARTE && n >= sizeof b + (size_t(b.n) + 7) / 8) P->plier(b.p, t, uint32_t(i));
             break;
+        case prise::Taille:
+            if (float q; prendre(d, n, k, id) && prendre(d, n, k, q) && q > -0.99f && q < 20)
+                if (Piste* p = piste(id)) p->taille = q;
+            break;
         case prise::Porte:
             if (portes::Bloc b; prendre(d, n, k, b) && std::isfinite(b.angle)) P->portes.try_emplace(b.identifiant, b.angle);
             break;
@@ -1867,6 +1888,7 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
     bagager(*P);
     if (const int n = reprendreRacines(*P); (n || !P->bagages.empty()) && journal)
         journal(std::to_wstring(P->bagages.size()) + L" affaires rangées dans des véhicules, " + std::to_wstring(n) + L" objets de la rue renversés plusieurs fois");
+    rattacher(*P);
     // Un buisson traversé : celui de la carte reste à sa place, et ce qui en volait n'était que des brindilles. Le montrer lancerait des buissons entiers.
     for (Piste& p : P->pistes) if (p.genre == prise::Objet && p.racine < 0 && !p.morceau && p.debut > 0.2f && p.fin - p.debut < 6 && vegetaux::en(p.modele)) p.ecartee = true;
     // Et celui qui a seulement plié sur place est celui de la carte (bushes.h).
@@ -1977,6 +1999,7 @@ inline void fusionner(Prise& P, Prise& Q, float a, int n) {
         for (int* k : {&p.porteur, &p.porteurArme, &p.chapeauDe, &p.chapeauComme}) if (*k >= 0) *k += np;
         for (Piste::Tour& x : p.conduite) x.de += a, x.a += a, x.ped += np;
         if (p.racine >= 0) p.racine += nr;
+        if (p.bris >= 0) p.bris += nr;
         if (p.bagage >= 0) p.bagage += int(P.bagages.size());
         p.bougeDe += a, p.bougeA += a;
         P.parId[p.id] = int(P.pistes.size());
@@ -3383,6 +3406,7 @@ struct Acteur {
     ULONGLONG grossierDe = 0;       // depuis quand il attend ses détails, à l'arrêt
     fragments::Casse casse;         // un objet : son squelette, qu'on attend, puis qu'on lui donne en le cassant
     int osPour = -1;                // pour quelle piste
+    float taille = 0;               // celle qu'on lui a donnée, moins un
     ULONGLONG brise = 0;            // depuis quand il est cassé exprès
     int tetu = 0;                   // images de suite où il n'est pas resté là où on l'a mis
     long regeler = 0;               // sansGel : quand réessayer de le figer
@@ -5011,6 +5035,7 @@ struct Lecteur {
     /// Un objet : ni chute ni choc, il ne bouge que comme la prise le dit.
     void tenirObjet(Acteur& a) {
         if (!(a.cree || a.decor)) return;
+        if (a.cree && a.piste >= 0) tailler(a, tailleDe(P->pistes[size_t(a.piste)]));
         if (a.cree && a.piste >= 0) {
             Piste& p = P->pistes[size_t(a.piste)];
             if (std::exchange(a.osPour, a.piste) != a.piste) a.casse = {}, a.casse.passages = a.gele ? fragments::ATTENTE : 0;
@@ -5025,6 +5050,24 @@ struct Lecteur {
             }
         }
         if (!a.gele) figerObjet(a);
+    }
+    /// Un objet que la carte pose à 80 % de son modèle : sa copie, entière, grossissait d'un coup au choc.
+    float tailleDe(const Piste& p) const {
+        if (p.taille != SANS_TAILLE) return p.taille;
+        int i = p.racine;
+        if (i < 0 && p.eclatDe >= 0) i = P->pistes[size_t(p.eclatDe)].racine;
+        if (i < 0) i = p.bris;
+        if (i < 0) return 0;
+        const Racine* q = &P->racines[size_t(i)];
+        if (q->tete >= 0) q = &P->racines[size_t(i = q->tete)];
+        for (int k = q->suivante; q->taille == SANS_TAILLE && k >= 0 && k != i; k = q->suivante) q = &P->racines[size_t(k)];
+        return q->taille == SANS_TAILLE ? 0 : q->taille;
+    }
+    int tailles = 0;
+    void tailler(Acteur& a, float voulue) {
+        float ici;
+        if ((!voulue && !a.taille) || !place::lireTaille(a.e, ici)) return;
+        if (ici == voulue || place::mettreTaille(a.e, voulue)) tailles += ici != voulue, a.taille = voulue;
     }
     void briser(Acteur& a) {
         const int c = a.casse.suivant(vh::appel<int>(jeu::GET_GAME_TIMER));
@@ -5151,6 +5194,7 @@ struct Lecteur {
         if (tourne && !seul) direct::poserRotation(a.e, r, 2, true), a.bouge = true, remises++, n.rotations++;
         if (mesure) QueryPerformanceCounter(&x0), n.msR += double(x0.QuadPart - x1.QuadPart) * 1000 / double(freq.QuadPart);
         a.p = p, a.r = r, a.pose = true;
+        if (a.taille) tailler(a, a.taille);  // replacé, le jeu peut lui rendre celle de son modèle
     }
     void lever(Acteur& a) {
         if (a.auto_ == -1) return;
@@ -6409,7 +6453,7 @@ struct Lecteur {
         const float loupe = std::tan(champ / 2 / 57.29578f) / 0.466f;  // une longue focale rapproche
         int n = 0;
         for (Piste& p : P->pistes) {
-            if (p.ecartee || (p.orpheline && p.acteur < 0) || (p.attendArme && p.acteur < 0) || p.essais >= ESSAIS || !vivante(p, tv)) { p.guette = 0, p.manque = 0, p.lasse = false; continue; }
+            if (p.ecartee || (p.orpheline && p.acteur < 0) || (p.attendArme && p.acteur < 0) || p.essais >= ESSAIS || !vivante(p, tv) || (p.acteur < 0 && inutile(p, tv))) { p.guette = 0, p.manque = 0, p.lasse = false; continue; }
             Vec o, r;
             placeA(p, o, r);
             const float d = std::sqrt(d2(o, regard)), vue = d * loupe;
@@ -6957,7 +7001,9 @@ struct Lecteur {
         constexpr float DAVANCE = 12;
         if (p.genre != prise::Objet || P->tournage) return false;
         if (sienne(p)) return !(x >= p.bougeDe - DAVANCE && x < p.bougeA);
-        return p.racine >= 0 && encoreDebout(p) && choc(P->racines[size_t(p.racine)]) - x > DAVANCE;
+        if (p.racine < 0 || !encoreDebout(p)) return false;
+        const Racine& q = P->racines[size_t(p.racine)];
+        return choc(q) - x > DAVANCE && (q.identifiant || !paquetCache(p.modele, q.p, DAVANCE));  // un voisin emporté cache tout le paquet
     }
     std::unordered_multimap<uint64_t, int> parModele;       // celles qui n'en ont pas : modèle -> racine
     std::unordered_map<uint8_t*, ULONGLONG> inconnus;       // morceaux que la prise ne connaît pas, et depuis quand on les voit
@@ -6983,7 +7029,7 @@ struct Lecteur {
     static constexpr float AVANCE = 0.12f;
     // Cacher un modèle à un endroit efface tout son paquet : des rochers voisins, que personne n'avait touchés, disparaissaient avec lui et revenaient à la fin.
     // Une copie prend la place de chacun tant que le paquet est caché.
-    struct Jumeau { uint64_t modele; float p[3], r[3]; int teinte; Entite copie; bool montre; int essaye; };
+    struct Jumeau { uint64_t modele; float p[3], r[3]; int teinte; Entite copie; bool montre; int essaye; float taille; };
     std::vector<Jumeau> jumeaux;
     std::unordered_map<uint64_t, uint64_t> fichesFixes;  // la fiche d'un modèle à cacher -> son nom
     std::vector<uint8_t*> aVoirJumeaux;
@@ -7018,6 +7064,7 @@ struct Lecteur {
             const Entite x = decor::numero(e);
             if (!x || parEntite.count(cle(x)) || vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, x) != j.modele) continue;
             j.teinte = std::max(0, vh::appel<int>(jeu::GET_OBJECT_TINT_INDEX, x));
+            if (!place::lireTaille(e, j.taille)) j.taille = 0;
             jumeaux.push_back(j);
         }
         aVoirJumeaux.clear();
@@ -7034,6 +7081,7 @@ struct Lecteur {
                 vh::appel(jeu::SET_ENTITY_VISIBLE, j.copie, false), j.montre = false;
             }
             const bool oui = paquetCache(j.modele, j.p);
+            if (float ici; j.taille && place::lireTaille(j.copie, ici) && ici != j.taille) place::mettreTaille(j.copie, j.taille);
             if (oui != j.montre) vh::appel(jeu::SET_ENTITY_VISIBLE, j.copie, oui), j.montre = oui;
             if (oui && j.teinte && vh::appel<int>(jeu::GET_OBJECT_TINT_INDEX, j.copie) != j.teinte) vh::appel(jeu::SET_OBJECT_TINT_INDEX, j.copie, j.teinte);
         }
@@ -7058,7 +7106,11 @@ struct Lecteur {
             decor::Vu v{};
             if (f.vu || !decor::voir(e, v)) continue;
             const Entite x = decor::numero(e);
-            if (x && !parEntite.count(cle(x)) && vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, x) == f.modele) f.vu = true, memcpy(f.p, v.p, 12), fichesFixes[v.modele] = f.modele;
+            if (x && !parEntite.count(cle(x)) && vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, x) == f.modele) {
+                f.vu = true, memcpy(f.p, v.p, 12), fichesFixes[v.modele] = f.modele;
+                // Reconnu tout de suite : attendre la copie pour savoir son modèle les montrait tous les deux.
+                if (const int k = P->pistes[size_t(f.piste)].racine; k >= 0 && !P->racines[size_t(k)].identifiant && !std::exchange(P->racines[size_t(k)].rangee, true)) parModele.emplace(v.modele, k);
+            }
         }
         aVoirFixes.clear(), relais = 0;
         for (fixes::Fixe& f : fixes_) {
@@ -7377,6 +7429,7 @@ struct Lecteur {
             const Racine& f = actif >= 0 ? P->racines[size_t(actif)] : q;
             Piste* p = f.piste >= 0 ? &P->pistes[size_t(f.piste)] : nullptr;
             if (P->version == 6 && p && !q.revue) replanter(q, *p, v);
+            if (float x; q.taille == SANS_TAILLE && place::lireTaille(q.e, x)) q.taille = x;
             if (p) teindre(q, *p);
             const bool plie = p && !p->poses.empty() && !droit(*p, v.e);
             q.debout = !plie && decor::carre(v.p, q.p) < 0.1f * 0.1f;  // sinon quelqu'un l'a bousculé depuis : le nôtre le remplace d'un bout à l'autre

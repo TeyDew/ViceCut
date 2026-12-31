@@ -72,7 +72,7 @@
 #include <vector>
 
 namespace prise {
-enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44 };
+enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Taille = 46 };
 /// Un bloc Allure : le numéro du personnage, ce que c'est, puis les données (appearance.h).
 enum : uint8_t { AllurePieces = 0, AllureCrasse = 1, AllureTaches = 2, AllureCorps = 3, AllureNom = 4 };
 enum Genre : uint8_t { Ped = 0, Voiture = 1, Objet = 2 };
@@ -363,6 +363,10 @@ struct Enregistreur {
         d.joueur = g == Ped && vh::appel<bool>(jeu::IS_PED_A_PLAYER, e);
         d.mission = vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e);
         bloc(Apparition, d);
+#pragma pack(push, 1)
+        struct { uint32_t id; float taille; } q{s.id, 0};  // moins un
+#pragma pack(pop)
+        if (g == Objet && place::lireTaille(e, q.taille)) bloc(Taille, q);
         vus[g]++;
         if (g == Voiture) aDecrire.push_back(cle(e));
         // Un objet du modèle d'un véhicule : un morceau qui s'en est arraché. Il ne vient pas de la carte, mais de sa voiture.

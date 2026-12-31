@@ -366,10 +366,10 @@ inline std::string executer(const std::string& l) {
             n++, connus += bool(q.carte);
             const auto* p = q.piste >= 0 ? &l.P->pistes[size_t(q.piste)] : nullptr;
             const auto* a = p && p->acteur >= 0 ? &l.acteurs[size_t(p->acteur)] : nullptr;
-            r += format(" | %d piste %d id %016llx t %.2f, carte %d, debout %d, cachée %d, joue %d, pied %d, suivante %d, refus %d, notre %d%s", int(i), q.piste, (unsigned long long)q.identifiant, double(q.t), int(bool(q.carte)), int(q.debout), int(q.cachee), q.joue, int(q.pied), q.suivante, q.refus,
-                        a ? int(a->montre) : -1, p && l.encoreDebout(*p) ? ", encore debout" : "");
+            r += format(" | %d piste %d id %016llx t %.2f, carte %d, debout %d, cachée %d, joue %d, pied %d, suivante %d, refus %d, taille %.3f, notre %d de taille %.3f%s", int(i), q.piste, (unsigned long long)q.identifiant, double(q.t), int(bool(q.carte)), int(q.debout), int(q.cachee), q.joue, int(q.pied), q.suivante, q.refus, double(1 + q.taille),
+                        a ? int(a->montre) : -1, a ? double(1 + a->taille) : 0., p && l.encoreDebout(*p) ? ", encore debout" : "");
         }
-        return format("%d racines, %d reconnues, à %.2f s", n, connus, double(l.tv)) + r;
+        return format("%d racines, %d reconnues, à %.2f s, %d tailles données", n, connus, double(l.tv), l.tailles) + r;
     }
     if (o == "carte") {  // carte <x> <y> <z> [<rayon>] : les objets de la carte autour d'un point, endormis compris
         float p[3]{}, rayon = 5;
