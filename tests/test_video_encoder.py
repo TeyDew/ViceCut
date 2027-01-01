@@ -51,8 +51,9 @@ with tempfile.TemporaryDirectory(dir=os.path.join(ICI, 'tmp'), ignore_cleanup_er
             lues += 1
         voir(nom, not r.returncode and g == (l, h, ips) and lues == n and places, f'{lues} images sur {n}, à leur place : {bool(places)}, {g}')
         c.release()
-        # OpenCV relit tout avec les coefficients BT.601 : ce rouge pur BT.709 y devient 233, 0, 2. Les vrais lecteurs suivent l'étiquette du fichier.
-        voir('  les couleurs reviennent (rouge pur)', rouge is not None and abs(rouge[0] - 233) < 5 and max(rouge[1], rouge[2]) < 8, str(rouge))
+        # OpenCV 4.x relit tout avec les coefficients BT.601 : ce rouge pur BT.709 y devient 233, 0, 2. OpenCV 5.x suit l'étiquette du fichier, comme
+        # les vrais lecteurs : le rouge reste rouge (254, 0, 0). Les deux relectures prouvent que la couleur a survécu.
+        voir('  les couleurs reviennent (rouge pur)', rouge is not None and (abs(rouge[0] - 233) < 5 or abs(rouge[0] - 254) < 3) and max(rouge[1], rouge[2]) < 8, str(rouge))
         o = open(v, 'rb').read(); k = o.find(b'colrnclx'); voir('  le fichier dit BT.709', k > 0 and struct.unpack('>HHH', o[k + 8:k + 14]) == (1, 1, 1), str(struct.unpack('>HHH', o[k + 8:k + 14])) if k > 0 else 'rien')
         b = os.path.join(d, 's.raw'); subprocess.run([B, 'ecouter', v, b], capture_output=True); s = np.fromfile(b, '<i2').reshape(-1, 2)[:, 0].astype(int)
         ecarts = [int(np.argmax(np.abs(s[max(0, k - 2000):k + 2000]))) + max(0, k - 2000) - k - 24 for k in reperes]
