@@ -1681,8 +1681,9 @@ inline void dater(Prise& P) {
 constexpr float JAMAIS = 1e9f;
 inline void laisserEnPlace(Prise& P, bool tous = false) {
     const auto loin = [&](const Racine& q, float t) {  // la prise l'a perdu de vue en s'éloignant, il n'a pas disparu
+        const float d = P.bris.count(q.identifiant) ? 60.f : 200.f;  // l'intérieur d'un magasin se décharge vers 80 m, avec de la marge
         auto c = std::upper_bound(P.cams.begin(), P.cams.end(), t, [](float x, const Camera& y) { return x < y.t; });
-        return c != P.cams.begin() && decor::carre((c - 1)->p, q.p) > 200 * 200;
+        return c != P.cams.begin() && decor::carre((c - 1)->p, q.p) > d * d;
     };
     for (Racine& q : P.racines) {
         if (!q.identifiant || q.piste < 0 || q.exacte || q.eclatee || q.tete >= 0 || q.hote >= 0 || !q.reprises.empty()) continue;
