@@ -626,14 +626,14 @@ const Cameras = {
       if (!vu) return;
       g.lineCap = 'round'; g.setLineDash(tirets); g.strokeStyle = '#000a'; g.lineWidth = large + 2.5; g.stroke(t); g.strokeStyle = couleur; g.lineWidth = large; g.stroke(t); g.setLineDash([]);
     };
-    const [fa, fb] = FILM.format.replace(',', '.').split(':').map(Number), ratio = Math.min(L / H, fa / fb);
+    const reel = L / H, voulu = Export.aspect(), ratio = Math.min(reel, voulu), rogne = Math.min(1, reel / voulu);
     const corps = ligne;
     if (this.natif) for (const [n, x, y, l, h] of this.etiquettes) { const par = n >= 2000 ? Vfx : n >= 1000 ? Lumieres : null, id = (par || { envoyees: this.envoyes }).envoyees[n - (n >= 2000 ? 2000 : n >= 1000 ? 1000 : 100)]; if (id) this.cibles.push({ quoi: par?.cle || 'camera', par, id, x: x * L / 1e4, y: y * H / 1e4, l: l * L / 1e4, h: h * H / 1e4 }); }
     /** Une caméra : la pyramide de ce qu'elle voit, son haut, et son nom. */
     const une = (p, r, champ, nom, couleur, id, sous = '', dessous = false) => {
       const loin = ecart(p, v.p);
       if (loin < 0.25) return;
-      const s = Math.min(4, Math.max(0.18, loin * 0.085)), [a, b, c] = reperes(r), h = s * Math.tan(champ / 2 / DEG), l = h * ratio, coin = (x, y) => plus(plus(plus(p, b, s), a, x * l), c, y * h);
+      const s = Math.min(4, Math.max(0.18, loin * 0.085)), [a, b, c] = reperes(r), h0 = s * Math.tan(champ / 2 / DEG), l = h0 * ratio, h = h0 * rogne, coin = (x, y) => plus(plus(plus(p, b, s), a, x * l), c, y * h);
       const q = [coin(-1, 1), coin(1, 1), coin(1, -1), coin(-1, -1)];
       corps([...q, q[0]], couleur); for (const x of q) corps([p, x], couleur, 1.5);
       corps([coin(-0.35, 1.12), coin(0, 1.6), coin(0.35, 1.12)], couleur);

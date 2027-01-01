@@ -36,7 +36,7 @@ def son(f, secondes):
 
 
 with tempfile.TemporaryDirectory(dir=os.path.join(ICI, 'tmp'), ignore_cleanup_errors=True) as d:
-    for l, h, ips, codec, debit, n in ((1920, 1080, 60, 'h264', 40e6, 60), (1440, 1080, 24, 'h264', 30e6, 24), (1920, 804, 30, 'hevc', 20e6, 30), (2160, 3840, 60, 'hevc', 120e6, 40), (3840, 2160, 144, 'hevc', 230e6, 72)):
+    for l, h, ips, codec, debit, n in ((1920, 1080, 60, 'h264', 40e6, 60), (1440, 1080, 24, 'h264', 30e6, 24), (1920, 804, 30, 'hevc', 20e6, 30), (2160, 3840, 60, 'hevc', 120e6, 40), (3840, 2160, 144, 'hevc', 230e6, 72), (5120, 1440, 60, 'hevc', 120e6, 40), (7680, 2160, 60, 'hevc', 200e6, 20)):
         nom = f'{codec} {l} × {h} à {ips}'
         f, code, dit = coder(d, l, h, ips, codec, int(debit), n)
         if code: voir(nom, False, dit); continue
@@ -51,8 +51,9 @@ with tempfile.TemporaryDirectory(dir=os.path.join(ICI, 'tmp'), ignore_cleanup_er
             lues += 1
         voir(nom, not r.returncode and g == (l, h, ips) and lues == n and places, f'{lues} images sur {n}, à leur place : {bool(places)}, {g}')
         c.release()
-        # OpenCV relit tout avec les coefficients BT.601 : ce rouge pur BT.709 y devient 233, 0, 2. Les vrais lecteurs suivent l'étiquette du fichier.
-        voir('  les couleurs reviennent (rouge pur)', rouge is not None and abs(rouge[0] - 233) < 5 and max(rouge[1], rouge[2]) < 8, str(rouge))
+        # OpenCV 4.x relit tout avec les coefficients BT.601 : ce rouge pur BT.709 y devient 233, 0, 2. OpenCV 5.x suit l'étiquette du fichier, comme
+        # les vrais lecteurs : 254, 0, 0. Chaque version n'a qu'une bonne réponse : sous la 4, 254 voudrait dire une vidéo codée en BT.601.
+        voir('  les couleurs reviennent (rouge pur)', rouge is not None and abs(rouge[0] - (254 if int(cv2.__version__.split('.')[0]) >= 5 else 233)) < 5 and max(rouge[1], rouge[2]) < 8, str(rouge))
         o = open(v, 'rb').read(); k = o.find(b'colrnclx'); voir('  le fichier dit BT.709', k > 0 and struct.unpack('>HHH', o[k + 8:k + 14]) == (1, 1, 1), str(struct.unpack('>HHH', o[k + 8:k + 14])) if k > 0 else 'rien')
         b = os.path.join(d, 's.raw'); subprocess.run([B, 'ecouter', v, b], capture_output=True); s = np.fromfile(b, '<i2').reshape(-1, 2)[:, 0].astype(int)
         ecarts = [int(np.argmax(np.abs(s[max(0, k - 2000):k + 2000]))) + max(0, k - 2000) - k - 24 for k in reperes]
