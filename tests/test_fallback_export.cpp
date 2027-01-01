@@ -79,7 +79,7 @@ static Bilan filmer(double ips, int sous, float ouvert, const Passe& passe, FILE
 /// Quelle image du jeu est photographiée. Tout passe d'abord à chaque image : c'est là qu'on relève l'écart que le rendu garde avec le script, comme
 /// `g_retard` dans le jeu. Puis le mode de secours, puis le retour. TOT : le rendu note son image avant le passage du script, ou après.
 /// Rend la part des passages bien photographiés ; SANS : la même sans Streamline.
-static double justesse(const Passe& passe, bool saute, bool tot, double* sans = nullptr) {
+static double justesse(const Passe& passe, bool saute, bool tot, double* sans = nullptr, bool heurts = false) {
     affichage::repartir(), affichage::g_patient = true, affichage::g_rang = saute ? [] { return trace::rangVivant(); } : [] { return trace::g_rang.load(); };
     affichage::Image image{};
     image.d3d = reinterpret_cast<ID3D12Resource*>(&image);
@@ -96,20 +96,24 @@ static double justesse(const Passe& passe, bool saute, bool tot, double* sans = 
         g_ecoule = 0, imageDuJeu();
         if (tot) g_ecoule = 3000, affichage::noter(&tag, 1, &image);
         if (i < ENTREE || i >= SORTIE || passe(i)) {
-            g_ecoule = 10000;
-            if (const long m = cadence::manquees(); saute) trace::sauter(m);
-            rangDe[i] = trace::g_rang + 1, trace::g_rang++;
+            // HEURTS : une image qui traîne une seconde de temps en temps, et le script qui repasse dans la même
+            const bool lente = heurts && i % 500 == 3, deux = heurts && i >= ENTREE && i < SORTIE && i % 97 == 5;
+            for (int k = 0; k < 1 + deux; k++) {
+                g_ecoule = lente ? 10000000 : 10000;
+                if (const long m = cadence::manquees(); saute) trace::sauter(m);
+                rangDe[i] = trace::g_rang + 1, trace::g_rang++;
+            }
         }
         if (!tot) g_ecoule = 15000, affichage::noter(&tag, 1, &image);
         g_ecoule = 18000;
-        const long vivant = saute ? trace::rangVivant() : long(trace::g_rang);
+        const long vivant = saute ? std::lround(trace::rangMontre(false, 0)) : long(trace::g_rang);
         if (i == ENTREE - 2) norme = affichage::g_n + affichage::g_decalage - rangDe[i], normeSans = vivant - rangDe[i - 1];
         if (i < ENTREE) continue;
         if (const long r = affichage::g_n - 2 + affichage::g_decalage - norme; r > vu) vu = r, photo[r] = i - 2;  // la première affichée sous ce rang est la bonne (ramasser)
         if (const long r = vivant - normeSans; r > vuSans) vuSans = r, photoSans[r] = i - 1;
     }
     long bons = 0, tous = 0, bonsSans = 0;
-    for (const auto& [i, r] : rangDe) if ((i > 1000 && i < SORTIE - 10) || (i > SORTIE + 200 && i < FIN - 10)) tous++, bons += photo.count(r) && photo[r] == i, bonsSans += photoSans.count(r) && photoSans[r] == i;
+    for (const auto& [i, r] : rangDe) if (i > ENTREE + 200 && i < FIN - 10) tous++, bons += photo.count(r) && photo[r] == i, bonsSans += photoSans.count(r) && photoSans[r] == i;
     cadence::g_secours = false, cadence::g_case = vraieCase, g_ecoule = 0;
     if (sans) *sans = double(bonsSans) / double(tous);
     return double(bons) / double(tous);
@@ -185,6 +189,9 @@ int main(int n, char** v) {
         const double avec = justesse(s.passe, true, tot, &seul);
         voir(s.nom, avec > 0.999, tot ? "%.1f %% justes, rendu avant le script (%.1f %% sans compter les manquées)" : "%.1f %% justes, rendu après le script (%.1f %% sans compter les manquées)", avec * 100, sans * 100);
         voir(s.nom, seul > 0.999, "%.1f %% justes sans Streamline", seul * 100);
+        g_prochain = 0, g_hasard = 7;
+        const double heurte = justesse(s.passe, true, tot, &seul, true);
+        voir(s.nom, heurte > 0.99 && seul > 0.99, "%.1f %% justes, %.1f %% sans Streamline, avec des images lentes et des passages doublés", heurte * 100, seul * 100);
     }
     voir("après, le jeu retrouve ses réglages", g_sept[0] == 1 && g_sept[1] == 0.001f && g_plancher == 1.0f / 3000);
     printf(g_rates ? "%d RATES\n" : "tout va bien\n", g_rates);

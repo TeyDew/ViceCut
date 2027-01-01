@@ -296,6 +296,8 @@ inline void donner(Dessin& d) {
 inline void sauter(long n) { g_rang += n; }
 /// Le rang de l'image que le jeu prépare, même quand nous n'y sommes pas passés.
 inline long rangVivant() { return g_rang + cadence::enAttente(); }
+/// Celui que montre l'image affichée. SU : display.h le connaît ; sinon, le rendu suit le jeu de près.
+inline double rangMontre(bool su, double r) { return (su ? r : double(rangVivant())) - double(g_retard); }
 inline void effacer() {
     std::lock_guard<std::mutex> g(g_verrou);
     for (auto& f : g_file) f = {};
@@ -400,7 +402,7 @@ inline void rendre(const Presente* i, void*) {
     double r = 0;
     if (g_abonne <= 0) return;
     const bool su = affichage::suivante(l, static_cast<ID3D12Resource*>(i->image), r);
-    const double montre = film::g_ouvert ? double(std::lround((su ? r : double(rangVivant())) - double(g_retard))) : (su ? r : double(g_rang)) - double(g_retard);
+    const double montre = film::g_ouvert ? double(std::lround(rangMontre(su, r))) : rangMontre(su, r);
     if (g_avant) g_avant(i, montre, long(g_retard) - long(affichage::g_decalage));
     if (g_studio) g_studio(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12Device*>(i->carte), i->l, i->h, i->format, montre);
     if (film::g_ouvert) {  // l'export prend l'image telle que le jeu l'a faite, et la neige : rien d'autre n'y est tracé

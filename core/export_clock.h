@@ -89,22 +89,30 @@ inline long enAttente() {
     const long d = depuisPassage();
     return d ? d - 1 + (depuisDepart() >= g_delai) : 0;
 }
-/// À un passage : combien d'images il a manquées.
+/// À un passage : combien d'images il a manquées ; -1 s'il repasse dans la même.
 inline long manquees() {
-    const long d = depuisPassage();
-    if (d) {
-        const int64_t x = depuisDepart(), y = g_delai;
-        g_delai = y ? y + (x - y) / 16 : x;
+    static bool secours;
+    static int64_t delais[9];
+    static int n;
+    const long ici = g_passees, d = ici - g_auPassage;
+    const bool compte = std::exchange(secours, bool(g_secours)) || g_secours;  // celles d'avant la sortie du mode comptent encore
+    g_auPassage = ici;
+    if (!g_case || !compte) return n = 0;
+    if (d > 0) {  // la médiane : une image qui traîne une seconde ne doit pas le fausser
+        delais[n++ % 9] = depuisDepart();
+        int64_t m[9];
+        const int k = std::min(n, 9);
+        std::copy(delais, delais + k, m), std::nth_element(m, m + k / 2, m + k), g_delai = m[k / 2];
+        if (n >= 18) n -= 9;
     }
-    g_auPassage = long(g_passees);
-    return std::max(0L, d - 1);
+    return d - 1;
 }
 
 inline BOOL WINAPI heure(LARGE_INTEGER* t) {
     if (_ReturnAddress() != g_retour) return g_vraie(t);
     g_dedans++;
     const BOOL r = g_vraie(t);
-    if (r && g_secours) g_depart = t->QuadPart, g_passees++;
+    if (r) g_depart = t->QuadPart, g_passees++;
     if (r && g_pas > 0) {
         t->QuadPart = *g_heure + int64_t(std::ceil(double(g_passe) * g_frequence)), g_images++;
         if (g_secours && g_verrou.try_lock()) {  // sans attendre : `rendre` le garde tant que quelqu'un est ici
