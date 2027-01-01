@@ -58,6 +58,7 @@ inline float g_voulu, g_vecu;                  // le pas demandé au dernier pas
 inline double g_reste, g_borne;                // demandé et pas encore vécu ; au plus
 inline double g_rythme = 1;                    // images du jeu d'un passage à l'autre, en moyenne
 inline int g_vues;                             // depuis le dernier passage
+inline std::atomic<long> g_passees{0}, g_auPassage{0};  // images du jeu, menées ou non ; et combien au dernier passage
 constexpr float DOUCEUR = 1.25f;               // d'une image du jeu à la suivante
 constexpr double LARGE = 10;                   // en pas
 /// À chaque image du jeu : elle vit le pas réglé, on prépare la suivante.
@@ -73,10 +74,23 @@ inline void demander(float pas) {
     g_voulu = pas, g_borne = std::max(LARGE * pas, g_borne * 0.98), g_reste = std::clamp(g_reste, -g_borne, g_borne);
 }
 
+/// En mode de secours, pendant un export : combien d'images du jeu depuis le dernier passage du script.
+inline long depuisPassage() {
+    const long d = g_passees - g_auPassage;
+    return g_secours && g_case && d > 0 && d < 200 ? d : 0;
+}
+/// À un passage : combien il en a manqué.
+inline long manquees() {
+    const long d = depuisPassage();
+    g_auPassage = long(g_passees);
+    return std::max(0L, d - 1);
+}
+
 inline BOOL WINAPI heure(LARGE_INTEGER* t) {
     if (_ReturnAddress() != g_retour) return g_vraie(t);
     g_dedans++;
     const BOOL r = g_vraie(t);
+    if (g_secours) g_passees++;
     if (r && g_pas > 0) {
         t->QuadPart = *g_heure + int64_t(std::ceil(double(g_passe) * g_frequence)), g_images++;
         if (g_secours && g_verrou.try_lock()) {  // sans attendre : `rendre` le garde tant que quelqu'un est ici

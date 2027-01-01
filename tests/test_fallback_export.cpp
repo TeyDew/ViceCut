@@ -3,6 +3,9 @@
 // « trace » : écrit tout ce que vit le jeu en temps normal, pour comparer deux versions octet par octet.
 #define _CRT_SECURE_NO_WARNINGS
 #include "../core/export_frames.h"
+#ifndef AVANT
+#include "../core/overlay.h"
+#endif
 
 #include <cstdio>
 #include <functional>
@@ -71,6 +74,33 @@ static Bilan filmer(double ips, int sous, float ouvert, const Passe& passe, FILE
     for (int i = DE + 1; i < N; i++) b.pireImage = std::max(b.pireImage, std::fabs((quand[i] - quand[i - 1]) * ips - 1));
     return b;
 }
+#ifndef AVANT
+/// Quelle image du jeu est photographiée : le rang donné au passage du script, et celui que l'affichage en déduit deux images plus tard.
+static double justesse(const Passe& passe, bool saute) {
+    affichage::repartir(), affichage::g_patient = true, affichage::g_rang = saute ? [] { return trace::rangVivant(); } : [] { return trace::g_rang.load(); };
+    affichage::Image image{};
+    image.d3d = reinterpret_cast<ID3D12Resource*>(&image);
+    affichage::Tag tag{};
+    tag.image = &image, tag.genre = affichage::DECOR;
+    cadence::g_secours = true, cadence::manquees();
+    std::map<long, long> rangDe, photo;  // image du jeu -> rang donné ; rang -> image du jeu
+    long bons = 0, tous = 0, norme = 0, vu = -1;
+    for (long i = 0; i < 6000; i++) {
+        imageDuJeu();
+        if (i < 400 || passe(i)) {
+            if (const long m = cadence::manquees(); saute) trace::sauter(m);
+            rangDe[i] = trace::g_rang + 1, trace::g_rang++;
+        }
+        affichage::noter(&tag, 1, &image);
+        if (i == 398) norme = affichage::g_n + affichage::g_decalage - rangDe[i];
+        if (i < 400) continue;
+        if (const long r = affichage::g_n - 2 + affichage::g_decalage - norme; r > vu) vu = r, photo[r] = i - 2;  // la première affichée sous ce rang est la bonne (ramasser)
+    }
+    for (const auto& [i, r] : rangDe) if (i > 1000 && i < 5990) tous++, bons += photo.count(r) && photo[r] == i;
+    cadence::g_secours = false;
+    return double(bons) / double(tous);
+}
+#endif
 int main(int n, char** v) {
     cadence::g_case = &g_fausseCase, cadence::g_ralentis = g_sept, cadence::g_mini = &g_plancher, cadence::g_vraie = &fausseHeure, cadence::g_heure = &g_avant, cadence::g_frequence = 1e7;
     film::g_ouvert = true;
@@ -130,6 +160,14 @@ int main(int n, char** v) {
         }
     printf("-- le mode de secours va et vient pendant l'export\n");
     voir("la vidéo se finit", fini), voir("une seconde de jeu par seconde de vidéo", loin < 0.02, "au pire %.4f d'écart", loin), voir("le pas ne change jamais d'un coup", brusque < 1.3, "au pire %.2f fois", brusque);
+    printf("-- l'image photographiée est celle du passage\n");
+    for (const Script& s : scripts) {
+        g_prochain = 0, g_hasard = 7;
+        const double sans = justesse(s.passe, false);
+        g_prochain = 0, g_hasard = 7;
+        const double avec = justesse(s.passe, true);
+        voir(s.nom, avec > 0.999 && (&s == scripts || &s == scripts + 2 || sans < 0.9), "%.1f %% justes, %.1f %% sans compter les images manquées", avec * 100, sans * 100);
+    }
     voir("après, le jeu retrouve ses réglages", g_sept[0] == 1 && g_sept[1] == 0.001f && g_plancher == 1.0f / 3000);
     printf(g_rates ? "%d RATES\n" : "tout va bien\n", g_rates);
 #endif

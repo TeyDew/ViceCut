@@ -292,6 +292,10 @@ inline void donner(Dessin& d) {
     d.rang = g_rang + 1;
     std::swap(g_file[size_t(d.rang) % FILE_], d), g_rang++, g_donneA = GetTickCount64();
 }
+/// Des images du jeu sont passées sans nous : leur rang aussi. Sans ça, l'écart entre les deux comptes changeait à chacune, et l'export photographiait l'image d'à côté.
+inline void sauter(long n) { g_rang += n; }
+/// Le rang de l'image que le jeu prépare, même quand nous n'y sommes pas passés.
+inline long rangVivant() { return g_rang + cadence::depuisPassage(); }
 inline void effacer() {
     std::lock_guard<std::mutex> g(g_verrou);
     for (auto& f : g_file) f = {};

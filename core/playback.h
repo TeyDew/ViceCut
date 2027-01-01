@@ -4825,7 +4825,7 @@ struct Lecteur {
             if (cam) vh::appel(jeu::RENDER_SCRIPT_CAMS, true, false, 0, true, false, 0);
         }
         const bool aPoses = std::any_of(P->pistes.begin(), P->pistes.end(), [](const Piste& p) { return !p.poses.empty(); });
-        if (!P->tournage) affichage::g_rang = [] { return trace::g_rang.load(); }, chute::accrocher(), affichage::accrocher(module_), affichage::repartir(), affichage::g_oui = true;
+        if (!P->tournage) affichage::g_rang = [] { return trace::rangVivant(); }, chute::accrocher(), affichage::accrocher(module_), affichage::repartir(), affichage::g_oui = true;
         const bool gestes = aPoses && squelette::accrocher(module_) && (visage::accrocher(), true);
         if (!P->fumees.empty() || !P->traces.empty()) pneus::pret();
         if (!P->traces.empty() || !P->tirs.empty() || !P->impacts.empty()) direct::oterTraces.trouver();
@@ -9329,7 +9329,7 @@ struct Lecteur {
         std::string m = "cibles ";
         char t_[80];
         for (const auto& c : dessin.cibles) if (c.cle) snprintf(t_, sizeof t_, "%u,%d,%d,%d,%d;", c.cle, int(c.x * 10000 / float(trace::g_large)), int(c.y * 10000 / float(trace::g_haut)), int(c.l * 10000 / float(trace::g_large)), int(c.h * 10000 / float(trace::g_haut))), m += t_;
-        if (film::g_ouvert) film::retenir(trace::g_rang + 1);
+        if (film::g_ouvert) trace::sauter(cadence::manquees()), film::retenir(trace::g_rang + 1);
         abriter(trace::g_rang + 1);
         trace::donner(dessin);
         if (annoncer && m != ciblesDites) annoncer(m), ciblesDites.swap(m);

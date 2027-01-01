@@ -74,6 +74,7 @@ inline float g_dette;                          // le temps que les attentes ont 
 inline double g_depuis = -1, g_ici;            // après un changement de plan au milieu d'une image : d'où elle repart ; et l'instant montré
 inline long g_plan;
 constexpr int PLACES = 8;
+constexpr ULONGLONG SANS_SUITE = 3000;  // ms
 // Ce qui se charge encore. Au début d'un clip et à chaque changement de plan, le film attend que le jeu n'ait plus rien à lire sur le disque pour ce qu'il
 // montre (textures, détails, bâtiments) : lui-même en dit le nombre, zéro quand tout est là. S'il ne descend plus, ou au bout de huit secondes, on y va.
 inline std::atomic<int> g_fichiers{-1};        // au dernier passage du script ; -1 : on ne sait pas
@@ -561,6 +562,8 @@ inline std::function<bool(const uint8_t*, size_t)> g_ecrire;  // une image du fi
 inline std::function<void()> g_apresImage;                    // après chacune, et de temps en temps quand rien n'arrive
 inline void porter() {
     long voulue = 0;
+    Place* ecrite = nullptr;  // la dernière partie dans la vidéo
+    ULONGLONG depuis = GetTickCount64();
     for (int rien = 0; !g_stop;) {
         Place* p = nullptr;
         if (g_a.octets) for (Place& x : g_a.places) if (x.etat == 1) {
@@ -572,7 +575,17 @@ inline void porter() {
             if (p && g_a.barriere->GetCompletedValue() < p->barriere) p = nullptr;
             if (p) {
                 if (!g_rate && !g_ecrire(g_a.octets + size_t(p - g_a.places) * g_a.taille, g_a.taille)) rater("la vidéo n’a pas pu être écrite");
-                voulue++, g_ecrites = voulue, g_videes++;
+                voulue++, g_ecrites = voulue, g_videes++, depuis = GetTickCount64();
+                continue;
+            }
+        }
+        // Le passage est fini et rien n'a été vu des dernières : pas de suivante pour les remplacer, l'export attendait pour toujours. Celle d'avant sert.
+        if (!p && ecrite && !g_tourne && g_decidees > voulue && GetTickCount64() - depuis > SANS_SUITE) {
+            int libre = 0;
+            if (ecrite->etat.compare_exchange_strong(libre, 2)) {
+                if (!g_rate && !g_ecrire(g_a.octets + size_t(ecrite - g_a.places) * g_a.taille, g_a.taille)) rater("la vidéo n’a pas pu être écrite");
+                ecrite->etat = 0, voulue++, g_ecrites = voulue, g_videes++;
+                if (g_apresImage) g_apresImage();
                 continue;
             }
         }
@@ -586,7 +599,7 @@ inline void porter() {
             if (WaitForSingleObject(g_a.sonne, 200) != WAIT_OBJECT_0) continue;
         }
         if (!g_rate && !g_ecrire(g_a.octets + size_t(p - g_a.places) * g_a.taille, g_a.taille)) rater("la vidéo n’a pas pu être écrite");
-        p->etat = 0, voulue++, g_ecrites = voulue, rien = 0;
+        p->etat = 0, ecrite = p, voulue++, g_ecrites = voulue, rien = 0, depuis = GetTickCount64();
         if (g_apresImage) g_apresImage();
     }
 }
