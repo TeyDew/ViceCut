@@ -4639,6 +4639,11 @@ struct Vrai {
 };
 inline Vrai g_moi;
 
+/// Un personnage garde à part le cap qu'il veut prendre, et SET_ENTITY_ROTATION n'y touche pas : remis à sa place, il se retournait ensuite, souvent vers le nord.
+inline void remettreCap(const Entite& e, const Vec& r) {
+    vh::appel(jeu::SET_ENTITY_ROTATION, e, r, 2, true), vh::appel(jeu::SET_PED_DESIRED_HEADING, e, r.z);
+}
+
 struct Lecteur {
     std::unique_ptr<Prise> P;
     float t = 0, tv = 0;        // où en est la lecture ; l'instant montré (la dernière image reste à l'écran)
@@ -7121,7 +7126,8 @@ struct Lecteur {
     }
     void deplacer(const Entite& e, const Vec& p) {
         vh::appel(jeu::SET_ENTITY_COORDS_NO_OFFSET, e, p, false, false, false, 0.0f);
-        vh::appel(jeu::SET_ENTITY_ROTATION, e, Vec{0, 0, departR.z, 0}, 2, true);
+        if (vh::appel<bool>(jeu::IS_ENTITY_A_PED, e)) remettreCap(e, Vec{0, 0, departR.z, 0});
+        else vh::appel(jeu::SET_ENTITY_ROTATION, e, Vec{0, 0, departR.z, 0}, 2, true);
         vh::appel(jeu::SET_ENTITY_VELOCITY, e, Vec{});
     }
     /// Quelqu'un du clip, ou d'une autre piste ajoutée, est-il là au départ ? Lu dans la prise : les siens n'arrivent qu'après.
@@ -11531,7 +11537,8 @@ struct Lecteur {
                 if (a.bouge && !a.estArme) {  // une arme suit la main
                     if (g == 0 && (a.auto_ != -1 || a.e == dedans)) vh::appel(jeu::CLEAR_PED_TASKS_IMMEDIATELY, a.e, false, false);
                     vh::appel(jeu::SET_ENTITY_COORDS_NO_OFFSET, a.e, a.p0, false, false, false, 0.0f);
-                    vh::appel(jeu::SET_ENTITY_ROTATION, a.e, a.r0, 2, true);
+                    if (g == 0) remettreCap(a.e, a.r0);
+                    else vh::appel(jeu::SET_ENTITY_ROTATION, a.e, a.r0, 2, true);
                     remis++;
                 }
                 if (g == 1 && a.feux >= 0) feux::regler(a.e, a.feux0), feux::lacher(a.e);
@@ -11691,7 +11698,7 @@ inline bool Lecteur::passerParVoiture(const Entite& moi) {
         const bool vue = vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, q);
         const Vec p = vh::appel<Vec>(jeu::GET_ENTITY_COORDS, moi, false), c = vh::appel<Vec>(jeu::GET_ENTITY_ROTATION, moi, 2);
         vh::appel(jeu::SET_PED_INTO_VEHICLE, moi, q, siege), remontrer(q);
-        vh::appel(jeu::SET_ENTITY_COORDS_NO_OFFSET, moi, p, false, false, false, 0.0f), vh::appel(jeu::SET_ENTITY_ROTATION, moi, c, 2, true);
+        vh::appel(jeu::SET_ENTITY_COORDS_NO_OFFSET, moi, p, false, false, false, 0.0f), remettreCap(moi, c);
         if (!vue) vh::appel(jeu::SET_ENTITY_VISIBLE, q, false);
     }
     return vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, moi);
@@ -11719,7 +11726,7 @@ inline void Lecteur::reparaitre(const Entite& moi, const Entite& v) {
         const Vec p = vh::appel<Vec>(jeu::GET_ENTITY_COORDS, moi, false), c = vh::appel<Vec>(jeu::GET_ENTITY_ROTATION, moi, 2);
         if (!v) vh::appel(jeu::SET_PED_INTO_VEHICLE, moi, q, siege);
         remontrer(q);
-        if (!v) vh::appel(jeu::SET_ENTITY_COORDS_NO_OFFSET, moi, p, false, false, false, 0.0f), vh::appel(jeu::SET_ENTITY_ROTATION, moi, c, 2, true);
+        if (!v) vh::appel(jeu::SET_ENTITY_COORDS_NO_OFFSET, moi, p, false, false, false, 0.0f), remettreCap(moi, c);
         if (!vue) vh::appel(jeu::SET_ENTITY_VISIBLE, q, false);
     }
     if (r.essais <= 3 && journal) journal(std::wstring(L"le joueur toujours caché, ") + (!q ? L"aucune voiture pour le ramener" : v ? L"ramené avec sa voiture" : L"ramené à pied") + (vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, moi) ? L" : visible" : L" : pas encore visible"));
