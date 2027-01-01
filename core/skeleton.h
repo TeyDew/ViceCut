@@ -639,7 +639,7 @@ struct Tissu {
     std::atomic<const void*> s{nullptr};
     std::atomic_flag pris;
     std::atomic<uint32_t> image{0}, tenue{0}, lachee{0};  // dernière copie notée, dernière avec sa pose, dernière alors qu'il n'était plus tenu
-    std::atomic<int> lachees{0};  // combien d'images de suite
+    std::atomic<int> lachees{0};  // ses copies sans pose depuis la dernière bonne
     std::atomic<int> etat{-1}, avant{-1};  // cette image et celle d'avant : 1 toutes ses copies avec la pose du clip, 0 au moins une sans
     std::atomic<int> images[2]{}, ratees[2]{}, alternes[2]{}, reprises[2]{};  // [0] lecture, [1] export
 };
@@ -668,8 +668,8 @@ inline void noterCopie(Tissu& x, bool bonne, bool reprise = false) {
     x.reprises[e] += reprise;
     if (!bonne && x.etat.exchange(0) == 1) x.ratees[e]++, x.alternes[e] += x.avant == 1 ? 1 : x.avant == 0 ? -1 : 0;
     if (bonne) {
-        // Lâché une image ou deux, puis repris : ses cheveux ont vu la pose du jeu entre deux des nôtres. Lâché pour de bon, il est hors de vue.
-        if (x.lachees && x.lachees <= 3 && i - x.tenue <= 24) x.ratees[e]++, x.alternes[e] += 2, g_lachees++;
+        // Lâché le temps de quelques copies, puis repris : ses cheveux ont vu la pose du jeu entre deux des nôtres. Lâché pour de bon, il est hors de vue.
+        if (x.lachees && x.lachees <= 3 && i - x.tenue <= 24 && i - x.lachee <= 8) x.ratees[e]++, x.alternes[e] += x.avant ? 2 : 0, g_lachees++;
         x.tenue = x.lachee = i, x.lachees = 0;
     }
     x.pris.clear(std::memory_order_release);
@@ -734,7 +734,8 @@ inline void avantCopie(const uint8_t* t) {
         void* s = dansTache<void*>(n, 0x30);
         Voulue* v = g_banques[g_devant].chercher(s);
         if (!v) {
-            if (Tissu* x = dehors ? tissuDe(s) : nullptr; x && x->lachee.exchange(g_image) != g_image) x->lachees++;
+            const uint32_t i = g_image;
+            if (Tissu* x = dehors ? tissuDe(s) : nullptr; x && x->lachee.exchange(i) != i) x->lachees++;
             return;
         }
         int changes = 0;

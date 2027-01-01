@@ -267,6 +267,12 @@ bool tissus() {
     for (int i = 0; i < 9; i++)  // copié une image sur six, lâché une fois sur deux
         banque(!(i & 1)), g_image += 5, l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sa), copier(l->t);
     export_ = export_ && g_lachees == 4 && tissuDe(sa)->alternes[0] == 8;
+    Tissu m;
+    auto lacher = [&] { m.lachee = g_image.load(), m.lachees++; };
+    noterCopie(m, true), g_image++, lacher(), g_image++, noterCopie(m, false), g_image++, noterCopie(m, true);
+    export_ = export_ && m.alternes[0] == 2 && m.ratees[0] == 2;  // lâché, raté, repris : il n'a changé que deux fois
+    g_image++, lacher(), g_image += 20, noterCopie(m, true);
+    export_ = export_ && m.alternes[0] == 2 && m.ratees[0] == 2;  // caché un moment
     oublier();
     const bool vide = !tissuDe(sa) && !g_inconnues && !g_fautes;
     g_tacheBis = nullptr, g_tard = 0;
