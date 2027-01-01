@@ -87,6 +87,12 @@ voir('  un moniteur 2560 × 1080 donne le 21:9 1080p d’un seul tenant', prises
   FILM.ips = '60'; FILM.format = '16:9'; Object.assign(Export.reglages, avant);
 }
 
+{
+  const garde = (f, l, h) => { FILM.format = f; Export.ecran = [l, h]; Export.reglages.res = '1440p'; return Export.hauteurGardee(); };
+  voir('la part de la hauteur du jeu gardée', garde('16:9', 2560, 1440) === 100 && garde('9:16', 2560, 1440) === 100 && garde('21:9', 2560, 1440) === 74 && garde('32:9', 2560, 1440) === 50 && garde('21:9', 3440, 1440) === 100 && garde('32:9', 5120, 1440) === 100);
+  Object.assign(Export.reglages, { res: '4K' }); FILM.format = '16:9'; Export.ecran = [2560, 1440];
+}
+
 // ---- le flou de mouvement : l'obturateur ouvert juste le temps demandé, sous tous les décalages, et jamais plus que ce que le cœur sait tenir
 {
   FILM.format = '16:9'; Export.ecran = [2560, 1440]; const avant = { ...Export.reglages }, MAX = Export.INSTANTS;
