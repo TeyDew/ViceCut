@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -579,7 +580,11 @@ inline bool deposer(float* tampon, const uint16_t* table, const Os* o, int n, in
         if (!o[i].la) continue;
         const int p = lu(i, 0), q = lu(i, 1);
         const bool tourne = !(q & 3) && vu[q >> 2] == 1, bouge = !(p & 3) && vu[p >> 2] == 1;
-        if (changes) *changes += (tourne && memcmp(tampon + q, o[i].q, 16)) || (bouge && memcmp(tampon + p, o[i].p, 12));
+        if (changes) {
+            const float *a = tampon + q, *b = o[i].q, *c = tampon + p, *d = o[i].p;
+            *changes += (tourne && !(std::fabs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]) > 0.99999f)) ||
+                        (bouge && !(std::fabs(c[0] - d[0]) + std::fabs(c[1] - d[1]) + std::fabs(c[2] - d[2]) < 0.001f));
+        }
         if (tourne) memcpy(tampon + q, o[i].q, 16);
         if (bouge) memcpy(tampon + p, o[i].p, 12);
     }
@@ -605,6 +610,9 @@ inline bool deposerGarde(void* s, void* tampon, void* table, const Os* o, int n,
 // table). Sa fonction doit être vérifiée : la tâche 0x48B3640 porte aussi un tampon et un squelette à ces places-là, mais pas
 // de table. La 1.7.2 s'y trompait et écrivait la pose par-dessus les tâches du jeu, rangées juste après le tampon.
 //
+// Entre deux copies d'un même tampon, le jeu peut encore retoucher la pose (une couche d'animation), et c'est la dernière que lisent les
+// cheveux et les vêtements : la pose est donc redonnée avant chacune. Une seule image sur vingt partie avec la pose du jeu suffit à les secouer comme dans une tornade, alors que le corps, lui, ne bouge pas.
+//
 // Ne JAMAIS garder l'adresse d'une tâche ni la rappeler plus tard : sa mémoire ressert aussitôt. La 1.7.1 les notait pour
 // refaire les copies ; l'une d'elles, périmée, a ajouté son chronomètre (+0x58) à un nœud d'animation : trois plantages.
 using CopieFn = bool(__fastcall*)(uint8_t*);
@@ -614,6 +622,7 @@ inline relais::Reprise g_reprise, g_repriseCopie;  // détours repris à une anc
 constexpr int REPRIS = 0x7FFFFFFF;
 inline uint8_t* g_copie;
 inline const void* g_tachePasse;             // la fonction de la tâche qui appelle `passe`
+inline const void* g_tacheBis;               // celle que le jeu met parfois à sa place : mêmes arguments, mais elle bâtit elle-même
 inline std::atomic<int> g_aTemps{0}, g_tard{0}, g_refusees{0};  // poses données avant les copies, ou seulement après ; tables refusées
 inline std::atomic<long long> g_temps{0};        // tics d'horloge passés à donner et à remettre des poses, tous fils confondus
 template <class T>
@@ -625,26 +634,104 @@ struct Mesure {
     ~Mesure() { LARGE_INTEGER b; QueryPerformanceCounter(&b); g_temps.fetch_add(b.QuadPart - a.QuadPart, std::memory_order_relaxed); }
 };
 
+// Ce que les cheveux et les tissus ont reçu, squelette par squelette et image par image. Les adresses ne servent qu'à comparer : aucune n'est relue.
+struct Tissu {
+    std::atomic<const void*> s{nullptr};
+    std::atomic<uint32_t> image{0};
+    std::atomic<int> etat{-1}, avant{-1};  // cette image et celle d'avant : 1 toutes ses copies avec la pose du clip, 0 au moins une sans
+    std::atomic<int> images[2]{}, ratees[2]{}, alternes[2]{}, reprises[2]{};  // [0] lecture, [1] export
+};
+inline Tissu g_tissus[512];
+inline struct { std::atomic<const void*> tampon{nullptr}; std::atomic<uint32_t> image{0}; } g_sansNom[256];  // copies parties sans qu'on sache pour qui
+inline std::atomic<int> g_inconnues{0}, g_lachees{0}, g_bis{0};
+inline std::atomic<bool> g_export{false};
+inline size_t caseDe(const void* p, size_t n) { return size_t(reinterpret_cast<uintptr_t>(p) >> 4) * 2654435761u % n; }
+inline Tissu* tissuDe(const void* s, bool neuf = false) {
+    for (size_t k = 0, i = caseDe(s, 512); k < 16; k++, i = (i + 1) % 512) {
+        const void* la = g_tissus[i].s;
+        if (!la && !neuf) return nullptr;
+        if (la == s || (!la && (g_tissus[i].s.compare_exchange_strong(la, s) || la == s))) return &g_tissus[i];
+    }
+    return nullptr;
+}
+inline void noterCopie(Tissu& x, bool bonne, bool reprise = false) {
+    const int e = g_export;
+    const uint32_t i = g_image;
+    if (x.etat < 0 || x.image != i) {
+        x.avant = i - x.image <= 4 ? x.etat.load() : -1, x.image = i, x.etat = 1, x.images[e]++;
+        x.alternes[e] += !x.avant;
+    }
+    x.reprises[e] += reprise;
+    if (!bonne && x.etat.exchange(0) == 1) x.ratees[e]++, x.alternes[e] += x.avant == 1 ? 1 : x.avant == 0 ? -1 : 0;
+}
+/// Pour le journal, avant `oublier`. PIRE : le squelette de celui dont les cheveux ont le plus changé de pose d'une image à l'autre.
+inline std::wstring bilanTissus(const void*& pire) {
+    long n[2][4]{}, gens = 0;
+    long long g = 0;
+    for (const Tissu& x : g_tissus) {
+        if (!x.s) continue;
+        long long de = 0;
+        for (int e = 0; e < 2; e++) n[e][0] += x.images[e], n[e][1] += x.ratees[e], n[e][2] += x.alternes[e], n[e][3] += x.reprises[e], de += x.alternes[e] * 100000ll + x.ratees[e] * 10ll + x.reprises[e];
+        gens++;
+        if (de > g) g = de, pire = x.s;
+    }
+    auto w = [](long v) { return std::to_wstring(v); };
+    auto partie = [&](const wchar_t* ou, const long* v) { return std::wstring(ou) + w(v[0]) + L" poses, " + w(v[1]) + L" parties sans celle du clip, " + w(v[2]) + L" alternances, " + w(v[3]) + L" retouchées entre deux copies et remises"; };
+    return L"cheveux et tissus : détour " + std::wstring(g_crochetCopie > 0 ? L"posé" : g_crochetCopie ? L"REFUSÉ" : L"absent") + (g_tacheBis ? L"" : L", seconde façon de bâtir introuvable") + L", " + w(gens) + L" personnes ; " + partie(L"lecture ", n[0]) + L" ; " +
+           partie(L"export ", n[1]) + L" ; suite introuvable " + w(g_inconnues) + L", personne lâchée " + w(g_lachees) + L", table refusée " + w(g_refusees.exchange(0)) + L", bâties autrement " + w(g_bis);
+}
+inline void oublierTissus() {
+    for (Tissu& x : g_tissus) {
+        x.s = nullptr, x.image = 0, x.etat = x.avant = -1;
+        for (int e = 0; e < 2; e++) x.images[e] = x.ratees[e] = x.alternes[e] = x.reprises[e] = 0;
+    }
+    for (auto& x : g_sansNom) x.tampon = nullptr;
+    g_inconnues = g_lachees = g_bis = 0;
+}
+
+/// La tâche qui bâtira le squelette depuis ce tampon, parmi les suites de T. Le jeu les range dans un seul bloc, toujours plus loin que celle qui les attend.
+inline const uint8_t* suite(const uint8_t* t, const uint8_t* tampon) {
+    const uint8_t *vues[48], *fin = t + 0x1FF * 0x78;
+    int n = 1;
+    vues[0] = t;
+    for (int k = 0; k < n; k++) {
+        const int combien = std::min<int>(dansTache<uint8_t>(vues[k], 0xA), 3);
+        for (int i = 0; i < combien; i++) {
+            const uint8_t* y = dansTache<const uint8_t*>(vues[k], 0x10 + size_t(i) * 8);
+            if (y <= vues[k] || y > fin || (y - t) % 0x78 || std::find(vues, vues + n, y) != vues + n) continue;
+            const void* f = dansTache<const void*>(y, 0);
+            if ((f == g_tachePasse || (g_tacheBis && f == g_tacheBis)) && dansTache<const uint8_t*>(y, 0x28) == tampon) return y;
+            if (n < 48) vues[n++] = y;
+        }
+    }
+    return nullptr;
+}
 /// Une copie va partir : si elle lit le tampon d'un personnage de la prise, sa pose y est mise d'abord. Verrou tenu.
 inline void avantCopie(const uint8_t* t) {
     __try {
         uint8_t* tampon = dansTache<uint8_t*>(t, 0x30);
-        if (t <= tampon || t - tampon > 0x40000) return;  // les tâches suivent toujours leur tampon
-        const uint8_t* de = t;
-        for (int k = 0; k < 8; k++) {
-            const uint8_t* n = dansTache<const uint8_t*>(de, 0x10);
-            if (n <= de || n > de + 0x400) return;
-            if (dansTache<const void*>(n, 0) == g_tachePasse && dansTache<uint8_t*>(n, 0x28) == tampon) {
-                void* s = dansTache<void*>(n, 0x30);
-                Voulue* v = g_banques[g_devant].chercher(s);
-                if (v && !v->dedans(tampon)) {
-                    if (deposerGarde(s, tampon, dansTache<void*>(n, 0x38), v->os.data(), v->n, int((t - tampon) / 4))) v->donneeA = g_image.load(), v->donnee = tampon, g_aTemps++;
-                    else g_refusees++;
-                }
-                return;
-            }
-            de = n;
+        constexpr ptrdiff_t BLOC = 0x100000;
+        if (t <= tampon || t - tampon > BLOC) return;  // les tâches suivent toujours leurs tampons, dans le même bloc
+        const uint8_t* vers = dansTache<const uint8_t*>(t, 0x28);
+        const bool dehors = vers > t + BLOC || vers < tampon - BLOC;  // celles qui restent dans le bloc ne sont pas pour le tissu
+        const uint8_t* n = suite(t, tampon);
+        if (!n) {
+            if (!dehors) return;
+            auto& q = g_sansNom[caseDe(tampon, 256)];  // après `passe`, c'est normal, et la pose y est encore ; avant, `passe` le dira
+            q.image = g_image.load(), q.tampon = tampon;
+            return;
         }
+        void* s = dansTache<void*>(n, 0x30);
+        Voulue* v = g_banques[g_devant].chercher(s);
+        if (!v) {
+            if (Tissu* x = dehors ? tissuDe(s) : nullptr; x && g_image - x->image <= 2) noterCopie(*x, false), g_lachees++;
+            return;
+        }
+        int changes = 0;
+        const bool deja = v->dedans(tampon), mise = deposerGarde(s, tampon, dansTache<void*>(n, 0x38), v->os.data(), v->n, int((t - tampon) / 4), deja ? &changes : nullptr);
+        if (mise) v->donneeA = g_image.load(), v->donnee = tampon, g_aTemps += !deja, g_bis += dansTache<const void*>(n, 0) != g_tachePasse;
+        else g_refusees++;
+        if (Tissu* x = dehors && !v->objet ? tissuDe(s, true) : nullptr) noterCopie(*x, mise, changes > 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_fautes++;
     }
@@ -705,6 +792,7 @@ inline void oublier() {
     AcquireSRWLockExclusive(&g_verrou);
     g_nombre = 0;
     for (Banque& b : g_banques) b.vider();
+    oublierTissus();
     ReleaseSRWLockExclusive(&g_verrou);
 }
 
@@ -757,6 +845,8 @@ inline void __fastcall passe(void* s, void* tampon, void* table) {
         if (v && !v->dedans(tampon)) {
             Mesure m;
             deposerGarde(s, tampon, table, v->os.data(), v->n), g_tard++;
+            if (auto& q = g_sansNom[caseDe(tampon, 256)]; !v->objet && q.tampon == tampon && q.image == g_image)
+                if (Tissu* x = tissuDe(s, true)) noterCopie(*x, false), g_inconnues++;
         } else if (v) {  // donnée avant les copies ; mais le jeu a pu la reprendre depuis (il pose encore les pattes d'un chien sur le sol)
             Mesure m;
             int changes = 0;
@@ -792,6 +882,11 @@ inline bool accrocher(HMODULE m) {
         int32_t saut = 0;
         if (q && n == 1) memcpy(&saut, q + 0x47, 4);
         g_tachePasse = q && n == 1 && q[0x46] == 0xE8 && q + 0x4B + saut == reinterpret_cast<const uint8_t*>(g_passe) ? q : nullptr;
+        // Là où il choisit l'une ou l'autre : lea r14, [celle qui appelle `passe`] ; … ; lea rax, [l'autre] ; cmovne r14, rax.
+        const auto* c = static_cast<const uint8_t*>(vh::patternFind("4C 8D 35 ? ? ? ? 66 BA 01 00 0F B6 8C 08 C0 00 00 00 48 8B 5C C8 10 8B 46 14 48 89 F1 80 7B 71 00 8B AC 86 ? ? ? ? 48 8D 05 ? ? ? ? 4C 0F 45 F0", &n));
+        int32_t une_ = 0, autre = 0;
+        if (c && n == 1) memcpy(&une_, c + 3, 4), memcpy(&autre, c + 0x2C, 4);
+        g_tacheBis = c && n == 1 && g_tachePasse && c + 7 + une_ == q ? c + 0x30 + autre : nullptr;
         g_crochetCopie = une && g_tachePasse ? vh::hookInstall(m, g_copie, reinterpret_cast<void*>(&copier), reinterpret_cast<void**>(&g_vraieCopie), nullptr, 0) : -1;
         if (!g_crochetCopie && relais::reprendre(g_copie, reinterpret_cast<void*>(&copier), reinterpret_cast<void**>(&g_vraieCopie), g_repriseCopie)) g_crochetCopie = REPRIS;
     }

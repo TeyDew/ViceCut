@@ -149,7 +149,7 @@ bool copies() {
         void met(int i, size_t ou, const void* v) { memcpy(t + 0x78 * i + ou, &v, 8); }
         void batir(void* s) {
             memset(t, 0, sizeof t);
-            for (int i = 0; i < 5; i++) met(i, 0x10, t + 0x78 * (i + 1));
+            for (int i = 0; i < 5; i++) met(i, 0x10, t + 0x78 * (i + 1)), t[0x78 * i + 0xA] = 1;
             // Entre la copie et `passe`, un sosie : même tampon, même squelette, mais ce n'est pas une table.
             met(0, 0x28, d1), met(0, 0x30, tampon), met(1, 0x28, d2), met(1, 0x30, tampon);
             met(2, 0, &g_tachePasse), met(2, 0x28, tampon), met(2, 0x30, s), met(2, 0x38, fausseTable);
@@ -193,6 +193,71 @@ bool copies() {
     oublier();
     const bool ok = oui && autre && nombre && !rates && perdue && borne && fautes && tard;
     printf("pose donnée avant les copies du jeu : %s (%d%d%d%d%d%d%d%d)\n", ok ? "bon" : "RATÉ", oui, autre, nombre, !rates, perdue, borne, fautes, tard);
+    return ok;
+}
+/// Ce que les cheveux reçoivent, quand le jeu range ses tâches autrement ou retouche la pose entre deux copies.
+bool tissus() {
+    constexpr int M = 4;
+    static Faux a{21, M}, b{22, M};
+    static uint16_t table[M * 6];
+    static const int bis = 0;
+    g_tacheBis = &bis;
+    for (int i = 0; i < M; i++) for (int j = 0; j < 3; j++) table[i * 6 + j] = uint16_t((i * 3 + j) * 4);
+    Entite ea{}, eb{};
+    ea.a = uint64_t(&a), eb.a = uint64_t(&b);
+    uint8_t *sa = de(ea), *sb = de(eb);
+    struct Bloc {  // tampon, tâches, et bien plus loin ce que lisent les cheveux
+        alignas(16) float tampon[64]{};
+        alignas(16) uint8_t t[0x78 * 64]{};
+        uint8_t vide[0x180000]{};
+        alignas(16) float cheveux[64]{}, autre[64]{};
+        void met(int i, size_t ou, const void* v) { memcpy(t + 0x78 * i + ou, &v, 8); }
+        void suite(int i, int vers) { met(i, 0x10 + size_t(t[0x78 * i + 0xA]++) * 8, t + 0x78 * vers); }
+        void copie(int i, void* ou) { met(i, 0x28, ou), met(i, 0x30, tampon); }
+        void fin(int i, const void* f, void* s) { met(i, 0, f), met(i, 0x28, tampon), met(i, 0x30, s), met(i, 0x38, table); }
+        void neuf() { memset(t, 0, sizeof t); for (float& f : tampon) f = 1; }
+    };
+    auto l = std::make_unique<Bloc>();
+    auto banque = [&](bool avecA) {
+        derriere().vider();
+        for (uint8_t* s : {sa, sb}) {
+            if (s == sa && !avecA) continue;
+            Voulue& v = derriere().ajouter(s);
+            v.os.assign(M, Os{}), v.n = M;
+            for (Os& o : v.os) o.p[0] = s == sa ? 7.f : 9.f, o.q[3] = 1, o.la = true;
+        }
+        publier(), g_image++;
+    };
+    oublier(), g_refusees = 0, g_tard = 0;
+    bool retouche = true, loin, second, autre, tard, seule, lachee, export_;
+    banque(true), l->neuf(), l->copie(0, l->cheveux), l->copie(1, l->autre), l->suite(0, 1), l->suite(1, 2), l->fin(2, g_tachePasse, sa);
+    copier(l->t), l->tampon[0] = 3, copier(l->t + 0x78), passe(sa, l->tampon, table);
+    retouche = l->cheveux[0] == 7 && l->autre[0] == 7 && l->tampon[0] == 7;
+    const Tissu* x = tissuDe(sa);
+    retouche = retouche && x && x->images[0] == 1 && x->reprises[0] == 1 && !x->ratees[0];
+    banque(true), l->neuf(), l->copie(0, l->cheveux);
+    for (int i = 0; i < 20; i++) l->suite(i, i + 1);
+    l->fin(20, g_tachePasse, sa), copier(l->t), passe(sa, l->tampon, table), loin = l->cheveux[0] == 7;
+    banque(true), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 40), l->suite(0, 3), l->fin(3, g_tachePasse, sa), copier(l->t), passe(sa, l->tampon, table), second = l->cheveux[0] == 7;
+    banque(true), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, &bis, sa), copier(l->t), autre = l->cheveux[0] == 7 && g_bis == 1;
+    second = second && x->images[0] == 4 && !x->ratees[0] && !x->alternes[0];
+    banque(true), l->neuf(), l->copie(0, l->cheveux), copier(l->t), passe(sa, l->tampon, table);  // rien ne dit pour qui
+    tard = l->cheveux[0] == 1 && g_inconnues == 1 && x->ratees[0] == 1 && x->alternes[0] == 1;
+    banque(true), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sa), copier(l->t), passe(sa, l->tampon, table);
+    l->copie(2, l->autre), copier(l->t + 0x78 * 2);  // une copie après `passe` : normale
+    l->tampon[0] = 1, g_image++, passe(sa, l->tampon, table);  // et personne ne copie cette image-là
+    seule = x->alternes[0] == 2 && x->ratees[0] == 1 && g_inconnues == 1 && x->images[0] == 6;
+    banque(false), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sa), copier(l->t), lachee = g_lachees == 1 && x->ratees[0] == 2;
+    g_export = true;
+    banque(true), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sb), copier(l->t), g_export = false;
+    const void* pire = nullptr;
+    const std::wstring d = bilanTissus(pire);
+    export_ = tissuDe(sb) && tissuDe(sb)->images[1] == 1 && pire == sa && d.find(L"lecture 7 poses, 2 parties sans celle du clip, 3 alternances, 1 retouchées") != std::wstring::npos && d.find(L"export 1 poses, 0 parties") != std::wstring::npos;
+    oublier();
+    const bool vide = !tissuDe(sa) && !g_inconnues && !g_fautes;
+    g_tacheBis = nullptr, g_tard = 0;
+    const bool ok = retouche && loin && second && autre && tard && seule && lachee && export_ && vide;
+    printf("ce que reçoivent les cheveux : %s (%d%d%d%d%d%d%d%d%d)\n", ok ? "bon" : "RATÉ", retouche, loin, second, autre, tard, seule, lachee, export_, vide);
     return ok;
 }
 bool entree() {
@@ -271,7 +336,7 @@ int main() {
     for (int j = 0; j < 3; j++) ecart = std::max(ecart, std::fabs(P.p[j] + t[j] - u.objet[u.place[A]].p[j]));
     printf("pièces ajoutées : %s, %.3f mm ; fautes %d\n", suivi ? "suivent" : "NE SUIVENT PAS", ecart * 1000, int(g_fautes));
     ok = ok && suivi && ecart < 0.0005f && !g_fautes;
-    ok = copies() && entree() && vetements() && bosses() && ok;
+    ok = copies() && tissus() && entree() && vetements() && bosses() && ok;
     puts(ok ? "BON" : "RATÉ");
     return !ok;
 }
