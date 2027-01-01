@@ -1,6 +1,6 @@
 # ViceCut
 
-**Version 0.6.1 beta**. [Download](../../releases). [Watch the video](https://youtu.be/05ISENOLfZY)
+**Version 0.6.2 beta**. [Download](../../releases). [Watch the video](https://youtu.be/05ISENOLfZY)
 
 [![Watch the ViceCut video on YouTube](docs/video.jpg)](https://youtu.be/05ISENOLfZY)
 
@@ -49,7 +49,7 @@ On the left, the live game while recording. On the right, ViceCut replaying the 
 
 What ViceCut replays today, and what is still missing:
 
-![Done and missing](docs/0.6.1/done-and-missing.png)
+![Done and missing](docs/0.6.2/done-and-missing.png)
 
 ## Shots made with ViceCut
 
@@ -73,7 +73,7 @@ What ViceCut replays today, and what is still missing:
 
 ## Installation
 
-Download `ViceCut-0.6.1-beta.zip` from the [releases](../../releases) page.
+Download `ViceCut-0.6.2-beta.zip` from the [releases](../../releases) page.
 
 1. Back up your save, then close the game.
 2. Open the tequila folder (the one that holds tequila.exe), then its "mods" folder. Create it if it is missing.
@@ -90,7 +90,7 @@ Download `ViceCut-0.6.1-beta.zip` from the [releases](../../releases) page.
 
 **Uninstall**: delete mods\vicecut.dll and the mods\vicecut folder. Careful, it also holds your clips and projects.
 
-**Nothing opens?** Check that the files are directly in "mods", not in a "ViceCut-0.6.1-beta" subfolder. Then check that your antivirus has not blocked a .dll.
+**Nothing opens?** Check that the files are directly in "mods", not in a "ViceCut-0.6.2-beta" subfolder. Then check that your antivirus has not blocked a .dll.
 
 ## Good to know
 
@@ -121,5 +121,7 @@ ViceHook 0.28.1, © 2026 Ethan Aldrich, MIT licence: https://github.com/0x000NUL
 NativeDB data: CC BY 4.0. Font: Outfit, SIL Open Font License. Third-party licences are in `licenses/`.
 
 `ui/models.txt` and `ui/parts.txt` were made with data from ViceHook, under the same MIT licence.
+
+Ultrawide export formats (21:9, 32:9): [ivan-n-d](https://github.com/ivan-n-d).
 
 ViceCut itself: © 2026 TeyDew, all rights reserved. See [LICENSE](LICENSE).
