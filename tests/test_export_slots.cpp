@@ -26,7 +26,7 @@ static uint64_t valeur;
 static float lumiere(long rang) { return float(20 + rang * 37 % 200) / 255; }
 
 /// N images du film, SOUS images du jeu chacune, GARDEES à la fin de chacune (sans flou) ou EXPO instants (avec). ORDRE : les rangs affichés.
-static void essai(const char* nom, int n, int sous, int gardees, int expo, bool flou, int lent, const std::vector<long>& ordre, int perdues = 0, bool tard = false) {
+static void essai(const char* nom, int n, int sous, int gardees, int expo, bool flou, int lent, const std::vector<long>& ordre, int perdues = 0, bool tard = false, bool traine = false) {
     printf("-- %s\n", nom);
     film::g_r = {}, film::g_r.l = L, film::g_r.h = H, film::g_r.sous = flou ? sous : 0, film::g_r.expo = flou ? expo : 1;
     film::g_rate = false, film::g_erreur.clear(), film::g_stop = false, film::g_ecrites = film::g_ramassees = film::g_trous = film::g_videes = film::g_doubles = 0, film::g_rangVu = -1, film::g_tourne = true, film::g_decidees = 0;
@@ -55,6 +55,7 @@ static void essai(const char* nom, int n, int sous, int gardees, int expo, bool 
         liste->ClearRenderTargetView(rtv, c, 0, nullptr);
         film::ramasser(liste, image, file, carte, L, H, DXGI_FORMAT_R8G8B8A8_UNORM, rang);
         liste->Close();
+        if (traine && rang > haut && rang % sous == sous - 1) Sleep(rang / sous % 2 ? 60 : 450);  // la carte finit tard : l'attente est abandonnée puis reprise
         ID3D12CommandList* l[]{liste};
         file->ExecuteCommandLists(1, l), file->Signal(barriere, ++valeur);
         while (barriere->GetCompletedValue() < valeur) Sleep(0);
@@ -126,6 +127,7 @@ int main() {
     essai("flou, six images à la fois", 30, 8, 0, 48, true, 5, suite(30, 8, 7, 0));
     essai("la dernière met plus de trois secondes", 12, 4, 2, 1, false, 0, suite(12, 4, 0, 0), 0, true);
     essai("pareil avec le flou", 12, 8, 0, 8, true, 0, suite(12, 8, 0, 0), 0, true);
+    essai("la carte traîne une image sur deux", 20, 4, 2, 1, false, 0, suite(20, 4, 0, 0), 0, false, true);
     for (int manque : {1, 3}) {
         std::vector<long> o = suite(30, 4, 0, 0);
         o.erase(std::remove_if(o.begin(), o.end(), [&](long r) { return r / 4 >= 30 - manque; }), o.end());

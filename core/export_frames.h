@@ -597,7 +597,8 @@ inline void porter() {
         }
         if (g_a.barriere->GetCompletedValue() < p->barriere) {
             g_a.barriere->SetEventOnCompletion(p->barriere, g_a.sonne);
-            if (WaitForSingleObject(g_a.sonne, 200) != WAIT_OBJECT_0) continue;
+            // La sonnerie peut dater d'une attente abandonnée : partie trop tôt, l'image avait le contenu de la précédente.
+            if (WaitForSingleObject(g_a.sonne, 200) != WAIT_OBJECT_0 || g_a.barriere->GetCompletedValue() < p->barriere) continue;
         }
         if (!g_rate && !g_ecrire(g_a.octets + size_t(p - g_a.places) * g_a.taille, g_a.taille)) rater("la vidéo n’a pas pu être écrite");
         p->etat = 0, ecrite = p, voulue++, g_ecrites = voulue, rien = 0, depuis = GetTickCount64();
