@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 
 namespace meches {
 constexpr float NUL = 1e-4f;             // en dessous, le jeu ne calcule rien
@@ -36,6 +37,18 @@ inline relais::Reprise g_reprise;
 inline std::atomic<int> g_dedans{0};
 inline std::atomic<long> g_geles{0}, g_donnes{0}, g_repris{0};  // labo : arrêts, pas donnés à la place de celui du jeu, reprises
 inline float* lisse(uint8_t* p) { return reinterpret_cast<float*>(p + 0x1EC); }
+/// Ce que le jeu sait du mouvement de la personne : ses vitesses (+0x148 à +0x177, +0x1B4), et si elle vient de faire un à-coup (+0x205, bit 1). D'une image à
+/// l'autre sans temps, il en tirait une accélération énorme, la prenait pour un à-coup et remettait ses vitesses à zéro : à la reprise, les cheveux partaient
+/// de l'arrêt sur un corps en pleine course. Un arrêt n'y change donc rien.
+struct Elan {
+    uint8_t tours[0x30], va[0xC], coup;
+    float pas;
+    explicit Elan(const uint8_t* p) : coup(p[0x205] & 2), pas(*reinterpret_cast<const float*>(p + 0x1EC)) { memcpy(tours, p + 0x148, sizeof tours), memcpy(va, p + 0x1B4, sizeof va); }
+    void rendre(uint8_t* p) const {
+        memcpy(p + 0x148, tours, sizeof tours), memcpy(p + 0x1B4, va, sizeof va);
+        p[0x205] = uint8_t((p[0x205] & ~2) | coup), *lisse(p) = pas;
+    }
+};
 /// Export : ce que cette personne a vécu depuis son dernier calcul. Une image du film en fait douze du jeu, qui n'anime au loin qu'une image sur deux, trois ou
 /// six : celle où le corps avance pouvait ne jamais être la sienne.
 struct Vu { std::atomic<const void*> qui{nullptr}; double vecu = 0; };
@@ -57,11 +70,13 @@ inline uintptr_t __fastcall passe(uint8_t* p, void* b, float dt, void* d, void* 
     g_dedans++;
     const float film = cadence::g_tenus ? float(cadence::g_corps) : -1;
     const Pas x = g_coupe ? Pas{dt, false} : decider(dt, *lisse(p), film >= 0 ? vecu(p, film, cadence::g_corpsVecu) : -1, g_arret && GetTickCount64() - g_sautA < RETOMBER);
+    const Elan elan(p);
     if (x.oublier) {
         (x.donne < NUL ? g_geles : x.donne == dt ? g_repris : g_donnes)++;
         *lisse(p) = 0;
     }
     const uintptr_t r = g_vraie(p, b, x.donne, d, e);
+    if (x.oublier && x.donne < NUL) elan.rendre(p);
     g_dedans--;
     return r;
 }

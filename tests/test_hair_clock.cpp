@@ -16,8 +16,37 @@ static float lisser(float s, float brut) {
 static float g_heure = 1, g_sept[7] = {1, 1, 1, 1, 1, 1, 1}, g_plancher = 0.0003f;
 static void* g_fausseCase;
 
+// Le jeu, pour une personne : sa vitesse, et l'à-coup qui remet tout à zéro à l'image suivante. +0x1C0 : sa place d'avant ; +0x1B4 : sa vitesse d'avant.
+static float g_ici, g_coup;
+static uintptr_t __fastcall faux(uint8_t* p, void*, float brut, void*, void*) {
+    float &s = *meches::lisse(p), &v = *reinterpret_cast<float*>(p + 0x1B4), &place = *reinterpret_cast<float*>(p + 0x1C0);
+    if (p[0x205] & 2) s = 0, v = 0, p[0x205] = uint8_t(p[0x205] & ~2);
+    s = lisser(s, brut);
+    const float w = brut > 0 ? (g_ici - place) / brut : 0;
+    if (brut > 0 && std::abs(w - v) / brut > 5000) p[0x205] |= 2;
+    g_coup = std::abs(w - v), v = w, place = g_ici;
+    return 0;
+}
+
 int main() {
     using namespace meches;
+    {
+        static uint8_t p[0x400];
+        g_vraie = faux;
+        const auto court = [&](float dt, bool bouge) { if (bouge) g_ici += 4 * NORMAL; passe(p, nullptr, dt, nullptr, nullptr); };
+        for (int i = 0; i < 30; i++) court(NORMAL, true);
+        double pire = 0;
+        for (int fois = 0; fois < 4; fois++) {
+            for (int i = 0; i < 180; i++) court(1.7e-5f, false);
+            for (int i = 0; i < 30; i++) court(NORMAL, true), pire = std::max(pire, double(g_coup));
+        }
+        voir("quatre pauses en pleine course : aucune secousse à la reprise (m/s)", pire < 0.01, pire);
+        g_coupe = true;
+        for (int i = 0; i < 180; i++) court(1.7e-5f, false);
+        court(NORMAL, true);
+        voir("sans la correction, le même faux jeu en donne une", g_coup > 1, double(g_coup));
+        g_coupe = false;
+    }
     float s = NORMAL;
     const auto image = [&](float dt, float film = -1, bool retombe = false) { const Pas p = decider(dt, s, film, retombe); return s = lisser(p.oublier ? 0 : s, p.donne); };
     bool sien = true;
