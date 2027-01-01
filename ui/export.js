@@ -70,9 +70,9 @@ const Export = {
   couchee() { const [l, h] = this.taille(); return !!this.reglages.couchee && l > h; },
   /** La taille du fichier. */
   fichier(t = this.taille()) { return this.couchee() ? [t[1], t[0]] : t; },
-  /** H.265 en 4K : deux fois moins lourd à qualité égale. Au-delà de 60 images par seconde en 4K, le H.264 n'est plus lu par rien ; au-delà de 4096 pixels
-      de côté (l'ultrawide en 4K, le 32:9 en 1440p), les codeurs ne le savent plus. */
-  codecs() { const [l, h] = this.taille(); return (l * h > 5e6 && +FILM.ips > 60) || l > 4096 || h > 4096 ? ['H.265'] : ['H.265', 'H.264']; },
+  /** H.265 en 4K : deux fois moins lourd à qualité égale. Le H.264 s'arrête à 4096 pixels de côté et au niveau 5.2, 2 073 600 blocs de 16 × 16 par
+      seconde : la 4K jusqu'à 60 images par seconde, le 16:9 en 1440p jusqu'à 144, le 21:9 en 1440p jusqu'à 60. */
+  codecs() { const [l, h] = this.taille(); return Math.max(l, h) > 4096 || Math.ceil(l / 16) * Math.ceil(h / 16) * +FILM.ips > 2073600 ? ['H.265'] : ['H.265', 'H.264']; },
   codec() { const l = this.codecs(), v = this.reglages.codec || (this.reglages.res === '4K' ? 'H.265' : 'H.264'); return l.includes(v) ? v : l[0]; },
   debit() {
     const [l, h] = this.taille(), x = (this.reglages.qualite === 'Normale' ? 30 : 60) * ((l * h) / 2073600) ** 0.85 * (+FILM.ips / 60) ** 0.6;
@@ -185,7 +185,7 @@ const Export = {
             <p class="r-note" id="r-ancien" hidden>Ton ancien réglage est gardé : la traînée est plus longue qu’à 360°. Bouger le curseur le remplace.</p>` : ''}</div>
         <div class="r-son">${bascule('DLSS 5', 'rNeuronal', r.neuronal, 'L’intelligence artificielle de NVIDIA redessine la lumière, la peau, les cheveux et les matières. ViceCut l’allume pour le rendu, puis remet ton choix du menu F10. Il faut une carte RTX et les fichiers du DLSS 5 installés dans Tequila.')}
           ${r.neuronal ? `<label class="reglage"><span>Intensité${info('La force de ce que le DLSS 5 change. 100 % : tout ce qu’il propose. Plus bas, l’image reste plus proche du jeu.')}</span><output id="r-dose-dit">${r.dose} %</output><input type="range" id="r-dose" min="5" max="100" step="5" value="${r.dose}" aria-label="Intensité du DLSS 5"></label>` : ''}</div>
-        ${this.reglagesDe('Compression', 'rCodec', this.codec(), this.codecs(), this.codecs().length > 1 ? 'H.265 : plus léger à image égale. H.264 : se lit partout, même sur un vieil appareil.' : 'En 4K au-delà de 60 images par seconde, ou au-delà de 4096 pixels de côté, seul le H.265 convient.')}
+        ${this.reglagesDe('Compression', 'rCodec', this.codec(), this.codecs(), this.codecs().length > 1 ? 'H.265 : plus léger à image égale. H.264 : se lit partout, même sur un vieil appareil.' : 'À cette taille et à cette cadence, seul le H.265 convient.')}
         <div class="r-son">${bascule('Son du film', 'rSon', r.son)}</div>
       </div>
       <footer class="r-pied"><dl class="faits" id="r-faits"></dl><p class="r-alerte" id="r-alerte" hidden></p>

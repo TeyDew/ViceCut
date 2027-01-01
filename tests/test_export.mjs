@@ -81,7 +81,10 @@ voir('  un moniteur 2560 × 1080 donne le 21:9 1080p d’un seul tenant', prises
   voir('le 21:9 en 4K non plus', Export.codecs().join() === 'H.265' && Export.codec() === 'H.265');
   Object.assign(Export.reglages, { res: '1440p', codec: '' });
   voir('le 21:9 en 1440p accepte encore le H.264', Export.codecs().join() === 'H.265,H.264' && Export.codec() === 'H.264');
-  FILM.format = '16:9'; Object.assign(Export.reglages, avant);
+  const h264 = (f, res, ips) => { FILM.format = f; FILM.ips = ips; Export.reglages.res = res; return Export.codecs().includes('H.264'); };
+  voir('le H.264 s’arrête au niveau 5.2', ['120', '144'].every((i) => !h264('21:9', '1440p', i)) && h264('32:9', '1080p', '120') && !h264('32:9', '1080p', '144'));
+  voir('  rien ne change pour les anciens formats', ['16:9', '2,39:1', '4:3', '9:16'].every((f) => ['24', '30', '60', '120', '144'].every((i) => ['1080p', '1440p'].every((r) => h264(f, r, i)) && h264(f, '4K', i) === +i <= 60)));
+  FILM.ips = '60'; FILM.format = '16:9'; Object.assign(Export.reglages, avant);
 }
 
 // ---- le flou de mouvement : l'obturateur ouvert juste le temps demandé, sous tous les décalages, et jamais plus que ce que le cœur sait tenir
