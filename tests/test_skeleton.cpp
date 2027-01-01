@@ -264,6 +264,10 @@ bool tissus() {
     fil(false), f.join();
     export_ = export_ && z.images[0] == 100000 && z.ratees[0] == 100000 && !z.alternes[0];
     oublier();
+    for (int i = 0; i < 9; i++)  // copié une image sur six, lâché une fois sur deux
+        banque(!(i & 1)), g_image += 5, l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sa), copier(l->t);
+    export_ = export_ && g_lachees == 4 && tissuDe(sa)->alternes[0] == 8;
+    oublier();
     const bool vide = !tissuDe(sa) && !g_inconnues && !g_fautes;
     g_tacheBis = nullptr, g_tard = 0;
     const bool ok = retouche && loin && second && autre && tard && seule && lachee && export_ && vide;

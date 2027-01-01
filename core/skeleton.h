@@ -639,11 +639,12 @@ struct Tissu {
     std::atomic<const void*> s{nullptr};
     std::atomic_flag pris;
     std::atomic<uint32_t> image{0}, tenue{0}, lachee{0};  // dernière copie notée, dernière avec sa pose, dernière alors qu'il n'était plus tenu
+    std::atomic<int> lachees{0};  // combien d'images de suite
     std::atomic<int> etat{-1}, avant{-1};  // cette image et celle d'avant : 1 toutes ses copies avec la pose du clip, 0 au moins une sans
     std::atomic<int> images[2]{}, ratees[2]{}, alternes[2]{}, reprises[2]{};  // [0] lecture, [1] export
 };
 inline Tissu g_tissus[512];
-inline struct { std::atomic<const void*> tampon{nullptr}; std::atomic<uint32_t> image{0}; } g_sansNom[256];  // copies parties sans qu'on sache pour qui
+inline struct { std::atomic<const void*> tampon{nullptr}; std::atomic<uint32_t> image{0}; } g_sansNom[4096];  // copies parties sans qu'on sache pour qui
 inline std::atomic<int> g_inconnues{0}, g_lachees{0}, g_bis{0}, g_sansPlace{0};
 inline std::atomic<bool> g_export{false};
 inline size_t caseDe(const void* p, size_t n) { return size_t((uint64_t(reinterpret_cast<uintptr_t>(p)) >> 4) * 0x9E3779B97F4A7C15ull >> 40) % n; }
@@ -661,15 +662,15 @@ inline void noterCopie(Tissu& x, bool bonne, bool reprise = false) {
     const int e = g_export;
     const uint32_t i = g_image;
     if (x.etat < 0 || x.image != i) {
-        x.avant = i - x.image <= 4 ? x.etat.load() : -1, x.image = i, x.etat = 1, x.images[e]++;
+        x.avant = i - x.image <= 12 ? x.etat.load() : -1, x.image = i, x.etat = 1, x.images[e]++;
         x.alternes[e] += !x.avant;
     }
     x.reprises[e] += reprise;
     if (!bonne && x.etat.exchange(0) == 1) x.ratees[e]++, x.alternes[e] += x.avant == 1 ? 1 : x.avant == 0 ? -1 : 0;
     if (bonne) {
         // Lâché une image ou deux, puis repris : ses cheveux ont vu la pose du jeu entre deux des nôtres. Lâché pour de bon, il est hors de vue.
-        if (x.lachee != x.tenue && x.lachee - x.tenue <= 3 && i - x.tenue <= 4) x.ratees[e]++, x.alternes[e] += 2, g_lachees++;
-        x.tenue = x.lachee = i;
+        if (x.lachees && x.lachees <= 3 && i - x.tenue <= 24) x.ratees[e]++, x.alternes[e] += 2, g_lachees++;
+        x.tenue = x.lachee = i, x.lachees = 0;
     }
     x.pris.clear(std::memory_order_release);
 }
@@ -691,7 +692,7 @@ inline std::wstring bilanTissus(const void*& pire) {
 }
 inline void oublierTissus() {
     for (Tissu& x : g_tissus) {
-        x.s = nullptr, x.image = x.tenue = x.lachee = 0, x.etat = x.avant = -1;
+        x.s = nullptr, x.image = x.tenue = x.lachee = 0, x.lachees = 0, x.etat = x.avant = -1;
         for (int e = 0; e < 2; e++) x.images[e] = x.ratees[e] = x.alternes[e] = x.reprises[e] = 0;
     }
     for (auto& x : g_sansNom) x.tampon = nullptr;
@@ -726,14 +727,14 @@ inline void avantCopie(const uint8_t* t) {
         const uint8_t* n = t - tampon > BLOC ? nullptr : suite(t, tampon);
         if (!n) {
             if (!dehors) return;
-            auto& q = g_sansNom[caseDe(tampon, 256)];  // après `passe`, c'est normal, et la pose y est encore ; avant, `passe` le dira
+            auto& q = g_sansNom[caseDe(tampon, 4096)];  // après `passe`, c'est normal, et la pose y est encore ; avant, `passe` le dira
             q.image = g_image.load(), q.tampon = tampon;
             return;
         }
         void* s = dansTache<void*>(n, 0x30);
         Voulue* v = g_banques[g_devant].chercher(s);
         if (!v) {
-            if (Tissu* x = dehors ? tissuDe(s) : nullptr; x && g_image - x->tenue <= 3) x->lachee = g_image.load();
+            if (Tissu* x = dehors ? tissuDe(s) : nullptr; x && x->lachee.exchange(g_image) != g_image) x->lachees++;
             return;
         }
         int changes = 0;
@@ -854,7 +855,7 @@ inline void __fastcall passe(void* s, void* tampon, void* table) {
         if (v && !v->dedans(tampon)) {
             Mesure m;
             deposerGarde(s, tampon, table, v->os.data(), v->n), g_tard++;
-            if (auto& q = g_sansNom[caseDe(tampon, 256)]; !v->objet && q.tampon == tampon && q.image == g_image)
+            if (auto& q = g_sansNom[caseDe(tampon, 4096)]; !v->objet && q.tampon == tampon && q.image == g_image)
                 if (Tissu* x = tissuDe(s, true)) noterCopie(*x, false), g_inconnues++;
         } else if (v) {  // donnée avant les copies ; mais le jeu a pu la reprendre depuis (il pose encore les pattes d'un chien sur le sol)
             Mesure m;

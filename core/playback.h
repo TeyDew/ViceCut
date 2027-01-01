@@ -11572,7 +11572,7 @@ struct Lecteur {
                 d += m, la = true;
                 break;
             }
-            if (pire && !la) d += L" ; le pire n'est plus là";
+            if (pire && !la) d += L" ; le pire : modèle inconnu";
             journal(d);
         }
         squelette::oublier(), tole::oublier(), ::rayures::finir();
