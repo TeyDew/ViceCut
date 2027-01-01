@@ -63,6 +63,9 @@ small { font-size: 12.5px; }
 .segments button.actif { background: #f3f2f6; color: var(--encre); }
 .segments button.rose { background: var(--rose); color: var(--encre); }
 .segments button.choix { background: var(--rose2); color: var(--encre); }
+/* Les formats du film : six choix ; si le panneau est étroit, ils passent à la ligne. */
+.formats .segments { flex-wrap: wrap; }
+.formats .segments button { padding: 0 6px; }
 
 /* ---- le menu, dans l'éditeur : le même habit que celui du jeu, avec la souris ---- */
 #menu { position: fixed; inset: 0; z-index: 20; }

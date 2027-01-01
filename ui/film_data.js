@@ -12,6 +12,8 @@ const filmAncien = (f) => dosageAncien({ ...tracesAnciennes(f), ...(f.cameras ? 
 const FILM = Object.assign({ nom: 'Film sans titre', morceaux: [], reperes: [], effets: [], cameras: [], lumieres: [], vfx: [], couches: [], feux: [], sons: [], voix: 100, format: '16:9', ips: '60', t: 0, modifie: 0, dosage: 2, appui: 0 }, (() => {
   try { return filmAncien(JSON.parse(localStorage.getItem('film')) || {}); } catch { return {}; }
 })());
+/** Les formats du film, proposés au projet et à l'export : les ultrawide des moniteurs (21:9, 32:9) gardent la hauteur à l'export, le cinéma (2,39:1) la largeur du 16:9. */
+const FORMATS = ['16:9', '21:9', '32:9', '2,39:1', '4:3', '9:16'];
 const passe = [], futur = [];  // pour annuler et rétablir
 const photoFilm = () => JSON.stringify({ morceaux: FILM.morceaux, reperes: FILM.reperes, effets: FILM.effets, cameras: FILM.cameras, lumieres: FILM.lumieres, vfx: FILM.vfx, couches: FILM.couches, feux: FILM.feux, appui: FILM.appui, sons: FILM.sons, voix: FILM.voix });
 const garderFilm = () => { FILM.modifie = Date.now(); localStorage.setItem('film', JSON.stringify(FILM)); Projets.prevoir(); };

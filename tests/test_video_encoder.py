@@ -36,7 +36,7 @@ def son(f, secondes):
 
 
 with tempfile.TemporaryDirectory(dir=os.path.join(ICI, 'tmp'), ignore_cleanup_errors=True) as d:
-    for l, h, ips, codec, debit, n in ((1920, 1080, 60, 'h264', 40e6, 60), (1440, 1080, 24, 'h264', 30e6, 24), (1920, 804, 30, 'hevc', 20e6, 30), (2160, 3840, 60, 'hevc', 120e6, 40), (3840, 2160, 144, 'hevc', 230e6, 72)):
+    for l, h, ips, codec, debit, n in ((1920, 1080, 60, 'h264', 40e6, 60), (1440, 1080, 24, 'h264', 30e6, 24), (1920, 804, 30, 'hevc', 20e6, 30), (2160, 3840, 60, 'hevc', 120e6, 40), (3840, 2160, 144, 'hevc', 230e6, 72), (5120, 1440, 60, 'hevc', 120e6, 40)):
         nom = f'{codec} {l} × {h} à {ips}'
         f, code, dit = coder(d, l, h, ips, codec, int(debit), n)
         if code: voir(nom, False, dit); continue

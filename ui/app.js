@@ -204,7 +204,7 @@ function cadrer() {
   const x = Math.round((r.width - l) / 2), y = Math.round((r.height - h) / 2);
   Object.assign(im.style, { left: x + 'px', top: y + 'px', width: l + 'px', height: h + 'px' });
   Object.assign($('#s-bas').style, { left: x + 10 + 'px', bottom: y + 10 + 'px', maxWidth: Math.max(200, l - 140) + 'px' });
-  const [a, b] = FILM.format.replace(',', '.').split(':').map(Number), voulu = a / b, reel = l / h, c = $('#cache');
+  const voulu = Export.aspect(), reel = l / h, c = $('#cache');
   const bx = voulu < reel - 0.01 ? (1 - voulu / reel) * 50 : 0, by = voulu > reel + 0.01 ? (1 - reel / voulu) * 50 : 0;
   c.style.inset = `${by}% ${bx}%`; Scene.tracer(); Cameras.tracer();
   c.className = 'cache' + (S.bascules.tiers && !S.rendu ? ' tiers' : '') + (S.bascules.zone && !S.rendu ? ' zone' : '');
@@ -331,7 +331,7 @@ const ACTIONS = {
   plierScene() { S.sceneOuverte = scenePliee() ? hautFiche() : null; tailles(); majArbre(); garder(); },
   courbeVitesse: (v) => Vitesse.courbe(v),
   feuille(v) { S.feuille = v || null; dessinerFeuille(); },
-  format(v) { FILM.format = v; garderFilm(); majGauche(); cadrer(); },
+  format(v) { FILM.format = v; garderFilm(); majGauche(); cadrer(); Export.cote(); },
   ips(v) { FILM.ips = v; garderFilm(); Export.cote(); },
   ouvrirRendu: () => Export.ouvrir(),
   fermerRendu: () => Export.fermer(),

@@ -56,15 +56,23 @@ const Export = {
   // ---- ce que donnent les réglages
   taille(res = this.reglages.res) {
     const [a, b] = FILM.format.replace(',', '.').split(':').map(Number), H = this.RES[res], pair = (v, n) => Math.ceil(v / n - 0.01) * n;
-    if (a >= b) return a / b > 16 / 9 + 0.01 ? [H * 16 / 9, pair((H * 16 / 9) * (b / a), 4)] : [pair(H * (a / b), 4), H];
-    return [H, pair(H * (b / a), 2)];
+    if (a < b) return [H, pair(H * (b / a), 2)];
+    // Le 21:9 suit les tailles usuelles des moniteurs ultrawide et de YouTube, pas le rapport 2,333 exact qui ne correspond à aucun écran :
+    // 2560 × 1080, 3440 × 1440, 5120 × 2160 (hauteur du préréglage, tous les nombres pairs et multiples de 8).
+    if (FILM.format === '21:9') return { '1080p': [2560, 1080], '1440p': [3440, 1440], '4K': [5120, 2160] }[res];
+    if (a / b <= 16 / 9 + 0.01) return [pair(H * (a / b), 4), H];
+    // Plus large que le 16:9 : le cinéma (2,39:1) garde la largeur du 16:9 et rogne la hauteur ; le 32:9 garde la hauteur et allonge la largeur.
+    return FILM.format === '2,39:1' ? [H * 16 / 9, pair((H * 16 / 9) * (b / a), 4)] : [pair(H * (a / b), 4), H];
   },
+  /** Le rapport largeur/hauteur réel de la vidéo voulue : masques et pyramides des caméras suivent lui, pas l'étiquette du format. */
+  aspect() { const [l, h] = this.taille(); return l / h; },
   /** Tournée d'un quart de tour, pour TikTok : seul un film en largeur peut l'être. */
   couchee() { const [l, h] = this.taille(); return !!this.reglages.couchee && l > h; },
   /** La taille du fichier. */
   fichier(t = this.taille()) { return this.couchee() ? [t[1], t[0]] : t; },
-  /** H.265 en 4K : deux fois moins lourd à qualité égale. Au-delà de 60 images par seconde en 4K, le H.264 n'est plus lu par rien. */
-  codecs() { const [l, h] = this.taille(); return l * h > 5e6 && +FILM.ips > 60 ? ['H.265'] : ['H.265', 'H.264']; },
+  /** H.265 en 4K : deux fois moins lourd à qualité égale. Au-delà de 60 images par seconde en 4K, le H.264 n'est plus lu par rien ; au-delà de 4096 pixels
+      de côté (l'ultrawide en 4K, le 32:9 en 1440p), les codeurs ne le savent plus. */
+  codecs() { const [l, h] = this.taille(); return (l * h > 5e6 && +FILM.ips > 60) || l > 4096 || h > 4096 ? ['H.265'] : ['H.265', 'H.264']; },
   codec() { const l = this.codecs(), v = this.reglages.codec || (this.reglages.res === '4K' ? 'H.265' : 'H.264'); return l.includes(v) ? v : l[0]; },
   debit() {
     const [l, h] = this.taille(), x = (this.reglages.qualite === 'Normale' ? 30 : 60) * ((l * h) / 2073600) ** 0.85 * (+FILM.ips / 60) ** 0.6;
@@ -166,6 +174,7 @@ const Export = {
       <div class="p-corps">
         <label class="champ"><span>Nom de la vidéo</span><input type="text" id="r-nom" value="${echapper(this.nom ?? Langue.nom(FILM.nom))}" maxlength="100" spellcheck="false"></label>
         <button class="r-dossier" data-act="choisirVideos" title="Changer de dossier&#10;${echapper(d)}">${icone('dossier', 16)}<span><bdi>${echapper(d || 'Vidéos')}</bdi></span><b>Changer</b></button>
+        <div class="formats">${this.reglagesDe('Format', 'format', FILM.format, FORMATS, '21:9 et 32:9 : les formats ultrawide des moniteurs. 21:9 : 2560 × 1080, 3440 × 1440, 5120 × 2160 ; 32:9 : 3840 × 1080, 5120 × 1440, 7680 × 2160.')}</div>
         ${this.reglagesDe('Résolution', 'rRes', r.res, Object.keys(this.RES))}<p class="r-note" id="r-taille"></p>
         ${this.taille()[0] > this.taille()[1] ? `<div class="r-son">${bascule('Vidéo sur le côté', 'rCouchee', r.couchee, 'Pour TikTok, les Shorts et les Reels : l’image est tournée d’un quart de tour et remplit tout l’écran du téléphone. On la regarde en le couchant sur sa gauche. Un film en 16:9 y tient sans aucune bande noire.')}</div>` : ''}
         ${this.reglagesDe('Images par seconde', 'ips', FILM.ips, this.CADENCES)}
@@ -176,7 +185,7 @@ const Export = {
             <p class="r-note" id="r-ancien" hidden>Ton ancien réglage est gardé : la traînée est plus longue qu’à 360°. Bouger le curseur le remplace.</p>` : ''}</div>
         <div class="r-son">${bascule('DLSS 5', 'rNeuronal', r.neuronal, 'L’intelligence artificielle de NVIDIA redessine la lumière, la peau, les cheveux et les matières. ViceCut l’allume pour le rendu, puis remet ton choix du menu F10. Il faut une carte RTX et les fichiers du DLSS 5 installés dans Tequila.')}
           ${r.neuronal ? `<label class="reglage"><span>Intensité${info('La force de ce que le DLSS 5 change. 100 % : tout ce qu’il propose. Plus bas, l’image reste plus proche du jeu.')}</span><output id="r-dose-dit">${r.dose} %</output><input type="range" id="r-dose" min="5" max="100" step="5" value="${r.dose}" aria-label="Intensité du DLSS 5"></label>` : ''}</div>
-        ${this.reglagesDe('Compression', 'rCodec', this.codec(), this.codecs(), this.codecs().length > 1 ? 'H.265 : plus léger à image égale. H.264 : se lit partout, même sur un vieil appareil.' : 'En 4K au-delà de 60 images par seconde, seul le H.265 se lit bien.')}
+        ${this.reglagesDe('Compression', 'rCodec', this.codec(), this.codecs(), this.codecs().length > 1 ? 'H.265 : plus léger à image égale. H.264 : se lit partout, même sur un vieil appareil.' : 'En 4K au-delà de 60 images par seconde, ou au-delà de 4096 pixels de côté, seul le H.265 convient.')}
         <div class="r-son">${bascule('Son du film', 'rSon', r.son)}</div>
       </div>
       <footer class="r-pied"><dl class="faits" id="r-faits"></dl><p class="r-alerte" id="r-alerte" hidden></p>
@@ -312,7 +321,7 @@ const Export = {
     addEventListener('pointerdown', (e) => { if (e.target.id === 'apercu' && !e.button) this.grossir(e); });
     addEventListener('pointermove', (e) => { if (this.vue?.loupe) this.viser(e); });
   },
-  regler(cle, v) { this.reglages[cle] = v; if (cle === 'qualite') this.reglages.instants = null; if (cle === 'res' && !this.reglages.codec) this.reglages.codec = ''; this.garder(); this.cote(); },
+  regler(cle, v) { this.reglages[cle] = v; if (cle === 'qualite') this.reglages.instants = null; if (cle === 'res' && !this.reglages.codec) this.reglages.codec = ''; this.garder(); this.cote(); cadrer(); },
 
   // ---- le plan : quels instants de quels clips
   /** Une étape par morceau du film. SUITE : il continue le précédent dans le même clip, rien à rouvrir. CHAUFFE : les instants joués avant, sans être gardés. */
@@ -418,7 +427,7 @@ const Export = {
     const v = this.vue;
     if (!v || S.rendu !== 'reglages') return;
     if (Lecture.joue) return this.eteindre();
-    const r = this.reglages, cle = [S.t.toFixed(4), FILM.ips, r.res, r.qualite, r.flou && [this.pose(), r.instants], r.neuronal && r.dose].join(), t = performance.now();
+    const r = this.reglages, cle = [S.t.toFixed(4), FILM.ips, FILM.format, r.res, r.qualite, r.flou && [this.pose(), r.instants], r.neuronal && r.dose].join(), t = performance.now();
     if (cle !== v.cle) {
       if (v.etat === 'calcul') { this.tour++; this.guet = null; this.dire('annuler'); Lecture.suivre(); }
       Object.assign(v, { cle, change: t, etat: 'attend', loupe: false }); this.montrerApercu();

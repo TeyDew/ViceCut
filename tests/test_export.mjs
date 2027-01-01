@@ -6,11 +6,11 @@ import vm from 'node:vm';
 
 const ui = join(import.meta.dirname, '..', 'ui'), rien = () => {};
 const decor = { localStorage: { getItem: () => null, setItem: rien }, console, Date, Math, performance, setTimeout, clearTimeout, setInterval: rien, requestAnimationFrame: rien, addEventListener: rien,
-  document: { querySelector: () => null, getElementById: () => null }, etat: { l: 2560, h: 1440 }, hote: { reel: true, envoyer: rien }, Projets: { prevoir: rien }, $: () => null, S: {}, PRISES: [], Langue: { dire: (x) => x, nom: (x) => x } };
+  document: { querySelector: () => null, getElementById: () => null }, etat: { l: 2560, h: 1440 }, hote: { reel: true, envoyer: rien }, Projets: { prevoir: rien }, $: () => null, cadrer: rien, S: {}, PRISES: [], Langue: { dire: (x) => x, nom: (x) => x } };
 vm.createContext(decor);
 const tout = ['film_data', 'speed', 'world', 'export'].map((f) => readFileSync(join(ui, `${f}.js`), 'utf8')).join('\n');
-vm.runInContext(tout + '\n;globalThis.x = { FILM, Export, exportAncien, Vitesse, places, duree, raccord };', decor);
-const { FILM, Export, exportAncien, Vitesse, places, duree, raccord } = decor.x;
+vm.runInContext(tout + '\n;globalThis.x = { FILM, Export, exportAncien, Vitesse, places, duree, raccord, FORMATS };', decor);
+const { FILM, Export, exportAncien, Vitesse, places, duree, raccord, FORMATS } = decor.x;
 
 let rates = 0;
 const voir = (nom, oui, dit = '') => { if (!oui) rates++; console.log(`${oui ? 'ok  ' : 'RATE'} ${nom}${dit && ` : ${dit}`}`); };
@@ -53,13 +53,16 @@ FILM.morceaux[1].monde = { h: 12, mn: 0, ref: 0 };
 { const p = Export.plan(); voir('une coupe qui change l’heure se rejoue avec son élan', !p[1].suite && p[1].chauffe.length >= 60 && pres(p[1].t[0] - p[1].chauffe.at(-1), 1 / 60, 1e-5)); }
 
 // ---- les tailles
-const tailles = { '16:9': ['1920 × 1080', '2560 × 1440', '3840 × 2160'], '2,39:1': ['1920 × 804', '2560 × 1072', '3840 × 1608'], '4:3': ['1440 × 1080', '1920 × 1440', '2880 × 2160'], '9:16': ['1080 × 1920', '1440 × 2560', '2160 × 3840'] };
+voir('les formats ultrawide sont proposés au projet et à l’export', FORMATS.includes('21:9') && FORMATS.includes('32:9') && FORMATS.includes('2,39:1'));
+const tailles = { '16:9': ['1920 × 1080', '2560 × 1440', '3840 × 2160'], '21:9': ['2560 × 1080', '3440 × 1440', '5120 × 2160'], '32:9': ['3840 × 1080', '5120 × 1440', '7680 × 2160'], '2,39:1': ['1920 × 804', '2560 × 1072', '3840 × 1608'], '4:3': ['1440 × 1080', '1920 × 1440', '2880 × 2160'], '9:16': ['1080 × 1920', '1440 × 2560', '2160 × 3840'] };
 for (const [f, veut] of Object.entries(tailles)) {
   FILM.format = f;
   const a = ['1080p', '1440p', '4K'].map((r) => Export.taille(r)), [x, y] = f.replace(',', '.').split(':').map(Number);
-  voir(`${f}`, a.map((t) => Export.fois(t)).join() === veut.join() && a.every(([l, h]) => l % 4 === 0 && h % 2 === 0 && Math.abs(l / h / (x / y) - 1) < 0.002), a.map((t) => Export.fois(t)).join(', '));
+  // Le 21:9 suit les tailles usuelles des moniteurs (2,37 / 2,39 selon la hauteur), pas le rapport 2,333 de l'étiquette.
+  const rapport = f === '21:9' ? a.every(([l, h], i) => Math.abs(l / h - [2560 / 1080, 3440 / 1440, 5120 / 2160][i]) < 1e-9 && l % 8 === 0 && h % 8 === 0) : a.every(([l, h]) => Math.abs(l / h / (x / y) - 1) < 0.002);
+  voir(`${f}`, a.map((t) => Export.fois(t)).join() === veut.join() && a.every(([l, h]) => l % 4 === 0 && h % 2 === 0) && rapport, a.map((t) => Export.fois(t)).join(', '));
 }
-for (const [f, veut] of [['16:9', '1080 × 1920'], ['2,39:1', '804 × 1920'], ['4:3', '1080 × 1440'], ['9:16', '1080 × 1920']]) {
+for (const [f, veut] of [['16:9', '1080 × 1920'], ['21:9', '1080 × 2560'], ['32:9', '1080 × 3840'], ['2,39:1', '804 × 1920'], ['4:3', '1080 × 1440'], ['9:16', '1080 × 1920']]) {
   FILM.format = f; Object.assign(Export.reglages, { res: '1080p', couchee: true });
   voir(`${f} sur le côté`, Export.fois(Export.fichier()) === veut && Export.couchee() === (f !== '9:16') && Export.fichier().every((x) => x % 2 === 0), Export.fois(Export.fichier()));
 }
@@ -67,6 +70,19 @@ Object.assign(Export.reglages, { res: '4K', couchee: false }); FILM.format = '16
 const prises = (f, l, h) => { FILM.format = f; Export.ecran = [l, h]; return ['1080p', '1440p', '4K'].map((r) => Export.prises(r)).join(''); };
 voir('un jeu en 1440p compose la 4K en 2 × 2, et 9:16 en 3 × 3', prises('16:9', 2560, 1440) === '112' && prises('4:3', 2560, 1440) === '112' && prises('2,39:1', 2560, 1440) === '112' && prises('9:16', 2560, 1440) === '223');
 voir('un jeu en 4K la donne d’un seul tenant', prises('16:9', 3840, 2160) === '111' && prises('4:3', 3840, 2160) === '111');
+voir('l’ultrawide : un jeu en 1440p le compose en 2 × 2, le 32:9 en 4K en 3 × 3', prises('21:9', 2560, 1440) === '122' && prises('32:9', 2560, 1440) === '223');
+voir('  un jeu en 4K donne le 21:9 d’un tenant jusqu’en 1440p', prises('21:9', 3840, 2160) === '112' && prises('32:9', 3840, 2160) === '122');
+voir('  un moniteur 2560 × 1080 donne le 21:9 1080p d’un seul tenant', prises('21:9', 2560, 1080) === '122' && Export.prises('1080p') === 1);
+{
+  const avant = { ...Export.reglages }; FILM.ips = '60';
+  FILM.format = '32:9'; Object.assign(Export.reglages, { res: '1440p', codec: '' });
+  voir('le 32:9 en 1440p ne se code qu’en H.265', Export.codecs().join() === 'H.265' && Export.codec() === 'H.265');
+  FILM.format = '21:9'; Object.assign(Export.reglages, { res: '4K', codec: '' });
+  voir('le 21:9 en 4K non plus', Export.codecs().join() === 'H.265' && Export.codec() === 'H.265');
+  Object.assign(Export.reglages, { res: '1440p', codec: '' });
+  voir('le 21:9 en 1440p accepte encore le H.264', Export.codecs().join() === 'H.265,H.264' && Export.codec() === 'H.264');
+  FILM.format = '16:9'; Object.assign(Export.reglages, avant);
+}
 
 // ---- le flou de mouvement : l'obturateur ouvert juste le temps demandé, sous tous les décalages, et jamais plus que ce que le cœur sait tenir
 {
