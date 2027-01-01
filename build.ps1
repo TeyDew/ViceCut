@@ -33,7 +33,31 @@ if (-not $InterfaceSeule) {
     $cl = "$msvc\bin\Hostx64\x64\cl.exe"
 
     $web = "$vs\Common7\IDE\PrivateAssemblies"
-    Copy-Item "$web\Microsoft.Web.WebView2.Core.dll", "$web\WebView2Loader.dll" "$build\bin" -Force
+    Copy-Item "$web\Microsoft.Web.WebView2.Core.dll" "$build\bin" -Force
+    # Le loader natif doit être x64 comme l'hôte : celui des PrivateAssemblies de BuildTools est x86, et l'interface meurt alors en
+    # BadImageFormatException. Un x64 se prend dans le paquet NuGet du SDK (gardé en cache), sinon aux PrivateAssemblies d'un VS complet.
+    $loader = "$web\WebView2Loader.dll"
+    $b = [System.IO.File]::ReadAllBytes($loader); $e = [BitConverter]::ToInt32($b, 60)
+    if ([BitConverter]::ToUInt16($b, $e + 4) -ne 0x8664) {
+        $cache = "$build\obj\webview2"; $y = "$cache\WebView2Loader.dll"
+        if (-not (Test-Path $y)) {
+            New-Item -ItemType Directory -Force $cache | Out-Null
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $versions = (Invoke-RestMethod 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/index.json').versions
+            $v = @($versions | Where-Object { $_ -notmatch '-' })[-1]
+            $nupkg = "$cache\sdk.nupkg"
+            Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$v/microsoft.web.webview2.$v.nupkg" -OutFile $nupkg
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $z = [System.IO.Compression.ZipFile]::OpenRead($nupkg)
+            $entry = $z.Entries | Where-Object { $_.FullName -eq 'runtimes/win-x64/native/WebView2Loader.dll' }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $y, $true)
+            $z.Dispose(); Remove-Item $nupkg
+            Set-Content "$cache\version.txt" $v
+            Write-Output "  loader WebView2 x64 : SDK NuGet $v"
+        }
+        $loader = $y
+    }
+    Copy-Item $loader "$build\bin" -Force
     $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
     $refs = ('mscorlib', 'System', 'System.Core', 'System.Drawing', 'System.Windows.Forms', 'System.Web.Extensions' | ForEach-Object { "/r:`"$ref\$_.dll`"" }) -join ' '
 
