@@ -75,7 +75,7 @@
 #include <vector>
 
 namespace prise {
-enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46, Aspect = 47 };
+enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46, Aspect = 47, Teinte = 48 };
 /// Un bloc Allure : le numéro du personnage, ce que c'est, puis les données (appearance.h).
 enum : uint8_t { AllurePieces = 0, AllureCrasse = 1, AllureTaches = 2, AllureCorps = 3, AllureNom = 4 };
 enum Genre : uint8_t { Ped = 0, Voiture = 1, Objet = 2 };
@@ -195,6 +195,7 @@ struct Suivi {
     int feux = -1;          // ses lumières allumées (headlights.h), telles que gardées en dernier
     std::vector<uint32_t> optiques;  // ses verres de phares et de feux cassés, idem
     bool plie = false;      // un objet : ses os sont gardés aussi
+    int teinte = -1;        // et sa couleur parmi celles du modèle, telle que gardée en dernier
     int calme = 0;          // et depuis combien de poses ils ne bougent plus
     allure::Crasse crasse;
     bool crasseLue = false, tachesLues = false;
@@ -358,6 +359,14 @@ struct Enregistreur {
         if (forcer) heure[0] = d.h, heure[1] = d.mn, heure[2] = d.s, meteo[0] = d.avant, meteo[1] = d.apres, melange = d.melange;
     }
 
+    /// Un même modèle existe en plusieurs couleurs, et celui que l'on crée a la première : deux caisses, une bleue et une beige, devenaient vertes.
+    void garderTeinte(Suivi& s) {
+#pragma pack(push, 1)
+        struct { uint32_t id; int32_t teinte; } d{s.id, vh::appel<int>(jeu::GET_OBJECT_TINT_INDEX, s.e)};
+#pragma pack(pop)
+        if (d.teinte >= 0 && d.teinte != s.teinte) s.teinte = d.teinte, bloc(Teinte, d);
+    }
+
     void apparaitre(Entite e, Genre g, const Vec& p) {
         Suivi s{prochain++, g, e};
         s.passe = passe;
@@ -379,6 +388,7 @@ struct Enregistreur {
         if (g == Ped) d.joueur ? aVetir.push_front(cle(e)) : aVetir.push_back(cle(e));
         s.p = p;
         auto& t = suivis[cle(e)] = s;
+        if (g == Objet) garderTeinte(t);
         bouger(t, true);
         if (g == Voiture) {  // les rayures qu'elle porte déjà
             rayures::deja(rayures::numero(e), marques);
@@ -1479,8 +1489,11 @@ struct Enregistreur {
         // Un objet que le jeu cache (une arme que l'on range) quitte la prise ; il y revient s'il se remontre.
         for (int n = 0; n < 8 && !tourObjets.empty(); n++) {
             const uint64_t k = tourObjets[io++ % tourObjets.size()];
-            if (auto it = suivis.find(k); it != suivis.end() && !(seVoit ? seVoit(it->second.e) : vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, it->second.e)))
-                bloc(Depart, it->second.id), suivis.erase(it);
+            const auto it = suivis.find(k);
+            if (it == suivis.end()) continue;
+            if (seVoit ? seVoit(it->second.e) : vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, it->second.e)) {
+                if (Vec p, u; place::lire(it->second.e, p, u)) garderTeinte(it->second);  // le jeu le peint parfois après sa naissance
+            } else bloc(Depart, it->second.id), suivis.erase(it);
         }
         // Les tenues : les changées en route d'abord, puis les nouveaux venus, trois par image.
         if (vh::pedsDressed) {

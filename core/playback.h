@@ -295,6 +295,7 @@ struct Piste {
     bool deLaCarte = false;     // un arbre ou un buisson que la prise a seulement frôlé : c'est celui de la carte que l'on voit
     int bris = -1;              // un morceau d'un objet de la carte : l'original d'où il semble venir (rattacher)
     float taille = SANS_TAILLE; // celle que la prise a notée, moins un (place::lireTaille)
+    int teinte = -1;            // sa couleur parmi celles du modèle ; -1 : ni la prise ni son original ne l'ont dite
     size_t ajoutees = 0;        // les clés que `enraciner` a mises devant
     int bagage = -1;            // une affaire rangée dans un véhicule (Prise::bagages), et quand la prise l'a vraiment vue bouger
     float bougeDe = 0, bougeA = 0;
@@ -319,8 +320,8 @@ struct Racine {
     Entite carte;
     bool cachee = false, debout = false;
     bool pied = false;          // l'original est cassé, il n'en reste que le pied
-    int teinte = -1;            // sa couleur parmi celles de son modèle ; -1 : pas encore lue
     float taille = SANS_TAILLE; // celle que la carte lui donne, moins un
+    ULONGLONG teinteA = 0;      // quand relire sa couleur, tant qu'elle semble être la première
     bool exacte = false;        // l'instant du choc est connu, et c'est bien son original
     bool ajoutee = false, rangee = false, revue = false;  // sa pose est au début de la piste ; rangée par modèle ; vérifiée
     int refus = 0;              // labo : pourquoi l'original n'a pas été retenu
@@ -1953,6 +1954,10 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
         case prise::Taille:
             if (float q; prendre(d, n, k, id) && prendre(d, n, k, q) && q > -0.99f && q < 20)
                 if (Piste* p = piste(id)) p->taille = q;
+            break;
+        case prise::Teinte:
+            if (int32_t q; prendre(d, n, k, id) && prendre(d, n, k, q) && q >= 0 && q < 256)
+                if (Piste* p = piste(id)) p->teinte = q;
             break;
         case prise::Porte:
             if (portes::Bloc b; prendre(d, n, k, b) && std::isfinite(b.angle)) P->portes.try_emplace(b.identifiant, b.angle);
@@ -5442,7 +5447,11 @@ struct Lecteur {
     /// Un objet : ni chute ni choc, il ne bouge que comme la prise le dit.
     void tenirObjet(Acteur& a) {
         if (!(a.cree || a.decor)) return;
-        if (a.cree && a.piste >= 0) tailler(a, tailleDe(P->pistes[size_t(a.piste)]));
+        if (a.cree && a.piste >= 0) {
+            const Piste& p = P->pistes[size_t(a.piste)];
+            tailler(a, tailleDe(p));
+            if (!p.arme && !p.lancee && !a.entiere) teindre(a, std::max(0, p.teinte));
+        }
         if (a.cree && a.piste >= 0) {
             Piste& p = P->pistes[size_t(a.piste)];
             if (std::exchange(a.osPour, a.piste) != a.piste) a.casse = {}, a.casse.passages = a.gele ? fragments::ATTENTE : 0;
@@ -7958,7 +7967,7 @@ struct Lecteur {
             Piste* p = f.piste >= 0 ? &P->pistes[size_t(f.piste)] : nullptr;
             if (P->version == 6 && p && !q.revue) replanter(q, *p, v);
             if (float x; q.taille == SANS_TAILLE && place::lireTaille(q.e, x)) q.taille = x;
-            if (p) teindre(q, *p);
+            if (p) noterTeinte(q, *p);
             const bool plie = p && !p->poses.empty() && !droit(*p, v.e);
             q.debout = !plie && decor::carre(v.p, q.p) < 0.1f * 0.1f;  // sinon quelqu'un l'a bousculé depuis : le nôtre le remplace d'un bout à l'autre
             q.pied = v.entame && (!p || p->poses.empty());  // le pied reste : notre objet, entier, se pose dessus jusqu'au choc
@@ -7981,14 +7990,17 @@ struct Lecteur {
     }
     /// La carte peint ses objets : un même modèle existe en plusieurs couleurs, et celui que l'on crée a la première. Le battant rouge d'une supérette devenait
     /// blanc dès qu'une voiture le touchait.
-    void teindre(Racine& q, const Piste& p) {
-        if (p.acteur < 0) return;
-        Acteur& a = acteurs[size_t(p.acteur)];
-        if (!a.e || !a.cree || a.e == q.carte) return;
-        if (q.teinte < 0) q.teinte = std::max(0, vh::appel<int>(jeu::GET_OBJECT_TINT_INDEX, q.carte));
+    /// Les prises d'avant n'en disent rien : on lit l'original tant qu'il est là. Seul `tenirObjet` peint.
+    void noterTeinte(Racine& q, Piste& p) {
+        if (p.teinte >= 0 || GetTickCount64() < q.teinteA) return;
+        q.teinteA = GetTickCount64() + 1000;  // à peine chargé, le jeu ne l'a peut-être pas encore peint
+        if (!laCarte(q)) return;
+        if (const int c = vh::appel<int>(jeu::GET_OBJECT_TINT_INDEX, q.carte); c > 0) p.teinte = c, q.teinteA = 0;
+    }
+    void teindre(Acteur& a, int teinte) {
         // Peint avant d'être dessiné, il reprend la première couleur : on y revient tant qu'il ne l'a pas gardée.
-        if (!q.teinte && !(a.teint == a.e)) return;
-        if (vh::appel<int>(jeu::GET_OBJECT_TINT_INDEX, a.e) != q.teinte) a.teint = a.e, vh::appel(jeu::SET_OBJECT_TINT_INDEX, a.e, q.teinte);
+        if (!teinte && !(a.teint == a.e)) return;
+        if (vh::appel<int>(jeu::GET_OBJECT_TINT_INDEX, a.e) != teinte) a.teint = a.e, vh::appel(jeu::SET_OBJECT_TINT_INDEX, a.e, teinte);
     }
     /// Un modèle sur quelques-uns (un poteau, pas le panneau d'à côté) naît sans physique quand c'est ViceCut qui le crée, donc sans squelette : sa copie ne
     /// peut ni plier ni tomber. L'objet du jeu, lui, en a un : il joue son propre rôle, et la copie reste cachée. Sauf si le jeu en a déjà détaché un morceau.
