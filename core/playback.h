@@ -4843,19 +4843,29 @@ struct Lecteur {
         const auto l = std::exchange(suivies, {});
         for (auto i = l.rbegin(); i != l.rend(); ++i) {  // la dernière d'abord
             const Entite v = *i;
-            if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v) || vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) || vh::appel<Entite>(jeu::GET_PED_IN_VEHICLE_SEAT, v, -1) || squelette::sansCorps(v)) continue;
+            const auto convient = [&] { return vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v) && !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) && !vh::appel<Entite>(jeu::GET_PED_IN_VEHICLE_SEAT, v, -1) && !squelette::sansCorps(v); };
+            const auto passer = [&](float temps) {
+                laisserTireurs();
+                for (uint64_t f : {jeu::SET_PED_DENSITY, jeu::SET_SCENARIO_PED_DENSITY, jeu::SET_AMBIENT_PED_DENSITY, jeu::SET_PARKED_VEHICLE_DENSITY, jeu::SET_RANDOM_VEHICLE_DENSITY, jeu::SET_VEHICLE_DENSITY}) vh::appel(f, 0.0f);
+                vh::appel(jeu::SET_TIME_SCALE, temps), vh::scriptWait(0);
+            };
+            if (!convient()) continue;
+            cadence::mener(-1);
+            const bool figee_ = trace::g_abonne > 0 && GetTickCount64() - trace::g_vuA < 500 && figee::garder([&] {
+                for (const auto& x : allumees) lampe::poser(x);  // le jeu les oublie à chaque image : celle que l'on garde doit les avoir
+                passer(0.001f);
+            });
+            if (!convient()) continue;  // le temps que l'image soit prise
             vh::appel(jeu::FREEZE_ENTITY_POSITION, v, true), vh::appel(jeu::SET_PED_INTO_VEHICLE, moi, v, -1);  // lâchée, le jeu l'a dégelée
             if (const auto x = parEntite.find(cle(v)); x != parEntite.end()) acteurs[size_t(x->second)].gele = true;  // pour que la fermeture la dégèle
-            squelette::oublier(), tole::oublier(), cadence::mener(-1);
+            squelette::oublier(), tole::oublier();
             const ULONGLONG t = GetTickCount64();
             bool tenue = false, vu = false;
             while (!(tenue = vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v)) && GetTickCount64() - t < (g_arret && *g_arret ? 300u : 1500u) && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v)) {
-                laisserTireurs();
-                for (uint64_t f : {jeu::SET_PED_DENSITY, jeu::SET_SCENARIO_PED_DENSITY, jeu::SET_AMBIENT_PED_DENSITY, jeu::SET_PARKED_VEHICLE_DENSITY, jeu::SET_RANDOM_VEHICLE_DENSITY, jeu::SET_VEHICLE_DENSITY}) vh::appel(f, 0.0f);
-                vh::appel(jeu::SET_TIME_SCALE, 1.0f), vh::scriptWait(0);  // le temps arrêté, ce script peut dormir
+                passer(1);  // le temps arrêté, ce script peut dormir
                 vu |= vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, moi);
             }
-            if (journal) journal(std::wstring(L"voiture du joueur lâchée par le jeu pendant le clip : ") + (tenue ? L"retenue de nouveau en " : L"pas reprise en ") + std::to_wstring(GetTickCount64() - t) + L" ms, joueur " + (vu ? L"visible" : L"caché") + L", sa voiture " + (vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, v) ? L"visible" : L"cachée"));
+            if (journal) journal(std::wstring(L"voiture du joueur lâchée par le jeu pendant le clip : ") + (tenue ? L"retenue de nouveau en " : L"pas reprise en ") + std::to_wstring(GetTickCount64() - t) + L" ms, joueur " + (vu ? L"visible" : L"caché") + L", sa voiture " + (vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, v) ? L"visible" : L"cachée") + (figee_ ? L", dernière image gardée à l'écran" : L", écran pas gardé"));
             return moi;
         }
         return {};
@@ -11709,7 +11719,7 @@ struct Lecteur {
                                    : std::wstring()));
         if (journal && serreAuPlus < 1 << 20)
             journal(L"places de script : " + std::to_wstring(std::min(serreAuPlus, g_auPlusJuste)) + L" libres au plus juste ; " + quiEnPrend + L" ; " + std::to_wstring(g_prises) + L" prises au jeu, " + std::to_wstring(g_freinees.size()) + L" remises à plus tard");
-        g_places.fermer();
+        g_places.fermer(), figee::rendre();
         if (annoncer && !P->tournage) annoncer("lecture 0 " + std::to_string(P->numero));
     }
 };
@@ -12056,8 +12066,10 @@ inline void rendre() {
         rendreSansGarde();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+    figee::rendre();
 }
 inline void tenir(bool ouvert) {
+    figee::tic();
     if (enPanne) {
         if (g_l) rendre();  // la faute était dans une image : c'est au script de tout remettre
         laisserTireursEnPanne();
