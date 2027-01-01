@@ -9,6 +9,7 @@
 // recommence, ou on renonce si rien ne tourne.
 #pragma once
 #include "vicehook.h"
+#include "breakage.h"
 
 #include <atomic>
 #include <string>
@@ -40,6 +41,7 @@ struct Sujet {
     double a = 0, reste = 0;  // et combien de temps jusqu'à la fin du clip
     double (*instant)() = nullptr;                                 // où en est le clip
     bool (*garde)(const Entite&, int genre, bool carte) = nullptr;  // cette entité est-elle à la piste (CARTE : un objet du décor qui vient de bouger)
+    bris::Masque (*casse)(uint64_t identifiant) = nullptr;          // ce que le clip a déjà cassé dans cet objet de la carte
 };
 inline Sujet sujet;                       // fil du script
 inline std::atomic<bool> jeter{false};    // la piste en cours est ratée : rien n'en reste

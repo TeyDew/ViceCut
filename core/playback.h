@@ -27,6 +27,7 @@
 #include "cameras.h"
 #include "falling_snow.h"
 #include "bushes.h"
+#include "breakage.h"
 #include "doors.h"
 #include "wind.h"
 #include "plants.h"
@@ -422,6 +423,10 @@ struct Prise {
         if (it == buissons.end()) buissons.push_back({{p[0], p[1], p[2]}, {}}), it = buissons.end() - 1;
         it->etats.push_back({t, reste});
     }
+    std::unordered_map<uint64_t, bris::Etats> bris;             // ce qui a cassé sur place dans un objet de la carte (breakage.h)
+    struct Dit { uint64_t identifiant; float p[3], deja; };     // DEJA : quand la prise l'a vu pour la première fois, déjà cassé
+    std::vector<Dit> brisDits;                                  // pendant la lecture du fichier : où est chacun
+    bool avecBris = false;
     struct Rameau { float p[3]; std::vector<std::pair<float, uint32_t>> poses; };  // les branches d'une plante que l'on écarte : l'instant, et où dans O
     std::vector<Rameau> rameaux;
     void plier(const float* p, float t, uint32_t ou) {
@@ -1659,6 +1664,36 @@ inline void parfaire(Prise& P) {
         if (!v.empty()) p.piecesPretees = true, p.pieces = v[p.id % v.size()]->pieces, p.version = v[p.id % v.size()]->version;
     }
 }
+/// Un objet qui casse est vu cassé un peu après le coup : il l'est à l'instant de la balle qui l'a touché. De loin, seulement quand on s'en approche.
+inline void dater(Prise& P) {
+    for (const Prise::Dit& d : P.brisDits)
+        for (bris::Etat& x : P.bris[d.identifiant]) {
+            if (x.t < 0 && d.deja > 0) for (const auto& [t, b] : P.tirs) if (t <= d.deja && bris::pres(d.p, b.impact)) x.t = t;
+            if (x.t < 0) continue;
+            auto q = std::upper_bound(P.tirs.begin(), P.tirs.end(), x.t, [](float t, const auto& b) { return t < b.first; });
+            while (q != P.tirs.begin() && (--q)->first > x.t - bris::RETARD)
+                if (bris::pres(d.p, q->second.impact)) { x.t = q->first; break; }
+        }
+    P.brisDits.clear();
+}
+/// Un objet de la carte qu'un script a désigné est suivi comme les autres, même si rien ne le touche. Sa copie le remplaçait dès le début, et ne cassait jamais :
+/// quand c'est un objet que l'on casse sur place, on garde l'original. TOUS : pour filmer une piste, où le joueur peut en casser d'autres.
+constexpr float JAMAIS = 1e9f;
+inline void laisserEnPlace(Prise& P, bool tous = false) {
+    const auto loin = [&](const Racine& q, float t) {  // la prise l'a perdu de vue en s'éloignant, il n'a pas disparu
+        auto c = std::upper_bound(P.cams.begin(), P.cams.end(), t, [](float x, const Camera& y) { return x < y.t; });
+        return c != P.cams.begin() && decor::carre((c - 1)->p, q.p) > 200 * 200;
+    };
+    for (Racine& q : P.racines) {
+        if (!q.identifiant || q.piste < 0 || q.exacte || q.eclatee || q.tete >= 0 || q.hote >= 0 || !q.reprises.empty()) continue;
+        const Piste& p = P.pistes[size_t(q.piste)];
+        if (p.genre != prise::Objet || p.ecartee || p.porteur >= 0 || p.cles.empty() || (p.fin < P.duree && !loin(q, p.fin)) || !p.poses.empty() || !p.arraches.empty()) continue;
+        const size_t n = std::min(p.ajoutees, p.cles.size() - 1);  // les clés ajoutées n'ont pas l'angle écrit de la même façon
+        const Cle& a = p.cles[n];
+        if (!std::all_of(p.cles.begin() + std::ptrdiff_t(n), p.cles.end(), [&](const Cle& c) { return decor::carre(c.p, q.p) < 0.02f * 0.02f && std::fabs(c.r[0] - a.r[0]) + std::fabs(c.r[1] - a.r[1]) + std::fabs(c.r[2] - a.r[2]) < 0.01f; })) continue;
+        if (tous || P.bris.count(q.identifiant) || (!P.avecBris && std::any_of(P.tirs.begin(), P.tirs.end(), [&](const auto& b) { return bris::pres(q.p, b.second.impact); }))) q.t = JAMAIS;
+    }
+}
 inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::string& nom, std::string& raison) {
     auto P = std::make_unique<Prise>();
     P->nom = nom;
@@ -1990,6 +2025,12 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
         case prise::Buisson:
             if (buissons::Bloc b; prendre(d, n, k, b) && std::isfinite(b.p[0] + b.p[1] + b.p[2] + b.reste)) P->avecBuissons = true, P->abimer(b.p, t, std::clamp(b.reste, 0.f, 1.f));
             break;
+        case prise::Bris:
+            if (bris::Bloc b; prendre(d, n, k, b) && std::isfinite(b.p[0] + b.p[1] + b.p[2] + b.depuis)) {
+                P->avecBris = true;
+                if (b.identifiant) P->bris[b.identifiant].push_back({b.deja ? -1.f : std::max(0.f, t - std::clamp(b.depuis, 0.f, 1.f)), b.parties}), P->brisDits.push_back({b.identifiant, {b.p[0], b.p[1], b.p[2]}, b.deja ? t : -1});
+            }
+            break;
         case prise::Efface:
             if (prendre(d, n, k, id))
                 if (Piste* p = piste(id)) p->rayures.push_back({t, 0, true});
@@ -2113,9 +2154,17 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
     if (eclairs && journal) journal(std::to_wstring(eclairs) + L" poses de voitures remises à plat par un choc, ôtées");
     if (const auto [n, m] = ejecter(*P); (n || m) && journal) journal(std::to_wstring(n) + L" douilles et " + std::to_wstring(m) + L" flammes de canon posées : la prise ne les avait pas");
     provenances(*P);
+    dater(*P), laisserEnPlace(*P);
     return P;
 }
 
+/// D'une piste ajoutée, ce qui était déjà cassé quand elle commence vient du clip ou de la rue : elle ne dit que ce qui casse ensuite.
+inline void sansLeDeja(bris::Etats& l) {
+    bris::Masque deja;
+    for (const bris::Etat& x : l) if (x.t < 0) deja = deja | x.m;
+    for (bris::Etat& x : l) x.m = x.m.sans(deja);
+    std::erase_if(l, [](const bris::Etat& x) { return x.t < 0; });
+}
 /// Ses entités et ses tenues ne sont plus celles du jeu.
 inline void sansLeJeu(Prise& x) {
     for (Piste& p : x.pistes) { p.e = {}, p.tenue = 0; for (auto& f : p.formes) for (auto& q : f) q.adresse = 0; }
@@ -2131,6 +2180,14 @@ inline void rogner(Prise& Q, float de, float fin) {
     std::erase_if(Q.impacts, [&](const auto& x) { return !dedans(x.t); });
     for (Prise::Buisson& b : Q.buissons) std::erase_if(b.etats, [&](const auto& x) { return !dedans(x.first); });
     std::erase_if(Q.buissons, [](const Prise::Buisson& b) { return b.etats.empty(); });
+    for (auto& [k, l] : Q.bris) {
+        sansLeDeja(l);
+        bris::Masque coupe;
+        for (const bris::Etat& x : l) if (x.t < de) coupe = x.m;
+        for (bris::Etat& x : l) x.m = x.m.sans(coupe);
+        std::erase_if(l, [&](const bris::Etat& x) { return !dedans(x.t); });
+    }
+    std::erase_if(Q.bris, [](const auto& x) { return x.second.empty(); });
     for (Prise::Rameau& b : Q.rameaux) std::erase_if(b.poses, [&](const auto& x) { return !dedans(x.first); });
     std::erase_if(Q.rameaux, [](const Prise::Rameau& b) { return b.poses.empty(); });
     size_t n = 0;
@@ -2218,6 +2275,13 @@ inline void fusionner(Prise& P, Prise& Q, float a, int n) {
     }
     for (const Prise::Buisson& b : Q.buissons) for (const auto& [t, reste] : b.etats) P.abimer(b.p, t + a, reste);
     for (Prise::Buisson& b : P.buissons) std::stable_sort(b.etats.begin(), b.etats.end(), [](auto& x, auto& y) { return x.first < y.first; });
+    for (auto& [k, l] : Q.bris) {
+        sansLeDeja(l);
+        if (l.empty()) continue;
+        bris::Etats& m = P.bris[k];
+        for (const bris::Etat& x : l) m.push_back({x.t + a, x.m, n});
+        std::stable_sort(m.begin(), m.end(), [](const bris::Etat& x, const bris::Etat& y) { return x.t < y.t; });
+    }
     for (const Prise::Rameau& b : Q.rameaux) for (const auto& [t, o] : b.poses) P.plier(b.p, t + a, o + ou);
     for (Prise::Rameau& b : P.rameaux) std::stable_sort(b.poses.begin(), b.poses.end(), [](auto& x, auto& y) { return x.first < y.first; });
     for (const auto& x : Q.impacts) P.impacts.push_back({x.t + a, x.id ? x.id + id : 0, x.ou + ou, n});
@@ -2363,7 +2427,7 @@ inline std::unique_ptr<Prise> chargerAvec(const std::wstring& dossier, const std
         else if (pas.empty()) pas = "autre version";
         if (!pas.empty() && journal) journal(L"piste " + std::wstring(x.nom.begin(), x.nom.end()) + L" laissée de côté");
     }
-    if (P && n) jumeler(*P);
+    if (P && n) laisserEnPlace(*P, true), jumeler(*P);  // comme pendant le tournage : sinon ce que le joueur y a renversé resterait debout
     return P;
 }
 
@@ -2837,7 +2901,7 @@ inline void ordre(const std::string& l) {
             auto p = chargerAvec(prise::dossier, a, ajouts, raison);
             if (n != tour) return;
             if (tournage && p && p->version < 7) p.reset(), raison = "ce clip est trop ancien pour recevoir une piste";
-            if (tournage && p) p->tournage = true, p->de = float(depart), p->jusqua = fin > depart ? float(fin) : p->duree, p->voiture = voiture;
+            if (tournage && p) laisserEnPlace(*p, true), p->tournage = true, p->de = float(depart), p->jusqua = fin > depart ? float(fin) : p->duree, p->voiture = voiture;
             if (tournage && !p) couche::phase = couche::Rien;
             if (p) p->numero = numero;
             std::lock_guard<std::mutex> g(ordres.verrou);
@@ -7331,6 +7395,7 @@ struct Lecteur {
     }
     static double instantDuClip();
     static bool gardeDuClip(const Entite& e, int g, bool carte);
+    static bris::Masque casseDuClip(uint64_t identifiant);
     /// Mène la piste d'un bout à l'autre, à chaque passage du script.
     /// L'éditeur vient de rejouer une piste avec le vrai joueur, et le lâche pour la suivante : ses vêtements reviennent pièce par pièce, et il se rassoit
     /// dans sa voiture. Sans clip ouvert cela se finissait tout seul ; ici, non : il restait invisible et sans volant.
@@ -7387,7 +7452,7 @@ struct Lecteur {
             if (f == couche::Compte && (frappe || maintenu)) return changerPhase(couche::Prepare);
             if (const int n = int((decompteA - std::min(decompteA, m) + 999) / 1000); n && n != compte) compte = n, direCouche("compte " + std::to_string(n));
             if (m < decompteA) return;
-            couche::sujet = {P->nom, double(t), double(std::min(P->jusqua, P->duree)) - double(t), &instantDuClip, &gardeDuClip}, couche::jeter = false;
+            couche::sujet = {P->nom, double(t), double(std::min(P->jusqua, P->duree)) - double(t), &instantDuClip, &gardeDuClip, &casseDuClip}, couche::jeter = false;
             couche::phase = couche::Tourne, prise::demande = true, decompteA = m, voiture0 = v;
             if (v) quitterLesAutres(v);  // essayées pendant la préparation, ou celle du clip d'où il descend
             return;
@@ -7859,6 +7924,78 @@ struct Lecteur {
             ++it;
         }
     }
+    // ---- ce qui casse sur place dans un objet de la carte (breakage.h)
+    struct Casse { Entite x; uint8_t* e; bris::Tenue t; bool laisse = false; };
+    std::unordered_map<uint64_t, Casse> cassees;
+    struct AVoir { decor::Vu v; bris::Masque vu; };
+    std::vector<AVoir> aVoirCasses;
+    std::vector<decor::Vu> morceauxLa;  // à l'ouverture, les morceaux par terre
+    /// Un objet que le clip bouscule : jusqu'au choc, tant que c'est bien l'original que l'on voit.
+    bool enPlace(const decor::Vu& v) const {
+        const auto it = parIdentifiant.find(v.identifiant);
+        if (it == parIdentifiant.end()) return true;
+        const Racine& q = P->racines[size_t(it->second)];
+        // Ses os ont plié : réparé, il les garde mais se dessine entier (fragments.h), et on le verrait debout après le choc.
+        const auto plie = [&](const Racine& r) { return r.piste >= 0 && !P->pistes[size_t(r.piste)].poses.empty(); };
+        for (int i = it->second, k = 0; i >= 0 && k < 64; k++) {
+            const Racine& r = P->racines[size_t(i)];
+            if (tv >= choc(r) || plie(r) || std::any_of(r.reprises.begin(), r.reprises.end(), [&](int x) { return plie(P->racines[size_t(x)]); })) return false;
+            if ((i = r.suivante) == it->second) break;
+        }
+        return !q.cachee && !q.prise && q.joue < 0 && (q.t >= JAMAIS || (q.e == v.e ? !q.pied : P->bris.count(v.identifiant) != 0));
+    }
+    void regarderCasse(const decor::Vu& v, float d, bool premier) {
+        if (!premier && d > bris::LOIN * bris::LOIN) return;
+        if (bris::Masque k; bris::lire(v.e, k) && (k || P->bris.count(v.identifiant) || cassees.count(v.identifiant)) && enPlace(v)) aVoirCasses.push_back({v, k});
+    }
+    /// Il est entamé, mais seulement de ce que le clip y casse : ce n'est pas un pied, c'est encore lui que l'on voit.
+    /// Ce que le joueur casse en filmant compte aussi, mais d'un poteau qui tombe plus tard dans le clip, c'est qu'il l'a pris avant lui.
+    bool casseConnue(uint64_t identifiant, float t) const {
+        const auto c = cassees.find(identifiant);
+        return c != cassees.end() && !c->second.laisse && (c->second.t.siens ? t >= JAMAIS : P->avecBris || !c->second.t.appris.empty());
+    }
+    static bool tient(const Casse& c) { return c.x && (!place::g_resoudre || place::g_resoudre(&c.x) == c.e); }
+    void briser(bool premier) {
+        static const bris::Etats aucun;
+        const int libres = aVoirCasses.empty() ? -1 : listes::numerosLibres();
+        for (const auto& [v, vu] : aVoirCasses) {
+            if (libres >= 0 && libres < NUMEROS && !cassees.count(v.identifiant)) continue;
+            auto [it, neuf] = cassees.try_emplace(v.identifiant);
+            Casse& c = it->second;
+            const auto l = P->bris.find(v.identifiant);
+            if (neuf || c.e != v.e || !tient(c)) {  // ou le jeu a rechargé son coin : il l'a remis entier
+                bris::Etats appris = std::move(c.t.appris);
+                c = {decor::numero(v.e), v.e}, c.t.appris = std::move(appris);
+                if (!c.x) { cassees.erase(it); continue; }
+                for (const auto& [t, b] : P->tirs) if (bris::pres(v.p, b.impact)) c.t.coups.push_back(t);
+                // Il était tombé avant que le clip ne s'ouvre, et son morceau est encore là : deduire() s'en charge.
+                c.laisse = premier && l == P->bris.end() && v.entame && std::any_of(morceauxLa.begin(), morceauxLa.end(), [&](const decor::Vu& x) { return x.modele == v.modele && decor::carre(x.p, v.p) < 12 * 12; });
+            }
+            if (c.laisse) continue;
+            const bris::Geste g = c.t.suivre(l == P->bris.end() ? aucun : l->second, vu, {tv, tics, P->avecBris, avance(), c.t.su && bond(tv - c.t.tv), P->tournage, premier});
+            if (g == bris::Reparer) bris::reparer(c.x), bris::casser(c.x, v.e, c.t.remis), battantsVus.erase(v.e);
+            else if (g == bris::Casser) bris::casser(c.x, v.e, c.t.voulu.sans(vu));
+        }
+        aVoirCasses.clear(), morceauxLa.clear();
+    }
+    /// Ce que le clip a cassé lui-même à cet instant dans cet objet : une piste qui s'y ajoute n'a pas à le redire.
+    bris::Masque casseParLeClip(uint64_t identifiant) const {
+        bris::Masque r;
+        if (const auto l = P->bris.find(identifiant); l != P->bris.end()) r = bris::aLinstant(l->second, tv);
+        if (const auto c = cassees.find(identifiant); c != cassees.end()) r = r | bris::aLinstant(c->second.t.appris, tv);
+        return r;
+    }
+    void rendreCassees() {
+        for (auto& [k, c] : cassees) {
+            decor::Vu v{};
+            bris::Masque ici;
+            const auto r = parIdentifiant.find(k);
+            if (c.laisse || (r != parIdentifiant.end() && P->racines[size_t(r->second)].t < JAMAIS) || !decor::voir(c.e, v) || v.identifiant != k || !tient(c) || !bris::lire(c.e, ici) || ici == c.t.avant) continue;
+            if (ici.sans(c.t.avant)) bris::reparer(c.x), ici = {};
+            bris::casser(c.x, c.e, c.t.avant.sans(ici));
+        }
+        cassees.clear();
+    }
     // ---- les portes que la prise n'a pas vues s'ouvrir (doors.h)
     struct Battant { Entite x; uint64_t identifiant; std::vector<squelette::Os> avant, repos; portes::Course course; bool tenue = false, pose = false; };  // comme on l'a trouvée ; comme le clip la veut
     std::unordered_map<uint8_t*, Battant> battants;
@@ -7976,7 +8113,9 @@ struct Lecteur {
         }
         decor::parcourir([&](const decor::Vu& v) {
             if (v.endormi) return;
+            if (premier && !v.identifiant && v.peut) morceauxLa.push_back(v);
             if (v.identifiant) {
+                regarderCasse(v, decor::carre(v.p, c), premier);
                 if (v.peut && decor::carre(v.p, c) < 60 * 60)
                     if (const auto it = battantsVus.find(v.e); it == battantsVus.end() || it->second.identifiant != v.identifiant || m > it->second.revoir) aVoirBattants.push_back(v);
                 if (const auto [b, z] = parBagage.equal_range(v.identifiant); b != z && std::none_of(b, z, [&](const auto& x) { return P->bagages[size_t(x.second)].e == v.e; })) aVoirBagages.push_back(v.e);
@@ -8002,7 +8141,7 @@ struct Lecteur {
             const bool venu = P->version >= 7 && it->second > 1;
             if (!neuf && it->second && m - it->second > (venu ? 1200u : 3000u)) it->second = 0, neufs.push_back({v.e, venu ? -2 : -1});
         }, premier ? 0 : morceau++ % PARTS, premier ? 1 : PARTS);
-        verdir(), deviner(), tenirFixes();
+        verdir(), briser(premier), deviner(), tenirFixes();
         for (auto [e, r_] : neufs) {
             const Entite x = decor::numero(e);
             const auto dit = [&](int k) { if (r_ >= 0) P->racines[size_t(r_)].refus = k; return true; };
@@ -8051,7 +8190,7 @@ struct Lecteur {
             if (p) noterTeinte(q, *p);
             const bool plie = p && !p->poses.empty() && !droit(*p, v.e);
             q.debout = !plie && decor::carre(v.p, q.p) < 0.1f * 0.1f;  // sinon quelqu'un l'a bousculé depuis : le nôtre le remplace d'un bout à l'autre
-            q.pied = v.entame && (!p || p->poses.empty());  // le pied reste : notre objet, entier, se pose dessus jusqu'au choc
+            q.pied = v.entame && (!p || p->poses.empty()) && !casseConnue(q.identifiant, f.t);  // le pied reste : notre objet, entier, se pose dessus jusqu'au choc
             if (P->tournage && !q.prise) {  // il le touche avant que le clip ne le fasse : celui du clip s'efface, le vrai tombe
                 if (q.debout && !q.pied) q.entiere = true;
                 else if (q.entiere && w >= 0 && tv < choc(f)) {
@@ -11759,7 +11898,7 @@ struct Lecteur {
         rendreEtuis();
         for (Entite e : empruntes) if (vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) vh::appel(vh::appel<bool>(jeu::IS_MODEL_A_VEHICLE, vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, e)) ? jeu::SET_VEHICLE_AS_NO_LONGER_NEEDED : jeu::SET_PED_AS_NO_LONGER_NEEDED, &e);
         empruntes.clear();
-        rendreVertes(), fermerPortes(), rendreFixes();
+        rendreVertes(), rendreCassees(), fermerPortes(), rendreFixes();
         for (Racine& q : P->racines) {
             if (q.arretee && laCarte(q)) arreter(q, false);
             if (q.cachee && laCarte(q)) vh::appel(jeu::SET_ENTITY_VISIBLE, q.carte, true), remontres.insert(cle(q.carte));
@@ -11815,6 +11954,7 @@ struct Lecteur {
 inline Lecteur* g_l;
 inline double Lecteur::instantDuClip() { return g_l ? double(g_l->t) + double(g_l->du) : 0; }  // le temps qui a passé pour de vrai : le clip avance à pas réguliers (regulier), pas le jeu
 inline bool Lecteur::gardeDuClip(const Entite& e, int g, bool carte) { return g_l && g_l->aLaPiste(e, g, carte); }
+inline bris::Masque Lecteur::casseDuClip(uint64_t identifiant) { return g_l ? g_l->casseParLeClip(identifiant) : bris::Masque{}; }
 
 /// Rasseoir le joueur là où il était. Si la prise se passait loin, le jeu a effacé sa voiture entre-temps et la recrée au
 /// retour : ce n'est plus la même pour lui, on la retrouve à son modèle et à sa place. On insiste jusqu'à ce que le joueur y

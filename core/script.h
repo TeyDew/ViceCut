@@ -986,6 +986,29 @@ inline std::string executer(const std::string& l) {
         for (auto [n, k] : tailles) t += format(" %dx%d", k, n);
         return format("%zu objets, %d avec squelette, %d os, %.3f ms ; tailles", l.size(), avec, os, double(b_.QuadPart - a_.QuadPart) * 1000 / double(f_.QuadPart)) + t + r;
     }
+    if (o == "bris") {  // bris [<rayon>] : les objets de la carte à qui il manque une partie, et ceux dont le clip dit qu'ils cassent (breakage.h)
+        float rayon = 60;
+        s >> rayon;
+        const Vec ici = vh::appel<Vec>(jeu::GET_ENTITY_COORDS, moi(), false);
+        const float c[3]{ici.x, ici.y, ici.z};
+        const lecture::Prise* lit = lecture::g_l ? lecture::g_l->P.get() : nullptr;
+        LARGE_INTEGER a_, b_, f_;
+        QueryPerformanceFrequency(&f_), QueryPerformanceCounter(&a_);
+        int vus = 0;
+        std::string r;
+        decor::parcourir([&](const decor::Vu& v) {
+            bris::Masque k;
+            if (!v.identifiant || v.endormi || decor::carre(v.p, c) > rayon * rayon || !bris::lire(v.e, k)) return;
+            vus++;
+            const auto it = lit ? lit->bris.find(v.identifiant) : decltype(lit->bris.end()){};
+            const bool dit = lit && it != lit->bris.end();
+            if (!k && !dit) return;
+            r += format(" | @%llx id %016llx %.2f %.2f %.2f, manque %llx %llx", reinterpret_cast<unsigned long long>(v.e), v.identifiant, double(v.p[0]), double(v.p[1]), double(v.p[2]), k.m[1], k.m[0]);
+            if (dit) for (const bris::Etat& x : it->second) r += format(", %.2f s %llx %llx", double(x.t), x.m.m[1], x.m.m[0]);
+        });
+        QueryPerformanceCounter(&b_);
+        return format("%d peuvent casser, %.3f ms, %ld réparés, %ld cassés", vus, double(b_.QuadPart - a_.QuadPart) * 1000 / double(f_.QuadPart), bris::g_repares, bris::g_casses) + r;
+    }
     if (o == "os") {  // os <a> <b> : les os d'un véhicule qui manquent, sont réduits, ou dont la tôle est partie
         Entite e{};
         if (!(s >> e.a >> e.b)) return "os <a> <b>";

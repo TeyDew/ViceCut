@@ -31,6 +31,7 @@
 #include "appearance.h"
 #include "added_track.h"
 #include "bushes.h"
+#include "breakage.h"
 #include "doors.h"
 #include "wind.h"
 #include "props.h"
@@ -77,7 +78,7 @@
 #include <vector>
 
 namespace prise {
-enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46, Aspect = 47, Teinte = 48, Graine = 49 };
+enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46, Aspect = 47, Teinte = 48, Graine = 49, Bris = 50 };
 /// Un bloc Allure : le numéro du personnage, ce que c'est, puis les données (appearance.h).
 enum : uint8_t { AllurePieces = 0, AllureCrasse = 1, AllureTaches = 2, AllureCorps = 3, AllureNom = 4 };
 enum Genre : uint8_t { Ped = 0, Voiture = 1, Objet = 2 };
@@ -489,6 +490,7 @@ struct Enregistreur {
         } else if (!chercher) casses.clear();
         decor::parcourir([&](const decor::Vu& v) {
             const float d = decor::carre(v.p, c);
+            if (bris::Masque k; v.identifiant && !v.endormi && d < bris::LOIN * bris::LOIN && bris::lire(v.e, k)) direBris(v, k);
             if (d > (v.peut || v.endormi ? 60 * 60 : 25 * 25)) return;
             if (v.peut && buissons::debout(v) && fiches.dit(v) != 0) aVoirVertes.push_back(v);
             auto it = connus.find(v.e);
@@ -534,7 +536,31 @@ struct Enregistreur {
             }
         }
     }
-    int disparus = 0, enracines = 0, portesDites = 0;
+    int disparus = 0, enracines = 0, portesDites = 0, brisDits = 0;
+    std::unordered_map<uint64_t, bris::Masque> brises;  // ceux qui peuvent casser, et ce qui leur manque
+    struct Doute { bris::Masque vues; ULONGLONG quand = 0; };
+    std::unordered_map<uint64_t, Doute> doutes;
+    void direBris(const decor::Vu& v, bris::Masque k) {
+        const ULONGLONG m = GetTickCount64();
+        ULONGLONG depuis = m;
+        if (!k) doutes.erase(v.identifiant);
+        if (k && couche_.casse) {
+            const auto d = brises.find(v.identifiant);
+            const bris::Masque note = d == brises.end() ? bris::Masque{} : d->second;
+            k = k.sans(couche_.casse(v.identifiant).sans(note));
+            if (d != brises.end()) {  // le lecteur ne sait qu'au passage suivant que c'était une balle du clip
+                Doute& q = doutes[v.identifiant];
+                const bris::Masque plus = k.sans(note);
+                k = k.sans(plus.sans(q.vues));
+                if (k.sans(note)) depuis = q.quand;
+                q = {plus, m};
+            }
+        }
+        const auto [it, neuf] = brises.try_emplace(v.identifiant, k);
+        if (neuf ? !k : it->second == k) return;
+        it->second = k;
+        bloc(Bris, bris::Bloc{v.identifiant, {v.p[0], v.p[1], v.p[2]}, k, neuf, float(m - depuis) / 1000}), brisDits++;
+    }
     /// Une porte : la prise dit comment elle était, ouverte ou fermée. Ce qui la fait bouger ensuite, ses os le disent (regarderPlier).
     void direPorte(Connu& k, const decor::Vu& v) {
         if (k.vuePorte || !v.identifiant || !v.peut || v.endormi || couche_.garde) return;
@@ -1261,6 +1287,7 @@ struct Enregistreur {
         tole::pret();
         lireMonde(true);
         balayer(lieu);
+        bloc(Bris, bris::Bloc{});
         decors(lieu, true);
         situer(lieu, true);
         f.ajouter(lot);
