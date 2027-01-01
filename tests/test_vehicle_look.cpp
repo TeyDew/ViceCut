@@ -56,6 +56,21 @@ int main(int argc, char** argv) {
         }
         verifier(tous == 0x10000 / 37 + 1, "aller et retour, pour toute graine");
         verifier(graine::de("JN0  52C") == graine::de("JN0  52C") && graine::de("JN0  52C") != graine::de("OS6  43J"), "une autre plaque : une graine à elle, toujours la même");
+        int redites = 0, essais = 0;
+        for (const char* forme : {"AA0  00A", "AAA 0000", "AA0A000A", " AA 000 "})
+            for (uint32_t g = 0; g < 0x10000; g += 1009) {
+                graine::Tirage t{uint16_t(g)};
+                char p[9] = "";
+                for (int i = 0; i < 8; i++) {
+                    const uint32_t x = t.tirer();
+                    p[i] = forme[i] == ' ' ? ' ' : forme[i] == '0' ? char('0' + x % 10) : char('A' + x % (!i && forme[3] == ' ' && forme[4] == ' ' ? 9 : 26));
+                }
+                if (p[0] == 'W') p[0] = 'X';
+                const int r = graine::ordinaire(p);
+                essais++, redites += r >= 0 && graine::donne(graine::Tirage{uint16_t(r)}, p);
+            }
+        verifier(redites == essais && graine::ordinaire("EK5  29H") == 7964, "plaque ordinaire : une graine qui la redonne, quelle que soit sa forme");
+        verifier(graine::ordinaire("WA1  23B") < 0 && graine::ordinaire("23708032") < 0 && graine::ordinaire("") < 0 && graine::ordinaire("ab1  23c") < 0, "une plaque que le jeu ne tire pas : aucune graine");
         static uint8_t entite[0x200], code[]{0x80, 0x7F, 0x30, 2, 0x75, 7, 0x0F, 0xB7, 0x9F, 0xF8, 0, 0, 0};
         static int trouves;
         trouves = 0, vh::patternFind = [](const char*, int* n) -> void* { return *n = trouves, trouves ? code : nullptr; };
@@ -68,8 +83,9 @@ int main(int argc, char** argv) {
         const bool pose = graine::poser({}, "23708032");
         memcpy(&lue, entite + 0xF8, 2);
         verifier(pose && lue == graine::de("23708032") && !entite[0xF7] && !entite[0xFA], "la graine est à sa place, et rien d'autre ne bouge");
+        verifier(graine::poser({}, "23708032", 0) && graine::lire({}) == 0 && graine::poser({}, "", 51234) && graine::lire({}) == 51234 && !graine::poser({}, "") && graine::lire({}) == 51234, "celle de la prise passe avant la plaque ; sans l'une ni l'autre, le jeu garde la sienne");
         entite[0x30] = 3;
-        verifier(!graine::poser({}, "23714394"), "pas un véhicule : rien d'écrit");
+        verifier(!graine::poser({}, "23714394") && graine::lire({}) < 0, "pas un véhicule : rien d'écrit, rien de lu");
         place::g_resoudre = nullptr;
         verifier(!graine::poser({}, "23714394"), "entité introuvable : rien d'écrit");
         place::g_resoudre = resoudre, vh::patternFind = nullptr, graine::g_ou = -1;
@@ -99,13 +115,13 @@ int main(int argc, char** argv) {
         };
         const auto ecrite = [](const char* t) { return !memcmp(rendu + 0x508, t, 8) && !rendu[0x507] && !rendu[0x510]; };
         listes::g_essais = 0;
-        for (int i = 0; i < 6; i++) lecture::plaquer({}, "AB1  23C");
+        for (int i = 0; i < 6; i++) lecture::plaquer({}, "AB1  23C", -1);
         verifier(demandes == 6 && !rendu[0x508] && !strcmp(file, "AB1  23C"), "pas encore dessiné : ViceHook garde la demande");
         verifier(!listes::g_plaque, "six copies pas encore dessinées : la lecture des plaques n'est pas abandonnée");
         dessine = true;
-        lecture::plaquer({}, "AB1  23C");
+        lecture::plaquer({}, "AB1  23C", -1);
         verifier(ecrite("AB1  23C"), "sans plaque : ViceHook l'écrit");
-        lecture::plaquer({}, "DE4  56F");
+        lecture::plaquer({}, "DE4  56F", -1);
         verifier(ecrite("DE4  56F"), "déjà une plaque : elle est remplacée");
         const int avant = demandes;
         verifier(listes::replaquer({}, "vice 6") && ecrite("VICE 6  ") && demandes == avant, "texte court, en minuscules : mis comme le jeu l'écrit");
@@ -178,6 +194,7 @@ int main(int argc, char** argv) {
         b.aspect(3, nul, {}), b.aspect(4, vide, {104, 204}), b.aspect(5, vide, {});
         b.aspect(6, vide, {}), b.aspect(6, vide, {106}, 20.f);
         b.aspect(1, vide, {102, 201, 301}, 0.5f), b.aspect(1, vide, {103, 201, 301}, 9.f), b.aspect(1, texte, {103, 201, 301}, 12.f), b.aspect(1, autre, {103, 201, 301}, 15.f);
+        d.clear(), met(d, 1u), met(d, uint16_t(65535)), b.bloc(prise::Graine, d), d.clear(), met(d, 2u), met(d, uint8_t(7)), b.bloc(prise::Graine, d);
         b.o.insert(b.o.end(), {47, 5, 0, 1, 2, 3, 4, 5});  // coupé : ignoré
         for (int i = 1; i <= 30; i++) d.clear(), met(d, double(i)), b.bloc(prise::Image, d);
         d.clear(), met(d, 30.0), b.bloc(prise::Fin, d);
@@ -195,6 +212,7 @@ int main(int argc, char** argv) {
         verifier(!p[2].pieces.empty() && p[2].pieces == Q->pistes[2].pieces && !memcmp(p[2].plaque, Q->pistes[2].plaque, 8) && aspect::lisible(p[2].plaque), "sans pièces : celles d'une pareille, les mêmes à chaque ouverture");
         verifier(p[4].pieces.empty() && aspect::lisible(p[4].plaque), "seule de son modèle : rien d'inventé, sauf sa plaque");
         verifier(p[5].pieces == Pieces{106} && p[5].aspects.empty(), "pièces lues vingt secondes après : depuis le début");
+        verifier(p[0].graine == 65535 && p[1].graine < 0 && p[2].graine < 0, "la graine de la prise, si elle y est entière");
         using L = lecture::Lecteur;
         vh::getVehicleParts = [](Entite, uint32_t* t, int) { std::copy_n(g_vraie.begin(), g_vraie.size(), t); return int(g_vraie.size()); };
         verifier((g_vraie = {101, 202}, !L::repeinte(p[1])) && (g_vraie = {101, 305}, !L::repeinte(p[1])) && (g_vraie = {}, !L::repeinte(p[1])), "l'original toujours pareil, ou qui a perdu ou gagné une pièce, garde son rôle");

@@ -22,10 +22,12 @@
 // l'on bouscule sont suivis, et le bloc Origine dit où ils étaient (props.h ; la 6 l'écrivait trop tard). Les angles sont en radians.
 // Depuis la 1.10.0, les blocs Fumee, Dessin et Trace gardent ce que font les pneus (tires.h) ; une version plus ancienne les saute.
 // Le bloc Aspect redit les pièces et la plaque d'un véhicule, et depuis quand, si elles ont changé après le bloc Pieces (vehicle_look.h).
+// Le bloc Graine suit le bloc Pieces : le nombre d'où le jeu tire la plaque et les autocollants du véhicule (plate_seed.h).
 // Format : 16 octets « REGIEPRISE », u32 version, puis des blocs [u8 type][u16 taille][données], petit-boutiste.
 #pragma once
 #include "axes.h"
 #include "vehicle_version.h"
+#include "plate_seed.h"
 #include "appearance.h"
 #include "added_track.h"
 #include "bushes.h"
@@ -75,7 +77,7 @@
 #include <vector>
 
 namespace prise {
-enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46, Aspect = 47, Teinte = 48 };
+enum Bloc : uint8_t { Image = 1, Apparition = 2, Position = 3, Depart = 4, Vehicule = 5, Personne = 6, Tenue = 7, Monde = 8, Camera = 9, Fin = 10, Pose = 11, Pieces = 12, Tole = 13, Parties = 14, Portes = 15, Origine = 16, Version = 17, Fumee = 18, Dessin = 19, Trace = 20, Rayure = 21, Efface = 22, Salete = 23, Arme = 24, Tir = 25, Allure = 26, Feux = 27, Effet = 28, EffetChange = 29, EffetFini = 30, Morceau = 31, Eclats = 32, Optiques = 33, Usure = 34, Vitrage = 35, Choc = 36, Impact = 37, Buisson = 38, NomsVisage = 39, Visage = 40, Auteur = 41, Porte = 42, Rameau = 43, Vent = 44, Monture = 45, Taille = 46, Aspect = 47, Teinte = 48, Graine = 49 };
 /// Un bloc Allure : le numéro du personnage, ce que c'est, puis les données (appearance.h).
 enum : uint8_t { AllurePieces = 0, AllureCrasse = 1, AllureTaches = 2, AllureCorps = 3, AllureNom = 4 };
 enum Genre : uint8_t { Ped = 0, Voiture = 1, Objet = 2 };
@@ -756,6 +758,10 @@ struct Enregistreur {
         struct { uint32_t id, version; } v{s.id, version::lire(s.e)};
 #pragma pack(pop)
         if (v.version) bloc(Version, v);
+#pragma pack(push, 1)
+        struct { uint32_t id; uint16_t graine; } g{s.id, 0};
+#pragma pack(pop)
+        if (const int x = graine::lire(s.e); x >= 0) g.graine = uint16_t(x), bloc(Graine, g);
     }
     void garderAspect(Suivi& s, double t) {
         uint32_t p[256];

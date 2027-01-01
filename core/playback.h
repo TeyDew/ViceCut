@@ -238,6 +238,7 @@ struct Piste {
     std::vector<uint32_t> pieces;
     uint32_t version = 0;       // taxi ou berline ordinaire (vehicle_version.h) ; 0 : la prise ne le dit pas
     char plaque[16]{};
+    int graine = -1;            // d'où le jeu tire sa plaque et ses autocollants (plate_seed.h) ; -1 : la prise ne le dit pas
     bool plaqueInventee = false, piecesPretees = false;
     std::vector<aspect::Etape> aspects;  // les suivantes, quand elle change en route
     const aspect::Pieces& piecesA(float x) const { const int k = aspect::etape(aspects, x); return k < 0 ? pieces : aspects[size_t(k)].pieces; }
@@ -1836,6 +1837,10 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
             if (uint32_t v = 0; prendre(d, n, k, id) && prendre(d, n, k, v))
                 if (Piste* p = piste(id)) p->version = v;
             break;
+        case prise::Graine:
+            if (uint16_t v = 0; prendre(d, n, k, id) && prendre(d, n, k, v))
+                if (Piste* p = piste(id)) p->graine = v;
+            break;
         case prise::Arme:
             if (uint32_t qui = 0, arme = 0; prendre(d, n, k, id) && prendre(d, n, k, qui) && prendre(d, n, k, arme))
                 if (Piste *o_ = piste(id), *q = piste(qui); !id && q) P->regards |= !std::exchange(q->regarde, true), q->mainsVides.push_back(t), arme && arme != MAINS_NUES ? q->annoncees.push_back({t, arme}) : void();
@@ -2867,7 +2872,7 @@ struct Demande { int session, piste; uint64_t modele; uint8_t genre; Vec p; floa
                  Entite deja{}; bool neuf = false; uint32_t version = 0, arme = 0; bool chargeur = false; bool rangee = false, enScene = false; std::vector<allure::Piece> porte{};
                  std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; bool sansTete = false;
                  uint64_t chez = 0; float canon = 0; std::vector<monture::Piece> monture{};  // une arme : le modèle à qui la donner, le canon et les pièces voulus (voir Piste)
-                 std::vector<allure::Piece> aPart{}; bool plaqueInventee = false; float quand = 0; };  // quand : l'instant de la prise dont il prend l'aspect ; sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
+                 std::vector<allure::Piece> aPart{}; bool plaqueInventee = false; float quand = 0; int graine = -1; };  // quand : l'instant de la prise dont il prend l'aspect ; sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
                  // deja : il est là, à habiller ; neuf : le lecteur ne le connaît pas encore
 struct Livree { int session, piste; Entite e; bool ok; uint64_t modele; uint8_t genre; bool doublure, modeleLa, neuf, complet = false; int manque = 0; bool epave = false; std::vector<allure::Piece> aPart{}; float quand = 0; };  // complet : refusé tout de suite, le script tient déjà trop d'acteurs
 /// Une création demandée à ViceHook. Il attend que le jeu dise « fini », 300 images au plus ; parfois le jeu ne le dit jamais
@@ -3158,8 +3163,8 @@ inline bool monter(const Demande& d, const Entite& q) {
     for (int i = 0; i < 60 && vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, q, 0); i++) if (!passer()) return false;
     return fait;
 }
-inline void plaquer(const Entite& e, const char* texte) {
-    graine::poser(e, texte);
+inline void plaquer(const Entite& e, const char* texte, int gardee) {
+    graine::poser(e, texte, gardee);
     if (!listes::replaquer(e, texte) && vh::vehiclePlateSet) vh::vehiclePlateSet(e, texte);
 }
 inline void habiller(Entite e, const Demande& d) {
@@ -3172,7 +3177,8 @@ inline void habiller(Entite e, const Demande& d) {
         if (d.plaque.empty() || d.plaqueInventee) listes::plaque(d.comme, plaque);
     }
     const std::string texte = aspect::lisible(plaque) ? plaque : d.plaque;
-    if (aspect::lisible(texte.c_str())) plaquer(e, texte.c_str());
+    if (aspect::lisible(texte.c_str())) plaquer(e, texte.c_str(), d.graine);
+    else graine::poser(e, "", d.graine);
     std::erase_if(veut, suspectes::est);
     if (veut.empty() || !vh::getVehicleParts || !vh::addVehiclePart || !vh::removeVehiclePart) return;
     auto a = [&](uint32_t x) { return std::find(veut.begin(), veut.end(), x) != veut.end(); };
@@ -6249,7 +6255,7 @@ struct Lecteur {
                 placeEn(p, p.mort, o, r);
                 if (d2(o, regard) < 200 * 200) {
                     Demande d{session, int(i), acteurs[size_t(qui)].modele, p.genre, loinDuRegard(), r.z, 0};
-                    d.doublure = d.epave = true, d.pieces = p.piecesA(p.mort), d.plaque = p.plaqueA(p.mort), d.plaqueInventee = p.plaqueInventee, d.quand = p.mort, d.version = p.version;
+                    d.doublure = d.epave = true, d.pieces = p.piecesA(p.mort), d.plaque = p.plaqueA(p.mort), d.plaqueInventee = p.plaqueInventee, d.quand = p.mort, d.version = p.version, d.graine = p.graine;
                     if (!acteurs[size_t(qui)].cree) d.comme = p.e;
                     crees[p.genre]++, n++, p.demandeeE = true, p.epaveDe = 0;
                     aFaire.push_back(std::move(d));
@@ -6356,7 +6362,7 @@ struct Lecteur {
             if (!p.veutDoublure || p.doublure >= 0 || p.demandeeD || p.essaisD >= 2 || p.acteur < 0 || acteurs[size_t(p.acteur)].cree) continue;
             Demande d{session, int(i), acteurs[size_t(p.acteur)].modele, p.genre, vec(p.cles.front().p), p.cles.front().r[2], 0};
             d.p.z += 25;  // à l'écart du vrai, le temps de perdre ses chocs
-            d.doublure = true, d.comme = p.e, d.pieces = p.piecesA(t), d.plaque = p.plaqueA(t), d.plaqueInventee = p.plaqueInventee, d.quand = t, d.version = p.version;
+            d.doublure = true, d.comme = p.e, d.pieces = p.piecesA(t), d.plaque = p.plaqueA(t), d.plaqueInventee = p.plaqueInventee, d.quand = t, d.version = p.version, d.graine = p.graine;
             crees[p.genre]++, p.demandeeD = true;
             aFaire.push_back(std::move(d));
         }
@@ -6463,10 +6469,10 @@ struct Lecteur {
                 occupes[size_t(libre)] = 1;
                 if (!habille && q.habits != i) p.nu = habillable(p);
                 if (q.entiere) posesA = -1;
-                if (!habille && p.genre == prise::Voiture && q.habits != i) plaquer(q.e, p.plaqueA(t)), q.habits = i;
+                if (!habille && p.genre == prise::Voiture && q.habits != i) plaquer(q.e, p.plaqueA(t), p.graine), q.habits = i;
                 if (!habille || q.habits == i) { p.acteur = libre; continue; }
                 Demande x{session, i, modele, p.genre, q.p, 0, tenue};
-                x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.deja = q.e, x.arme = arme, x.monture = p.monture, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+                x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.graine = p.graine, x.deja = q.e, x.arme = arme, x.monture = p.monture, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
                 reemplois += p.genre == prise::Voiture;
                 q.loge = true, q.habits = i, p.demandee = true, p.enScene = false, p.nu = !tenue && x.porte.empty() && habillable(p), attendus++, attendusPres += d < PRES * PRES, attendusVus += vu_;
                 aFaire.push_back(std::move(x));
@@ -6493,7 +6499,7 @@ struct Lecteur {
                 x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0 || p.decoiffes > 2;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
-            x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.version = p.version, x.arme = arme, x.chez = p.chez, x.canon = p.canon, x.monture = p.monture, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+            x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.version = p.version, x.graine = p.graine, x.arme = arme, x.chez = p.chez, x.canon = p.canon, x.monture = p.monture, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
             aFaire.push_back(std::move(x));
         }
         chronoTic(45, ed);
@@ -6520,7 +6526,7 @@ struct Lecteur {
         const int joueur_ = proprietaires[size_t(p.acteur)];
         const bool autre = joueur_ >= 0 && joueur_ != i;  // à venir, et un autre rôle la joue en ce moment : elle garde son nom
         if (p.genre == prise::Voiture) {
-            if (p.pieces.empty()) return !autre && (plaquer(a.e, p.plaqueA(t)), a.habits = i, false);  // la prise ne dit rien d'autre de lui
+            if (p.pieces.empty()) return !autre && (plaquer(a.e, p.plaqueA(t), p.graine), a.habits = i, false);  // la prise ne dit rien d'autre de lui
             const bool change = a.aspect >= 0 && size_t(a.aspect) < q.aspects.size();
             if (p.piecesA(t) != (change ? q.aspects[size_t(a.aspect)].pieces : q.pieces) || memcmp(p.plaqueA(t), change ? q.aspects[size_t(a.aspect)].plaque : q.plaque, 8)) return true;
             if (!autre) a.habits = i, a.vetir(aspect::etape(p.aspects, t));  // le double d'un morceau et sa voiture : la même
@@ -6906,7 +6912,7 @@ struct Lecteur {
             if (a.aspect != x) {
                 if (a.aspectMuet && m < a.aspectA) continue;
                 const float de = a.aspect < 0 ? -1e9f : p.aspects[size_t(a.aspect)].t;
-                if (const char* q = p.plaqueA(quand); memcmp(q, p.plaqueA(de), 8)) plaquer(a.e, q);
+                if (const char* q = p.plaqueA(quand); memcmp(q, p.plaqueA(de), 8)) plaquer(a.e, q, p.graine);
                 lus++;
                 if (ajuster(a.e, p.piecesA(quand), &p.piecesA(de)) < 0) { a.aspectMuet++, a.aspectA = m + 300; continue; }
                 a.vetir(x), aspectsChanges++;
@@ -6915,7 +6921,7 @@ struct Lecteur {
             if (m < a.aspectA || a.aspectTotal >= 12) continue;
             lus++;
             // Celle d'une voiture de police ou d'un taxi, le jeu la réécrit d'après sa graine : la reposer ne sert à rien.
-            if (char lue[16]; a.plaqueFois < 3 && !graine::deService(p.plaqueA(quand)) && listes::plaque(a.e, lue) && aspect::lisible(lue) && memcmp(lue, p.plaqueA(quand), 8)) a.plaqueFois++, plaquer(a.e, p.plaqueA(quand));
+            if (char lue[16]; a.plaqueFois < 3 && !graine::deService(p.plaqueA(quand)) && listes::plaque(a.e, lue) && aspect::lisible(lue) && memcmp(lue, p.plaqueA(quand), 8)) a.plaqueFois++, plaquer(a.e, p.plaqueA(quand), p.graine);
             if (!epave && entamee(p)) { a.aspectBon = true, a.aspectA = m + 2000; continue; }
             const int reste = ajuster(a.e, p.piecesA(quand), nullptr, a.aspectFois >= 2);
             if (!reste) { a.aspectBon = true, a.aspectFois = a.aspectMuet = 0, a.aspectA = m + 8000; continue; }
@@ -7398,7 +7404,7 @@ struct Lecteur {
             if (P->voiture >= 0 && size_t(P->voiture) < P->pistes.size() && !g_donnee && !g_donneeRefusee && !redresseA) {  // le même que dans le clip
                 const Piste& p = P->pistes[size_t(P->voiture)];
                 Demande x{session, P->voiture, p.modele, prise::Voiture, {ou.x, ou.y, ou.z + dessous(p.modele) + 0.1f, 0}, departR.z, 0};
-                x.pieces = p.piecesA(P->de), x.version = p.version, x.mienne = true;
+                x.pieces = p.piecesA(P->de), x.plaque = p.plaqueA(P->de), x.version = p.version, x.graine = p.graine, x.mienne = true;
                 aFaire.push_front(std::move(x));
                 if (v) vh::appel(jeu::FREEZE_ENTITY_POSITION, v, false);  // le sien reste où il est
             } else {
