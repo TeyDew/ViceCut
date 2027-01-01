@@ -60,7 +60,7 @@ int main() {
     ID3D11ComputeShader* s = nullptr;
     d->CreateComputeShader(g_resoudre, sizeof g_resoudre, nullptr, &s);
     const auto y = [](double x) { return 16 + 219 * x; };  // la luminance d'un gris, dans la vidéo
-    for (auto [l, h] : {std::pair{1920, 1080}, {3840, 2160}, {2160, 3840}, {1440, 1080}, {3840, 1608}}) {
+    for (auto [l, h] : {std::pair{1920, 1080}, {3840, 2160}, {2160, 3840}, {1440, 1080}, {3840, 1608}, {3440, 1440}, {5120, 1440}}) {
         printf("---- %d x %d\n", l, h);
         const double k = std::min(l, h) / 100.0, f = 0.75, fond = 0.2, gris = 200 / 255.0 * f + fond * (1 - f);
         const auto sans = rendre(d, c, s, l, h, 0, 0.2f, 0.2f, 0.2f), avec = rendre(d, c, s, l, h, float(f), 0.2f, 0.2f, 0.2f);

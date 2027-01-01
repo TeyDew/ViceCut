@@ -33,7 +33,25 @@ if (-not $InterfaceSeule) {
     $cl = "$msvc\bin\Hostx64\x64\cl.exe"
 
     $web = "$vs\Common7\IDE\PrivateAssemblies"
-    Copy-Item "$web\Microsoft.Web.WebView2.Core.dll", "$web\WebView2Loader.dll" "$build\bin" -Force
+    Copy-Item "$web\Microsoft.Web.WebView2.Core.dll" "$build\bin" -Force
+    # Le loader natif doit être x64 comme l'hôte : celui des Build Tools seuls est x86, et l'interface mourrait au démarrage. Le x64 vient alors du SDK
+    # de Microsoft sur NuGet, toujours la même version, contrôlée par son empreinte.
+    $loader = "$web\WebView2Loader.dll"
+    $b = [IO.File]::ReadAllBytes($loader)
+    if ([BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 60) + 4) -ne 0x8664) {
+        $sdk = '1.0.4443.33'; $empreinte = 'DD047A017443D2464760E48A135908E95A87D4B2A08E12E2B60CE54D94596044'
+        $loader = "$build\obj\WebView2Loader-$sdk.dll"
+        if (-not (Test-Path $loader) -or (Get-FileHash $loader).Hash -ne $empreinte) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$sdk/microsoft.web.webview2.$sdk.nupkg" -OutFile "$loader.nupkg" -UseBasicParsing
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $z = [IO.Compression.ZipFile]::OpenRead("$loader.nupkg")
+            try { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('runtimes/win-x64/native/WebView2Loader.dll'), $loader, $true) } finally { $z.Dispose() }
+            Remove-Item "$loader.nupkg"
+            if ((Get-FileHash $loader).Hash -ne $empreinte) { Remove-Item $loader; throw "WebView2Loader.dll du SDK $sdk : mauvaise empreinte." }
+        }
+    }
+    Copy-Item $loader "$build\bin\WebView2Loader.dll" -Force
     $ref = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
     $refs = ('mscorlib', 'System', 'System.Core', 'System.Drawing', 'System.Windows.Forms', 'System.Web.Extensions' | ForEach-Object { "/r:`"$ref\$_.dll`"" }) -join ' '
 

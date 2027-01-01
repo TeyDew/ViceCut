@@ -141,7 +141,7 @@ const Projets = {
   },
   panneau: () => ['Gardés à chaque changement', `
     <label class="champ"><span>Nom du projet ouvert</span><input type="text" id="nom-film" value="${echapper(FILM.nom)}" spellcheck="false" maxlength="80"></label>
-    <h3>Format de l’image</h3>${segments('Format', ['16:9', '2,39:1', '4:3', '9:16'], FILM.format, 'data-act="format"')}
+    <h3>Format de l’image${info('21:9 et 32:9 : les formats ultrawide des moniteurs. 21:9 : 2560 × 1080, 3440 × 1440, 5120 × 2160 ; 32:9 : 3840 × 1080, 5120 × 1440, 7680 × 2160.')}</h3><div class="formats">${segments('Format', FORMATS, FILM.format, 'data-act="format"')}</div>
     <h3>Tes projets</h3>
     <button class="bt large" data-act="nouveauProjet">${icone('ajouter')}Nouveau projet</button>
     <ul class="fichiers">${Projets.tous().map((f) => Projets.carte(f)).join('')}</ul>`],
