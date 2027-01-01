@@ -25,8 +25,9 @@ inline RendreFn g_rendre;
 inline int g_case = -1, g_libres = -1, g_simulees = 0;  // g_libres : au dernier passage, -1 si on ne sait pas ; g_simulees : labo
 inline long g_rendues = 0, g_fautes = 0, g_enVue = 0;
 inline bool g_arret = false;
+inline std::vector<Entite> g_nes;  // ce que les créations abandonnées ont fait naître, et que personne n'est venu chercher
 
-struct Vue { uint64_t quoi = 0, ne = 0; ULONGLONG depuis = 0; long passage = 0; };
+struct Vue { uint64_t quoi = 0; Entite ne{}; ULONGLONG depuis = 0; long passage = 0; bool dite = false; };
 inline std::vector<Vue> g_vues;
 inline uint8_t* g_contexte;
 inline long g_passages = 0;
@@ -77,7 +78,7 @@ inline bool rendre(uint32_t numero, int i) {
     }
 }
 /// Ce que la place I retient, si c'est une tâche de création arrivée au bout ; sinon rien.
-inline bool finie(const uint8_t* places, const uint32_t* prises, int i, uint64_t& quoi, uint64_t& ne) {
+inline bool finie(const uint8_t* places, const uint32_t* prises, int i, uint64_t& quoi, Entite& ne) {
     __try {
         if (!(prises[i >> 5] >> (i & 31) & 1)) return false;
         const uint64_t v = reinterpret_cast<const uint64_t*>(places)[i];
@@ -89,11 +90,21 @@ inline bool finie(const uint8_t* places, const uint32_t* prises, int i, uint64_t
         if (uintptr_t(sorte) < 0x10000 || uintptr_t(sorte) >> 47 || uintptr_t(sorte) & 7) return false;
         const uint64_t nom = *reinterpret_cast<const uint64_t*>(sorte + 0x10);
         for (uint64_t t : TACHES)
-            if (nom == t) return quoi = nom ^ etat, ne = *reinterpret_cast<const uint64_t*>(o + 0x28), true;
+            if (nom == t) return quoi = nom ^ etat, ne = *reinterpret_cast<const Entite*>(o + 0x28), true;
         return false;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+/// La même qu'au passage d'avant ? Une création que ViceHook attend encore est ramassée à l'image suivante : revue, celle-ci est à l'abandon.
+inline bool revue(Vue& v, uint64_t quoi, const Entite& ne, ULONGLONG m) {
+    if (v.quoi != quoi || !(v.ne == ne)) return v = {quoi, ne, m, g_passages, false}, false;
+    if (v.dite || g_passages - v.passage < 3) return true;
+    if (ne) {
+        if (g_nes.size() >= 512) g_nes.erase(g_nes.begin());
+        g_nes.push_back(ne);
+    }
+    return v.dite = true;
 }
 /// À chaque passage du script. Rend combien d'épingles viennent d'être rendues.
 inline int tic() {
@@ -112,9 +123,10 @@ inline int tic() {
     g_enVue = 0;
     for (int i = 0; i < n; i++) {
         Vue& v = g_vues[size_t(i)];
-        uint64_t quoi = 0, ne = 0;
+        uint64_t quoi = 0;
+        Entite ne{};
         if (!finie(places, prises, i, quoi, ne)) { v.quoi = 0; continue; }
-        if (v.quoi != quoi || v.ne != ne) { v = {quoi, ne, m, g_passages}; continue; }
+        if (!revue(v, quoi, ne, m)) continue;
         g_enVue++;
         if (m - v.depuis < ATTENTE || g_passages - v.passage < PASSAGES || rendues >= 64) continue;
         v.quoi = 0;

@@ -9,12 +9,13 @@ static int rates;
 static void verifier(bool oui, const char* quoi) { printf("%s %s\n", oui ? "bien " : "ECHEC", quoi), rates += !oui; }
 
 constexpr int N = 1000;
-struct Chose { bool la = false, visible = true, fige = false, solide = true, mission = false, leve = false; int sur = -1, part = 0; };
+struct Chose { bool la = false, visible = true, fige = false, solide = true, mission = false, leve = false; int sur = -1, part = 0; uint64_t script = 0; };
 static Chose monde[N];
 static uint8_t objets[N * 0x110];
 static uint32_t places[N];
 static listes::Entete tenues{};
 static bool oubli = false;  // le jeu oublie qu'elle est de mission dès qu'il la retire
+static Entite derniere_;
 static int chutes, passe, auMoins = 400, nArgs;
 static uint64_t id, args[16], ret[4];
 static Entite numero(int i) { return {uint64_t(i) | 0x100000000ull, 0x200000001ull}; }
@@ -23,6 +24,7 @@ static uint8_t* fiche(int i) { return objets + i * 0x110; }
 static int libres() { return int(tenues.places - tenues.occupees); }
 static uint64_t* appeler() {
     memset(ret, 0, sizeof ret);
+    if (id == jeu::GET_PLAYERS_LAST_VEHICLE) return memcpy(ret, &derniere_, sizeof derniere_), ret;
     if (id == jeu::DELETE_ENTITY) {
         if (const int k = qui(reinterpret_cast<Entite*>(args[0])->a); k >= 0 && monde[k].mission && !monde[k].part) monde[k].part = passe + 2, oubli && (tenues.occupees--, monde[k].mission = false);
         return ret;
@@ -42,7 +44,9 @@ static uint64_t* appeler() {
     else if (id == jeu::IS_ENTITY_ATTACHED) ret[0] = c.sur >= 0;
     else if (id == jeu::GET_ENTITY_ATTACHED_TO && c.sur >= 0) { const Entite q = numero(c.sur); memcpy(ret, &q, 16); }
     else if (id == jeu::IS_ENTITY_FROZEN) ret[0] = c.fige;
-    else if (id == jeu::IS_ENTITY_A_MISSION_ENTITY) ret[0] = c.mission;
+    else if (id == jeu::GET_ENTITY_MODEL) ret[0] = 7;
+    else if (id == A_QUEL_SCRIPT) ret[0] = c.script;
+    else if (id == jeu::IS_ENTITY_A_MISSION_ENTITY) ret[0] = c.mission || (population::g_ou > 0 && population::lire(numero(i)) == population::Mission);
     else if (id == jeu::IS_ENTITY_A_VEHICLE) ret[0] = fiche(i)[0x30] == 2;
     else if (id == jeu::IS_ENTITY_A_PED) ret[0] = fiche(i)[0x30] == 3;
     else if (id == jeu::CLEAR_PED_TASKS_IMMEDIATELY) c.leve = true;
@@ -211,6 +215,92 @@ int main() {
     tenues.occupees = 400, poser(3, 2, -1);
     { Entite x = numero(3); vh::appel(jeu::SET_ENTITY_AS_MISSION_ENTITY, x, true, true); }
     verifier(chutes == 1, "sans le frein, la réserve pleine ferait tomber le jeu");
+    // Une demande refusée reste cinq minutes : ce qui arrive ensuite est à nous, ce qui était là avant ne l'est pas.
+    for (int i = 0; i < N; i++) monde[i] = {}, places[i] = 0;
+    tenues.occupees = 0, g_scripts = {77}, attentes.clear(), adoptes.clear();
+    auto vehicule = [&](int i, uint64_t script) { poser(i, 2, -1), monde[i].mission = true, monde[i].script = script, monde[i].visible = false, tenues.occupees++; };
+    auto refusee = [&] { Attente a{}; a.d.genre = prise::Voiture, a.d.modele = 7, a.d.p = {0, 1, 2, 0}, a.depuis = GetTickCount64(), a.finie = true, attentes.push_back(a); };
+    auto ferme = [&] { retirerRetardataires(), avancer(), avancer(), avancer(); };
+    auto copie = [&](int i, uint64_t script = 77) { vehicule(i, script), epingles::g_nes.push_back(numero(i)); };
+    g_modelesDemandes.insert(7);
+    vehicule(30, 77), noterDejaLa(), refusee(), ferme();
+    verifier(monde[30].la, "clip fermé : le véhicule du joueur, là avant l'ouverture, reste");
+    copie(31), ferme();
+    verifier(monde[30].la && !monde[31].la && attentes.front().livree && epingles::g_nes.empty(), "la copie arrivée en retard part, elle seule, et n'est plus attendue");
+    attentes.clear(), refusee(), vehicule(32, 77), ferme();
+    verifier(monde[32].la && !attentes.front().livree, "né après, même modèle, même place, encore caché, mais d'un autre mod : il reste");
+    attentes.clear(), refusee(), monde[32].visible = true, copie(33), monde[33].visible = true, ferme();
+    verifier(monde[32].la && !monde[33].la, "la copie que le jeu a montrée entre-temps part aussi");
+    copie(34, 5), ferme();
+    verifier(monde[34].la && epingles::g_nes.empty(), "un script l'a reprise : elle est à lui");
+    attentes.clear(), refusee(), copie(35), g_duMenu.insert(cleDe(numero(35))), ferme();
+    verifier(monde[35].la, "sorti du menu : il reste");
+    g_duMenu.clear(), ferme();
+    verifier(!monde[35].la, "le même sans le menu : il part");
+    g_modelesDemandes.clear(), copie(36), ferme();
+    verifier(monde[36].la && epingles::g_nes.empty(), "un modèle qu'on n'a jamais demandé : pas à nous");
+    g_modelesDemandes.insert(7), g_scripts.clear(), copie(37), ferme();
+    verifier(monde[37].la, "aucune création réussie, rien ne dit qui la tient : elle reste");
+    attentes.clear(), refusee(), epingles::g_nes = {numero(37)}, ferme();
+    const bool garde = monde[37].la && epingles::g_nes.size() == 1;
+    g_scripts = {77}, ferme();
+    verifier(garde && !monde[37].la && epingles::g_nes.empty(), "mais on l'attend toujours : revue, et retirée dès qu'on sait qu'elle est à nous");
+    attentes.clear(), refusee(), g_scripts = {77}, copie(38), noterDejaLa(), ferme();
+    verifier(!monde[38].la, "arrivée juste avant qu'un autre clip s'ouvre : elle part quand même");
+    attentes.clear(), g_dejaLa.clear(), refusee(), copie(40), g_partants.insert(cleDe(numero(40))), ferme();
+    verifier(monde[40].la && !attentes.front().livree, "déjà en train de partir : on n'y touche plus");
+    g_partants.clear(), epingles::g_nes.clear(), g_ecartes.clear();
+    attentes.clear(), refusee(), g_retour.restes.clear(), tenues.occupees = 396, copie(41), monde[41].mission = false, ferme();
+    verifier(monde[41].la && epingles::g_nes.empty() && g_retour.restes.size() == 1, "plus de place pour la reprendre : confiée au retour, qui réessaie");
+    tenues.occupees = 0, g_retour.restes.clear(), g_ecartes.clear();
+    attentes.clear(), copie(44), ferme();
+    verifier(monde[44].la && epingles::g_nes.empty(), "même modèle, même script, et aucune demande à nous : à un autre mod, elle reste");
+    refusee(), copie(45), g_nettoyage.conduites = {numero(45)}, ferme();
+    verifier(monde[45].la && epingles::g_nes.empty(), "il est monté dedans : elle reste");
+    g_nettoyage.conduites.clear(), copie(48, 5), derniere_ = numero(48), ferme(), derniere_ = {}, monde[48].script = 77, ferme();
+    verifier(monde[48].la, "sa dernière voiture, qu'un script tenait : oubliée pour de bon, jamais supprimée plus tard");
+    g_nettoyage.conduites.clear(), attentes.clear(), refusee(), copie(46), g_retour.temoin = numero(46), retirerRetardataires();
+    verifier(monde[46].la && epingles::g_nes.size() == 1, "le témoin du retour : pas maintenant");
+    g_retour.temoin = {}, ferme();
+    verifier(!monde[46].la, "plus témoin : elle part");
+    attentes.clear(), refusee(), vehicule(47, 77), attentes.front().vu = 1, attentes.front().e = numero(47), ferme();
+    verifier(!monde[47].la, "reconnue pendant le clip, pas encore remise au lecteur quand il ferme : elle part");
+    attentes.clear();
+    epingles::Vue vue{};
+    verifier(!epingles::revue(vue, 5, numero(42), 0) && epingles::g_nes.empty(), "une création finie, vue une fois : ViceHook la ramasse peut-être");
+    verifier(epingles::revue(vue, 5, numero(42), 600) && epingles::g_nes.empty(), "revue aussitôt, le jeu a juste ramé : toujours pas");
+    epingles::g_passages += 3;
+    verifier(epingles::revue(vue, 5, numero(42), 0) && epingles::revue(vue, 5, numero(42), 0) && epingles::g_nes.size() == 1, "revue : abandonnée, notée une fois");
+    verifier(!epingles::revue(vue, 5, numero(43), 0) && epingles::g_nes.size() == 1, "une autre à la même place de la table : tout recommence");
+    verifier(!epingles::revue(vue = {}, 7, {}, 0) && (epingles::g_passages += 3, epingles::revue(vue, 7, {}, 0)) && epingles::g_nes.size() == 1, "ratée, rien n'est né : rien à noter");
+    epingles::g_nes.clear();
+    for (int i = 30; i < 49; i++) monde[i] = {};
+    attentes.clear(), g_dejaLa.clear();
+
+    // La voiture du joueur, que son script tient de nouveau : même modèle, même place et même script qu'une copie encore attendue. Prise pour elle, elle partait
+    // juste après la fermeture ; la voiture d'un autre mod, prise pendant le clip, partait avec les copies.
+    vehicule(60, 77), vehicule(61, 77), noterDejaLa(), refusee(), refusee();
+    int pris = 0;
+    retardataires([](uint64_t) { return false; }, [&](Attente&, Entite e) { pris++, supprimer(e); }), avancer(), avancer(), avancer();
+    verifier(!pris && monde[60].la && monde[61].la, "clip ouvert : là avant lui, aucune des deux n'y joue un rôle");
+    vehicule(62, 77), retardataires([](uint64_t) { return false; }, [&](Attente&, Entite e) { pris += e == numero(62) ? 1 : 100; });
+    verifier(pris == 1, "née depuis, du modèle et à la place demandés : la copie, elle seule");
+    attentes.clear(), adoptes.clear(), refusee(), refusee(), monde[62] = {}, ferme();
+    verifier(monde[60].la && monde[61].la, "clip fermé, la copie pas encore venue : les deux restent");
+    copie(63), ferme();
+    verifier(monde[60].la && monde[61].la && !monde[63].la, "elle arrive : elle part, pas les deux autres");
+    vehicule(64, 77), ferme();
+    verifier(monde[64].la, "créée par le jeu après la fermeture : elle reste aussi");
+    attentes.clear(), adoptes.clear(), vehicule(65, 77), noterDejaLa(), refusee(), session++, pris = 0;
+    const auto autreClip = [&] { retardataires([](uint64_t) { return false; }, [&](Attente&, Entite e) { pris += e == numero(65) ? 1 : 100; }); };
+    autreClip();
+    const bool avantNotee = !pris;
+    epingles::g_nes.push_back(numero(65)), autreClip();
+    verifier(avantNotee && pris == 1, "née d'un clip fermé à l'instant, avant que la création la désigne : le clip suivant la reprend quand même");
+    session--, epingles::g_nes.clear();
+    for (int i = 60; i < 66; i++) monde[i] = {};
+    attentes.clear(), adoptes.clear(), g_scripts.clear(), g_dejaLa.clear();
+
     listes::g_tenues = nullptr, poser(4, 2, -1), tenues.occupees = 0;
     verifier(!aLEtroit() && prendre(numero(4), L"essai"), "réserve illisible : comme avant");
     puts(rates ? "RATE" : "tout est bon");

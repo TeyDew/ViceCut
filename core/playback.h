@@ -2842,6 +2842,8 @@ struct Livree { int session, piste; Entite e; bool ok; uint64_t modele; uint8_t 
 struct Attente { Demande d; ULONGLONG depuis = 0, vu = 0; Entite e{}; bool livree = false, finie = false; };
 inline std::list<Attente> attentes;
 inline std::unordered_set<uint64_t> adoptes;
+inline std::unordered_set<uint64_t> g_dejaLa;  // ce que le jeu avait avant l'ouverture : pas au clip
+inline uint64_t g_naitModele = 0;              // le modèle que le menu est en train de créer
 struct Mesure { long n = 0; double total = 0; void ajouter(double x) { n++, total += x; } double moyenne() const { return n ? total / double(n) : 0; } };
 inline std::unordered_set<uint64_t> g_enPreparation;  // arrivés, mais pas encore remis au lecteur
 inline std::unordered_set<uint64_t> g_scripts, g_modelesDemandes;  // au nom de qui le jeu a mis ce que l'on a créé ; et de quels modèles
@@ -3501,7 +3503,7 @@ inline void apparitions() {
                                                     : vh::spawnObject && vh::spawnObject(d.modele, p, &e);
         annonce.reset(), enAttente--;
         if (a->vu && ok) g_annonce.ajouter(double(GetTickCount64() - a->vu));
-        if (ok && e && d.genre < 2 && g_scripts.size() < 16) g_scripts.insert(vh::appel<uint64_t>(A_QUEL_SCRIPT, e));
+        if (const uint64_t x = ok && e && d.genre < 2 && g_scripts.size() < 16 ? vh::appel<uint64_t>(A_QUEL_SCRIPT, e) : 0) g_scripts.insert(x);
         if (a->livree) {  // adopté entre-temps
             if (e && !(e == a->e) && !adoptes.count(cleDe(e))) supprimer(e);
             attentes.erase(a);
@@ -3531,12 +3533,28 @@ inline void apparitions() {
     }
     fibres--;
 }
-/// Les acteurs que le jeu a créés sans que ViceHook le sache : de mission, inconnus, du modèle et à l'endroit demandés.
-template <class Connu, class Donner>
-void retardataires(Connu connu, Donner donner) {
-    if (attentes.empty()) return;
+inline void noterDejaLa() {
+    static std::vector<Entite> t(4096);
+    g_dejaLa.clear();
+    for (int genre = 0; genre < 2; genre++)
+        for (int i = 0, n = listes::toutes(genre, t.data(), int(t.size())); i < n; i++) {
+            const Entite& e = t[size_t(i)];
+            if (std::none_of(attentes.begin(), attentes.end(), [&](const Attente& a) { return a.vu && a.e == e; })) g_dejaLa.insert(cleDe(e));  // déjà reconnu comme à nous
+        }
+}
+inline bool auJoueur(const Entite& e);
+inline void oublierDemandes() {
     const ULONGLONG m = GetTickCount64();
     attentes.remove_if([&](const Attente& a) { return a.finie && (a.livree || m - a.depuis > (attentes.size() > 300 ? 90000u : 300000u)); });
+}
+/// Les acteurs que le jeu a créés sans que ViceHook le sache : de mission, inconnus, du modèle et à l'endroit demandés. Clip ouvert seulement : fermé, voir
+/// retirerRetardataires.
+template <class Connu, class Donner>
+void retardataires(Connu connu, Donner donner) {
+    for (const Entite& e : epingles::g_nes) g_dejaLa.erase(cleDe(e));  // d'un clip fermé à l'instant, née juste avant que celui-ci s'ouvre
+    oublierDemandes();
+    if (attentes.empty()) return;
+    const ULONGLONG m = GetTickCount64();
     static std::vector<Entite> t(4096);
     for (int genre = 0; genre < 2; genre++) {
         if (std::none_of(attentes.begin(), attentes.end(), [&](const Attente& a) { return a.d.genre == genre && !a.livree; })) continue;
@@ -3546,16 +3564,19 @@ void retardataires(Connu connu, Donner donner) {
             if (population::g_ou > 0 ? population::lire(e) != population::Mission : !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, e)) continue;
             const uint64_t k = cleDe(e);
             Vec p, r;
-            if (connu(k) || adoptes.count(k) || !place::lire(e, p, r) || porteur(e, p)) continue;
+            if (connu(k) || adoptes.count(k) || g_dejaLa.count(k) || g_duMenu.count(k) || g_partants.count(k) || g_enPreparation.count(k) || !place::lire(e, p, r) || porteur(e, p)) continue;
             const uint64_t modele = vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, e);
+            if (g_naitModele && modele == g_naitModele) continue;
             Attente* bon = nullptr;
             float pres = 0;
             for (Attente& a : attentes) {
                 if (a.livree || a.d.genre != genre || a.d.modele != modele || (a.vu && !(a.e == e))) continue;
                 const float x = p.x - a.d.p.x, y = p.y - a.d.p.y, z = p.z - a.d.p.z, d = x * x + y * y + z * z;
-                if (d < (a.finie ? 60.f * 60 : 8.f * 8) && (!bon || d < pres)) bon = &a, pres = d;
+                const bool mieux = !bon || ((a.d.session == session) != (bon->d.session == session) ? a.d.session == session : d < pres);  // le même clip rouvert : pas à sa demande d'avant
+                if (d < (a.vu || a.finie ? 60.f * 60 : 8.f * 8) && mieux) bon = &a, pres = d;
             }
             if (!bon) continue;
+            if (const uint64_t s = vh::appel<uint64_t>(A_QUEL_SCRIPT, e); g_scripts.empty() ? g_notreScript && s != g_notreScript : !g_scripts.count(s)) continue;
             if (!bon->vu) bon->vu = m, bon->e = e, g_naissance[genre].ajouter(double(m - bon->depuis));
             // D'ordinaire ViceHook le voit au même moment, et un personnage n'est montrable qu'une fois ses vêtements chargés.
             if (!bon->finie && (m - bon->vu < 500 || (genre == 0 && m - bon->vu < 4000 && !vh::appel<bool>(jeu::IS_PED_READY_TO_RENDER, e)))) continue;
@@ -3565,6 +3586,44 @@ void retardataires(Connu connu, Donner donner) {
             donner(*bon, e);
         }
     }
+}
+
+inline void retirerPlusTard(const Entite& e);
+inline bool temoinDuRetour(const Entite& e);
+/// Clip fermé, une copie encore demandée arrive quand même. La reconnaître à son modèle et à sa place emportait les voitures du joueur et d'un autre mod :
+/// seule part celle que la création abandonnée elle-même désigne.
+inline void retirerRetardataires() {
+    oublierDemandes();
+    for (Attente& a : attentes) {  // reconnue pendant le clip, pas encore remise au lecteur
+        if (!a.vu || !a.finie || a.livree) continue;
+        a.livree = true;
+        if (const uint64_t k = cleDe(a.e); vh::appel<bool>(jeu::DOES_ENTITY_EXIST, a.e) && !tireurTenu(k) && !g_partants.count(k) && !g_duMenu.count(k) && !auJoueur(a.e) && !supprimer(a.e)) retirerPlusTard(a.e);
+    }
+    std::erase_if(epingles::g_nes, [](const Entite& e) {
+        if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, e)) return true;
+        const uint64_t k = cleDe(e), modele = vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, e), script = vh::appel<uint64_t>(A_QUEL_SCRIPT, e);
+        const bool voiture = vh::appel<bool>(jeu::IS_ENTITY_A_VEHICLE, e);
+        if (!voiture && !vh::appel<bool>(jeu::IS_ENTITY_A_PED, e)) return true;
+        if (tireurTenu(k) || adoptes.count(k) || g_partants.count(k) || g_duMenu.count(k) || g_enPreparation.count(k) || temoinDuRetour(e)) return false;
+        if (!g_modelesDemandes.count(modele) || (voiture && auJoueur(e))) return true;
+        const auto attend = [&](const Attente& a) { return !a.livree && !a.vu && a.finie && a.d.modele == modele; };
+        Vec p, r;
+        if (!(g_scripts.empty() ? g_notreScript && script == g_notreScript : g_scripts.count(script)) || !place::lire(e, p, r))  // pas encore sûr : revu tant qu'on l'attend
+            return std::none_of(attentes.begin(), attentes.end(), attend);
+        Attente* bon = nullptr;
+        float pres = 0;
+        for (Attente& a : attentes)
+            if (const float d = d2(a.d.p, p); attend(a) && (!bon || d < pres)) bon = &a, pres = d;
+        if (voiture && !bon) return true;  // un autre mod passe par le même script : sans demande à nous, elle est à lui
+        if (bon) bon->livree = true;
+        if (journal) {
+            wchar_t u[160];
+            swprintf(u, 160, L"%ls arrivé après la fermeture, retiré : modèle %llx, à %.1f m de sa demande", voiture ? L"véhicule" : L"personnage", static_cast<unsigned long long>(modele), bon ? double(std::sqrt(pres)) : -1.0);
+            journal(u);
+        }
+        if (!supprimer(e)) retirerPlusTard(e);
+        return true;
+    });
 }
 
 /// Les oubliés. Le temps du jeu arrêté, une création peut prendre des minutes : ViceHook l'abandonne au bout de 300 images, notre demande s'efface, et le personnage
@@ -3770,7 +3829,6 @@ struct Acteur {
 /// Ceux que ViceCut a remontrés à la fin d'une relecture : le jeu les dit encore cachés un moment. Fil du script.
 inline std::unordered_set<uint64_t> g_remontres;
 inline std::unordered_set<uint64_t> g_anciennes;  // ceux d'un essai d'avant, qu'il a quittés : une piste ne les montre plus
-inline uint64_t g_naitModele = 0;              // le modèle qu'il est en train de créer
 /// Une voiture cachée cache ses occupants, et ils le restent une fois dehors : ceux qui en sont sortis pendant le clip n'étaient jamais notés comme cachés
 /// par nous, donc jamais remontrés. Des policiers invisibles entouraient le joueur à la sortie de l'éditeur. Revus dix secondes après la
 /// fermeture ; et les objets du décor que le jeu n'a pas voulu supprimer se voient de nouveau.
@@ -3913,6 +3971,9 @@ struct Nettoyage {
     }
 };
 inline Nettoyage g_nettoyage;
+inline bool auJoueur(const Entite& e) {
+    return std::find(g_nettoyage.conduites.begin(), g_nettoyage.conduites.end(), e) != g_nettoyage.conduites.end() || vh::appel<Entite>(jeu::GET_PLAYERS_LAST_VEHICLE) == e;
+}
 inline void confier(std::vector<Entite>&, std::vector<Entite>&, const Entite&);  // à la fermeture : ce qui n'a pas voulu partir, et les véhicules remis à leur place
 inline bool seVoit(const Entite& e) { return vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, e) || g_remontres.count(prise::Enregistreur::cle(e)); }
 
@@ -4799,7 +4860,7 @@ struct Lecteur {
         foyer::relacher();  // un clip après l’autre : figé par nous, il passerait pour figé par le jeu
         if (!P->cams.empty()) regard = vec(P->cams.front().p);
         session++, g_refuses.clear(), g_refaites.clear(), g_eues.clear();
-        g_places.ouvrir();
+        retirerRetardataires(), g_places.ouvrir(), noterDejaLa();
         aFaire.clear(), livrees.clear(), rattrapages.clear();
         for (const Piste& p : P->pistes) if (p.genre < 2 && !p.ecartee && P->version > 1) g_modelesDemandes.insert(p.modele);
         for (Mesure* m : {&g_naissance[0], &g_naissance[1], &g_annonce}) *m = {};
@@ -6451,7 +6512,7 @@ struct Lecteur {
     }
     /// Les acteurs arrivés en retard, que ViceHook n'attend plus ou n'a pas vus.
     void recueillir() {
-        retardataires([&](uint64_t k) { return tireurTenu(k) || parEntite.count(k) != 0; }, [&](Attente& a, Entite e) {
+        retardataires([&](uint64_t k) { return tireurTenu(k) || parEntite.count(k) || libres.count(k) || g_anciennes.count(k) || (g_donnee && cleDe(g_donnee) == k); }, [&](Attente& a, Entite e) {
             Demande d = a.d;
             if (d.session != session || d.mienne) return void(supprimer(e));
             Piste& p = P->pistes[size_t(d.piste)];
@@ -11815,6 +11876,8 @@ struct Retour {
     float derive = 1;
 };
 inline Retour g_retour;
+inline void retirerPlusTard(const Entite& e) { g_retour.ajouter(e); }
+inline bool temoinDuRetour(const Entite& e) { return g_retour.temoin && g_retour.temoin == e; }
 inline void confier(std::vector<Entite>& restes, std::vector<Entite>& autos, const Entite& temoin) {
     g_retour.fin = GetTickCount64() + 30000;
     for (const Entite& e : restes) g_retour.ajouter(e);
@@ -11907,7 +11970,7 @@ inline void tenirSansGarde(bool ouvert) {
     else if (!nom::g_noms.empty())
         if (const int n = nom::rendre(vh::appel<Entite>(jeu::PLAYER_PED_ID)); n && journal) journal(L"ViceHook a changé de script en cours de route : le joueur rendu aussi au nom de " + std::to_wstring(n) + L" autre(s)");
     allure::ticTenues(), g_nettoyage.tic(), laisserTireurs();
-    g_oublies.tic([](uint64_t k) { return tireurTenu(k) || g_porteurs.count(k) != 0 || (g_l && g_l->parEntite.count(k) != 0) || (g_retour.temoin && prise::Enregistreur::cle(g_retour.temoin) == k); });
+    g_oublies.tic([](uint64_t k) { return tireurTenu(k) || g_porteurs.count(k) != 0 || (g_l && (g_l->parEntite.count(k) || (g_l->vus.count(k) && g_dejaLa.count(k)))) || (g_retour.temoin && prise::Enregistreur::cle(g_retour.temoin) == k); });
     balayer([](uint64_t k) { return tireurTenu(k) || (g_l && g_l->parEntite.count(k) != 0); });
     if (!ouvert && !g_l) g_nettoyage.suivre(vh::appel<Entite>(jeu::PLAYER_PED_ID));
     if (ouvert || g_l) oisif::tic();  // jamais de vue d'inactivité dans l'éditeur
@@ -11917,7 +11980,7 @@ inline void tenirSansGarde(bool ouvert) {
         else if (g_retour.actif) g_veilleuse.lacher();
         else if (!enChargement) g_veilleuse.tic();
         enMarche = affiner = false;
-        retardataires([](uint64_t k) { return tireurTenu(k); }, [](Attente&, Entite e) { supprimer(e); });
+        retirerRetardataires();
         const bool assis = !rasseoir();
         if (Apparition& r = g_apparition; r.fin && assis) {  // un clip vient de se fermer
             const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
