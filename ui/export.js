@@ -91,11 +91,15 @@ const Export = {
     return { ...(c > 1 ? { pose, cote: c, repos: max ? 3 : 2, gardees: max ? 2 : 1, net: 0.6 } : { pose, cote: 1, repos: max ? 8 : 4, gardees: max ? 4 : 2, net: 0 }), ...f };
   },
   INSTANTS: 64,       // au-delà, la traînée ne change plus à l'œil ; le cœur en tient 256 (core/export.h)
+  DENSE: 4320,        // par seconde de pose : à 144 images par seconde l'obturateur s'ouvre 3 ms, rien n'a le temps d'aller loin et seize suffisent
   /** Le temps de pose, en images de la vidéo : 180° font une demi-image. Un réglage d'avant l'angle peut en faire plusieurs. */
   pose() { const r = this.reglages; return r.angle == null ? (r.force / 2400) * +FILM.ips : r.angle / 360; },
   angle() { return Math.round(this.pose() * 360); },
   /** Le plus d'échantillons utiles, sous C décalages. Le jeu n'avance pas de moins d'un soixante-millième de seconde (ARRET, core/export_clock.h). */
-  plafond(c) { const p = this.pose(); return p >= 1 ? Math.max(this.INSTANTS, Math.round(p) * c) : Math.min(this.INSTANTS, Math.max(8, c, Math.floor(((p / +FILM.ips) * 60000) / c) * c)); },
+  plafond(c) {
+    const p = this.pose(), e = p / +FILM.ips, utile = Math.min(this.INSTANTS, Math.ceil(Math.max(16, this.DENSE * e) / c - 1e-6) * c);
+    return p >= 1 ? Math.max(utile, Math.round(p) * c) : Math.min(utile, Math.max(8, c, Math.floor((e * 60000) / c) * c));
+  },
   /** VOULUS : combien d'instants fondre dans une image ; null, autant qu'en demande la qualité. */
   flou(c, rang, voulus) {
     const pose = this.pose(), e = pose / +FILM.ips, large = Math.max(1, pose), par = (v) => Math.max(1, Math.ceil(v / c - 1e-6)) * c, dense = [720, 1440, 4320][rang], mini = [8, 16, 32][rang];
@@ -116,9 +120,9 @@ const Export = {
     return { sous: mieux.sous, expo: mieux.expo, ouvert };
   },
   /** Images du jeu pour une image de la vidéo. */
-  parImage(p = this.poses()) { const k = +FILM.ips; return p.sous ? p.sous + (p.ouvert < 1 ? this.sauts(((1 - p.ouvert) / p.ouvert) * p.sous) : 0) : p.pose + p.cote ** 2 * p.repos + 4; },
-  /** L'obturateur fermé dure tant d'instants : en combien d'images du jeu on le passe, des pas qui s'allongent puis raccourcissent (core/export_frames.h). */
-  sauts(instants) { for (let m = 1; ; m++) { let r = 0; for (let j = 0; j < m; j++) r += 1.25 ** Math.min(j + 1, m - j); if (r >= instants || m >= 90) return m; } },
+  parImage(p = this.poses()) { const k = +FILM.ips; return p.sous ? p.sous + (p.ouvert < 1 ? this.sauts((1 - p.ouvert) / k) : 0) : p.pose + p.cote ** 2 * p.repos + 4; },
+  /** L'obturateur fermé dure tant de secondes : en combien d'images du jeu on le passe (FERME, core/export_frames.h). */
+  sauts: (s) => Math.max(2, Math.ceil(s * 100 - 0.01)),
   /** Les réglages, comme core/export.h les lit. */
   ordrePoses: (p) => [`${p.pose} ${p.cote} ${p.repos} ${p.gardees} ${p.net}`, `${p.sous} ${p.expo} ${p.ouvert}`],
   bornes() { return this.passage || [0, duree()]; },

@@ -135,7 +135,7 @@ voir('  un moniteur 2560 × 1080 donne le 21:9 1080p d’un seul tenant', prises
   for (const res of ['1080p', '4K']) for (const k of [24, 60, 144]) {
     FILM.ips = String(k); const t = (n) => { regle({ res, qualite: 'Haute', instants: n }); return Export.attente() - Export.mises(Export.plan()); };
     let monte = true, d = 0; for (const n of instants(Export.prises(res) ** 2)) { const x = t(n); monte &&= x >= d - 1e-9; d = x; }
-    voir(`temps annoncé, ${res} ${k}`, monte && t(MAX) > t(16) * 1.5 && t(256) === t(MAX), `16 : ${Export.temps(t(16))}, ${MAX} : ${Export.temps(t(MAX))}`);
+    voir(`temps annoncé, ${res} ${k}`, monte && (k > 100 ? t(MAX) === t(16) : t(MAX) > t(16) * 1.5) && t(256) === t(MAX), `16 : ${Export.temps(t(16))}, ${MAX} : ${Export.temps(t(MAX))}`);
   }
   // Ce qui était enregistré avant l'angle.
   const lu = (o) => ({ ...{ angle: 180 }, ...exportAncien(o) });
@@ -144,7 +144,7 @@ voir('  un moniteur 2560 × 1080 donne le 21:9 1080p d’un seul tenant', prises
   voir('un réglage abîmé retombe sur 180°', [{ angle: null }, { force: 'x', flou: true }, { angle: 'x' }].every((o) => lu(o).angle === 180) && lu({ mises: null }).mises === undefined);
   voir('un ancien flou gardé puis éteint ne se perd pas', lu({ flou: false, force: 50, angle: null }).force === 50 && lu({ flou: true, angle: 90 }).angle === 90 && exportAncien(null) === null);
   regle({ instants: 60 }); Export.regler('qualite', 'Maximale'); voir('changer de qualité remet le nombre conseillé', Export.reglages.instants === null);
-  regle({ qualite: 'Haute', instants: 48, res: '1080p' }); const fixe = Export.poses().expo, conseil = Export.poses('Maximale').expo; regle({ qualite: 'Maximale' });
+  FILM.ips = '24'; regle({ qualite: 'Haute', instants: 48, res: '1080p' }); const fixe = Export.poses().expo, conseil = Export.poses('Maximale').expo; regle({ qualite: 'Maximale' });
   voir('l’autre qualité se compare avec son nombre à elle', fixe === 48 && Export.poses().expo === conseil, `${fixe}, ${conseil}`);
   Export.reglages = { ...avant };
 }

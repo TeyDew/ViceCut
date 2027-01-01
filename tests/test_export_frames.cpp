@@ -25,7 +25,7 @@ static double brusque;
 static void suivre(const film::Passage& p) {
     static float avant = -1;
     const float a = cadence::g_pas;
-    if (int(film::g_i) <= p.chauffe || a <= 0) avant = -1;
+    if (int(film::g_i) <= p.chauffe || a <= 0 || film::g_marches) avant = -1;
     else { if (avant > 0) brusque = std::max(brusque, double(std::max(a / avant, avant / a))); avant = a; }
 }
 static std::map<long, Vue> tourner(const std::vector<film::Passage>& l, int script, int retard, int coupeA, double& heure, bool& fini) {
@@ -108,8 +108,9 @@ int main() {
     const Flou flous[] = {{"flou, 60, un peu plus d'une image", 60, 2, 16, 20, 1, 40, -1}, {"flou, 24, la moitié du temps", 24, 2, 20, 20, 0.5f, 60, -1}, {"flou, 144, trois images", 144, 2, 8, 24, 1, 30, -1},
                           {"flou, 60, la vidéo en retard", 60, 1, 8, 10, 1, 200, -1},     {"flou, 60, un changement de plan", 60, 2, 16, 20, 1, 40, 20}, {"flou, 24, changement de plan", 24, 1, 10, 10, 0.5f, 40, 20},
                           {"flou, 144, 180° en 64 instants", 144, 2, 64, 64, 0.5f, 100, -1},  {"flou, 144, 45° en 48 instants", 144, 2, 48, 48, 0.125f, 100, -1}, {"flou, 60, 5° en 12 instants", 60, 2, 12, 12, 0.0139f, 60, -1}};
-    for (const Flou& c : flous) {
-        printf("-- %s\n", c.nom);
+    for (const bool tenus : {false, true}) for (const Flou& c : flous) {
+        cadence::g_tenable = tenus;
+        printf("-- %s%s\n", c.nom, tenus ? ", les cheveux à part" : "");
         film::g_r = {}, film::g_r.ips = c.ips, film::g_r.cote = c.cote, film::g_r.sous = c.sous, film::g_r.expo = c.expo, film::g_r.ouvert = c.ouvert;
         film::g_ecrites = film::g_decidees = 0;
         const double pas = 1 / c.ips;
@@ -123,11 +124,14 @@ int main() {
         long rang = 0, tics = 0;
         double heure = 0, avantT = -1, avantH = 0, pire = 0;
         bool coupe = false;
+        const double vecu0 = cadence::g_corpsVecu;
+        long utiles = 0;
         for (const film::Passage* p : {&a, &b}) {
             film::g_passage = std::make_unique<film::Passage>(*p), film::g_i = 0, film::g_s = film::g_patience = 0, film::commencer(), film::g_tourne = true;
             for (long tour = 0; film::g_tourne && tour < 400000; tour++, rang++) {
                 heure += std::max(double(g_plancher), double(cadence::g_passe) * double(*std::min_element(g_sept, g_sept + 7)));
                 tics++;
+                utiles += p == &b;
                 float t = -1;
                 film::avancer(t, true, tics);
                 suivre(*p);
@@ -164,7 +168,13 @@ int main() {
         voir("à pas réguliers", reguliers == 80, "%.0f", reguliers);
         voir("le jeu avance du même temps que le film", pire < (c.retard > 100 ? 0.25 : c.ouvert < 0.4f ? pas : 12 * pas / c.sous), "au pire %.6f s", pire);
         if (c.coupe >= 0) voir("la vue a sauté", coupe);
+        const double vecu = cadence::g_corpsVecu - vecu0;
+        if (tenus && c.coupe < 0) {
+            voir("les cheveux vivent le temps du film", std::fabs(vecu - 79 * pas) < 3 * pas + 0.02, "%.4f s pour %.4f", vecu, 79 * pas);
+            if (c.ouvert < 0.999f && c.retard <= 100) voir("l'obturateur fermé passe en quelques images", double(utiles) / 41 < c.sous + std::max(2.0, std::ceil((1 - c.ouvert) * pas * 100)) + 6, "%.1f images du jeu par image", double(utiles) / 41);
+        }
     }
+    cadence::g_tenable = false;
     // La scène n'est pas prête une image sur trois : le temps du film attend là où il est. Il avançait puis revenait, et toutes les fumées repartaient de zéro.
     for (const int sous : {0, 16}) {
         printf("-- attendre au milieu%s\n", sous ? ", avec le flou" : "");

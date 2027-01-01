@@ -150,6 +150,7 @@ inline void decalageSuivant(long n) {
 /// Avec le flou. Une image du film : le temps où l'obturateur est fermé (SAUTS images du jeu), ou la vue qui se pose après un changement de plan (g_coupe),
 /// puis ses instants, tous gardés.
 struct Suite { double de, a; int sauts, n; };
+constexpr double FERME = 1.0 / 100;            // les cheveux ont leur propre horloge : l'obturateur fermé se passe en pas de cette longueur, deux au moins
 constexpr float RAMPE = 1.25f;                 // le pas du jeu : au plus tant de fois plus long, ou plus court, que celui d'avant
 /// L'obturateur fermé, sans image à garder, on va plus vite, mais peu à peu : les N premiers de ces M pas, en longueurs d'instant. Pas plus vite que
 /// RAMPE : le temps du jeu ne suivait pas, et avec un petit angle la fumée et les cheveux vivaient au ralenti.
@@ -167,7 +168,7 @@ inline Suite suiteDe(size_t i) {
     const auto& t = g_passage->t;
     Suite s{g_depuis >= 0 ? g_depuis : i ? t[i - 1] : t[0], t[i], 0, 0};
     if (int(i) < g_passage->chauffe) return s.sauts = s.n = morceaux(i), s;
-    if (!g_coupe && g_r.ouvert < 0.999f) s.sauts = sautsPour(double(1 - g_r.ouvert) / g_r.ouvert * g_r.sous);
+    if (!g_coupe && g_r.ouvert < 0.999f) s.sauts = g_marches ? std::clamp(int(std::ceil((s.a - s.de) * (1 - g_r.ouvert) / FERME - 0.01)), 2, 90) : sautsPour(double(1 - g_r.ouvert) / g_r.ouvert * g_r.sous);
     return s.n = s.sauts + g_coupe + g_r.sous, s;
 }
 inline double instantDe(size_t i, const Suite& s, int k) {
@@ -190,7 +191,7 @@ inline void commencer() {  // le premier de la vidéo après une mise en route :
 // pas à un autre on passe peu à peu, comme le jeu le fait lui-même au ralenti.
 inline float g_pasDit = 1.0f / 60;             // le dernier pas donné
 inline void dire(float pas) { cadence::mener(g_pasDit = pas); }
-inline void versLe(float pas) { if (plein()) return dire(pas); dire(std::clamp(pas, g_pasDit / RAMPE, g_pasDit * RAMPE)); }
+inline void versLe(float pas) { if (plein() || g_marches) return dire(pas); dire(std::clamp(pas, g_pasDit / RAMPE, g_pasDit * RAMPE)); }
 /// Le pas de chaque image du jeu, là où l'on en est.
 inline float finesse() {
     if (plein()) return int(g_i) < g_passage->chauffe ? 1.0f / 60 : cadence::ARRET;
