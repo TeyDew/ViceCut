@@ -1374,7 +1374,7 @@ inline std::string executer(const std::string& l) {
         cadence::g_cases = l;
         return format("%d cases tenues", int(l.size()));
     }
-    if (o == "forge") return format("%d armes faites, %d ratées, la dernière en %d images ; %d chapeaux tombés, %d ratés", lecture::g_forgees, lecture::g_forgesRatees, lecture::g_forgeAttente, lecture::g_chapeaux, lecture::g_chapeauxRates);
+    if (o == "forge") return format("%d armes faites, %d ratées, la dernière en %d images, %d porteurs sous l'eau ; %d chapeaux tombés, %d ratés", lecture::g_forgees, lecture::g_forgesRatees, lecture::g_forgeAttente, lecture::g_noyes, lecture::g_chapeaux, lecture::g_chapeauxRates);
     if (o == "retirer") {  // retirer <a> <b> : une entité née de « naitre »
         Entite e{};
         s >> e.a >> e.b;

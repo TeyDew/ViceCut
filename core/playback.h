@@ -3375,8 +3375,10 @@ inline bool naitrePorteur(uint64_t modele, const Vec& p, Entite& q) {
     if (i != g_porteursANaitre.end()) g_porteursANaitre.erase(i);
     return ne;
 }
-inline int g_forgees = 0, g_forgesRatees = 0, g_forgeAttente = 0;
-inline std::unordered_map<uint32_t, int> g_ratees;  // par arme, de suite
+constexpr float AU_DESSUS = 120;
+inline int g_forgees = 0, g_forgesRatees = 0, g_forgeAttente = 0, g_noyes = 0;
+inline bool g_enHaut = false;  // dans ce clip, personne ne sort d'arme sous le sol
+inline std::unordered_map<int, int> g_ratees;  // par piste, de suite
 inline std::unordered_map<uint32_t, int> g_sansChargeur;  // par arme, échecs de suite
 inline bool sansChargeur(const Demande& d) { const auto i = g_sansChargeur.find(d.arme); return d.chargeur && i != g_sansChargeur.end() && i->second >= 3; }
 /// Le chargeur d'une arme est une de ses pièces, que le jeu appelle AAP_Mag.
@@ -3385,10 +3387,23 @@ inline bool forgerChez(const Demande& d, uint64_t chez, Entite& e, bool* montee 
     if (!vh::spawnPed || !vh::giveWeapon || sansChargeur(d)) return false;
     const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
     Entite q{};
-    const Vec p{d.p.x, d.p.y, d.p.z - 6};
-    if (!moi || !naitrePorteur(chez ? chez : vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, moi), p, q)) return g_forgesRatees++, false;
-    // Sous le sol, mais visible : née dans la main de quelqu'un d'invisible, elle le restait pour toujours.
-    vh::appel(jeu::FREEZE_ENTITY_POSITION, q, true), vh::appel(jeu::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, q, true);
+    if (!moi) return g_forgesRatees++, false;
+    // Sous le sol, mais visible : née dans la main de quelqu'un d'invisible, elle le restait pour toujours. Au bord de la mer, c'est sous l'eau, où personne ne
+    // sort une arme : il l'avait sur lui, jamais en main, et l'ébauche la remplaçait. Là, il naît au-dessus de la scène, et les suivants aussi.
+    const auto encore = [&] { return d.session == session && !*g_arret; };
+    bool enHaut = g_enHaut;
+    for (;;) {
+        if (!naitrePorteur(chez ? chez : vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, moi), {d.p.x, d.p.y, d.p.z + (enHaut ? AU_DESSUS : -6)}, q)) return g_forgesRatees++, false;
+        vh::appel(jeu::FREEZE_ENTITY_POSITION, q, true), vh::appel(jeu::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, q, true);
+        bool noye = false;
+        for (int i = 0; i < 4 && !enHaut && !noye && encore(); i++) vh::scriptWait(0), noye = !parti(q) && vh::appel<bool>(jeu::IS_ENTITY_IN_WATER, q);
+        if (!noye || !encore()) break;
+        g_noyes++, g_enHaut = enHaut = true;
+        g_porteurs.erase(cleDe(q)), supprimer(q);
+        for (int i = 0; i < 30 && !parti(q) && encore(); i++) vh::scriptWait(0);
+        q = Entite{};
+        if (!encore() || serre(LIBRES)) return false;
+    }
     const bool donnee = vh::giveWeapon(q, d.arme);
     if (montee) *montee = !d.chargeur && !d.monture.empty() && vh::appel<bool>(jeu::HAS_PED_GOT_WEAPON, q, d.arme, 0, false) && monter(d, q);
     std::string suite;  // pour le journal, si elle ne vient pas
@@ -3416,9 +3431,10 @@ inline bool forgerChez(const Demande& d, uint64_t chez, Entite& e, bool* montee 
         if (osChargeur(e) < 0) g_sansChargeur[d.arme] += la(), supprimer(e), e = Entite{};
         else g_sansChargeur.erase(d.arme);
     }
-    if (e) vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true), g_forgees++, g_ratees[d.arme] = 0;
+    if (e) vh::appel(jeu::FREEZE_ENTITY_POSITION, e, true), g_forgees++, g_ratees.erase(d.piste);
     else {
         g_forgesRatees++;
+        if (vu == 0 && encore() && vh::appel<bool>(jeu::HAS_PED_GOT_WEAPON, q, d.arme, 0, false)) g_enHaut = true;  // il l'a, et ne l'a jamais sortie
         if (journal && d.session == session) journal(L"arme " + std::to_wstring(d.arme) + L" (piste " + std::to_wstring(d.piste) + L") pas faite, donnée " + std::to_wstring(donnee) + L" :" + std::wstring(suite.begin(), suite.end()));
     }
     g_porteurs.erase(prise::Enregistreur::cle(q));
@@ -3462,7 +3478,7 @@ inline bool forger(const Demande& d, Entite& e) {
 }
 /// Le jeu ne l'a pas faite cette fois-ci : on la lui redemandera. Sa coque noire ne la remplace que s'il n'y arrive jamais (il refusait de créer celui
 /// qui la porte, et l'AK du joueur n'était qu'une ébauche en gros blocs dans tout le clip).
-inline bool sansCoque(const Demande& d) { return ++g_ratees[d.arme] <= 6; }
+inline bool sansCoque(const Demande& d) { return d.session != session || ++g_ratees[d.piste] <= 6; }
 /// Une casquette comme celle qui est tombée : le jeu la fait tomber lui-même de la tête de quelqu'un habillé pareil, sous le sol. Faite d'après son seul modèle,
 /// elle n'a ni couleur ni écusson. Ratée, personne ne la voit, et elle reste sur la tête.
 inline int g_chapeaux = 0, g_chapeauxRates = 0, g_balayes = 0, g_decoiffent = 0;
@@ -4926,7 +4942,7 @@ struct Lecteur {
     void commencer() {
         foyer::relacher();  // un clip après l’autre : figé par nous, il passerait pour figé par le jeu
         if (!P->cams.empty()) regard = vec(P->cams.front().p);
-        session++, g_refuses.clear(), g_refaites.clear(), g_eues.clear();
+        session++, g_refuses.clear(), g_refaites.clear(), g_eues.clear(), g_ratees.clear(), g_enHaut = false;
         retirerRetardataires(), g_places.ouvrir(), noterDejaLa();
         aFaire.clear(), livrees.clear(), rattrapages.clear();
         for (const Piste& p : P->pistes) if (p.genre < 2 && !p.ecartee && P->version > 1) g_modelesDemandes.insert(p.modele);
