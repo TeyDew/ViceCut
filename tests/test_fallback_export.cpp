@@ -206,7 +206,7 @@ int main(int n, char** v) {
     void** const vraie = std::exchange(cadence::g_case, &laCase);
     cadence::g_secours = true, trace::g_rang = 0;
     for (int i = 0; i < 20; i++) trace::sauter(cadence::manquees()), trace::g_rang++;
-    voir("l'heure n'est plus demandée : le rang avance quand même", trace::g_rang > 10, "%ld en 20 passages", long(trace::g_rang));
+    voir("l'heure n'est plus demandée : le rang avance quand même", trace::g_rang > 10, "%.0f en 20 passages", double(trace::g_rang));
     cadence::g_secours = false, cadence::g_case = vraie;
     voir("après, le jeu retrouve ses réglages", g_sept[0] == 1 && g_sept[1] == 0.001f && g_plancher == 1.0f / 3000);
     printf(g_rates ? "%d RATES\n" : "tout va bien\n", g_rates);
