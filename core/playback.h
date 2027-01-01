@@ -2608,8 +2608,29 @@ struct Ordres {
     bool fermer = false;
     bool sortir = false;              // l'éditeur se ferme : ramener le joueur dans sa partie, puis le dire
     ULONGLONG demandee = 0;           // quand la page a demandé une prise ; 0 : elle l'a refermée
+    bool attendre = false;            // le clip affiché s'en va
+    std::vector<std::function<void()>> reglages;  // ceux du morceau suivant, pour quand il sera parti
 };
 inline Ordres ordres;
+/// Un réglage du montage. Tant que le clip d'avant est à l'écran, il garde les siens : oubliés dès la demande, ses lampes s'éteignaient, son heure, sa
+/// caméra et ses couleurs revenaient à celles de la prise pendant que l'on chargeait le suivant, et sur la dernière image gardée.
+template <class F> void regler(F f) {
+    {
+        std::lock_guard<std::mutex> g(ordres.verrou);
+        if (ordres.attendre) return void(ordres.reglages.push_back(std::move(f)));
+    }
+    f();
+}
+inline void reglerEnfin() {
+    for (std::vector<std::function<void()>> l;; l.clear()) {
+        {
+            std::lock_guard<std::mutex> g(ordres.verrou);
+            l.swap(ordres.reglages);
+            if (l.empty()) return void(ordres.attendre = false);
+        }
+        for (const auto& f : l) f();
+    }
+}
 inline std::thread chargeur;
 inline std::atomic<int> tour{0};
 inline std::atomic<bool> enPanne{false}, enChargement{false};
@@ -2763,7 +2784,8 @@ inline void ordre(const std::string& l) {
     const bool tournage = o == "couche";
     if (tournage && a.empty()) return void(couche::phase ? couche::maintenu = true : false);
     if (tournage && a == "appui") return void(couche::frappe = true);  // le bouton, pour les essais
-    if (o == "cachees") return void(g_cachees = uint32_t(strtoul(a.c_str(), nullptr, 10)));
+    if (o == "cachees") return regler([n = uint32_t(strtoul(a.c_str(), nullptr, 10))] { g_cachees = n; });
+    const auto oublier = [] { g_cachees = 0, ambiance::oublier(), cameras::oublier(), lumieres::oublier(), artifices::oublier(), lireVitesse(""), lireFeux(""); };
     if (o == "ouvrir" || tournage) {
         double depart = 0, fin = 0;
         int jouer = 0, voiture = -1, numero = 0;
@@ -2776,13 +2798,13 @@ inline void ordre(const std::string& l) {
         }
         if (a.empty() || a.find_first_not_of("0123456789-_") != std::string::npos) return;  // un nom de prise, rien d'autre
         if (tournage) couche::oublier(), couche::phase = couche::Installe;
-        g_cachees = 0;
-        g_montrer = -1, ambiance::oublier(), cameras::oublier(), lumieres::oublier(), artifices::oublier(), lireVitesse(""), lireFeux("");  // la page redit aussitôt ce que veut le morceau
+        g_montrer = -1;
         const int n = ++tour;
         if (chargeur.joinable()) chargeur.join();
         {
             std::lock_guard<std::mutex> g(ordres.verrou);
             ordres.neuve.reset(), ordres.aller = depart, ordres.jouer = jouer, ordres.fermer = false, ordres.demandee = GetTickCount64();
+            ordres.attendre = true, ordres.reglages.push_back(oublier);  // la page redit aussitôt ce que veut le morceau
             enChargement = true;
         }
         chargeur = std::thread([=] {
@@ -2818,16 +2840,23 @@ inline void ordre(const std::string& l) {
         return void(g_visees[v.clic] = v);
     }
     if (o == "traces") return void(pneus::g_force = std::clamp(float(atof(a.c_str())), 0.f, 1.f));
-    if (o == "monde") return ambiance::lireMonde(a);
-    if (o == "effets") return ambiance::lireEffets(a);
-    if (o == "vitesse") return lireVitesse(a);
-    if (o == "feux") return lireFeux(a);
+    if (o == "monde") return regler([a] { ambiance::lireMonde(a); });
+    if (o == "effets") return regler([a] { ambiance::lireEffets(a); });
+    if (o == "vitesse") return regler([a] { lireVitesse(a); });
+    if (o == "feux") return regler([a] { lireFeux(a); });
     if (o == "nue") return void(g_sansRepere = a == "1");
     if (o == "etiquettes") return lireNoms(a);
-    if (cameras::ordre(o, a) || lumieres::ordre(o, a) || artifices::ordre(o, a) || gizmo::ordre(o, a)) return;
+    if (o == "cameras" || o == "voirCameras" || o == "guide" || o == "libre" || o == "pencher" || o == "champ" || o == "piloter") return regler([o, a] { cameras::ordre(o, a); });
+    if (o == "lumieres" || o == "voirLumieres") return regler([o, a] { lumieres::ordre(o, a); });
+    if (o == "artifices" || o == "voirArtifices") return regler([o, a] { artifices::ordre(o, a); });
+    if (cameras::ordre(o, a) || artifices::ordre(o, a) || gizmo::ordre(o, a)) return;
     std::lock_guard<std::mutex> g(ordres.verrou);
     if (o == "sortir") ordres.sortir = true;
-    if (o == "fermer" || o == "sortir") ambiance::oublier(), cameras::oublier(), lumieres::oublier(), lumieres::g_montrer = false, artifices::oublier(), artifices::g_montrer = false, cameras::g_guide = false, lireVitesse(""), g_montrer = -1, ++tour, ordres.demandee = 0, ordres.fermer = true, ordres.neuve.reset(), enChargement = false;
+    if (o == "fermer" || o == "sortir") {
+        const auto cacher = [] { lumieres::g_montrer = artifices::g_montrer = cameras::g_guide = false; };
+        g_montrer = -1, cacher(), ordres.attendre = true, ordres.reglages.push_back([=] { oublier(), cacher(); });
+        ++tour, ordres.demandee = 0, ordres.fermer = true, ordres.neuve.reset(), enChargement = false;
+    }
     else if (o == "jouer") ordres.jouer = 1;
     else if (o == "pause") ordres.jouer = 0;
     else if (o == "aller") ordres.aller = std::max(0.0, atof(a.c_str()));
@@ -9087,7 +9116,7 @@ struct Lecteur {
             sol = ambiance::g_monde.neige, neigeAir = ambiance::g_monde.flocons;
         }
         ::neige::poser(sol > 0 && !P->tournage ? sol : -1);
-        if (P->tournage || enChargement) neigeAir = 0;
+        if (P->tournage) neigeAir = 0;
         const bool machines = chute::vouloir(neigeAir);  // les machines du jeu, si l'on ne peut pas la dessiner
         chutePrete = true;
         if (neigeAir > 0) mesurer();
@@ -9871,7 +9900,10 @@ struct Lecteur {
         }
     }
     void eclairer() {
-        if (enChargement) return;
+        if (enChargement) {  // il reste éclairé, sans plus rien en dire à la page
+            for (const auto& l : allumees) lampe::poser(l);
+            return;
+        }
         if (const int n = lumieres::g_version, c = plansVus; n != eclairageVu || c != plansEclaires) {
             {
                 std::lock_guard<std::mutex> g(lumieres::g_verrou);
@@ -11991,6 +12023,7 @@ inline void tenirSansGarde(bool ouvert) {
         g_apparition = {GetTickCount64() + 15000};
         delete l;
     }
+    if (fermer || neuve) reglerEnfin();
     if (sortir && ouvert && !g_l && !neuve) g_retour.dit = false, g_retour.partir();
     if (neuve) {
         g_attendu = g_rassis.fin && !neuve->tournage ? g_rassis : Rassis{};
