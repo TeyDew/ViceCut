@@ -123,6 +123,15 @@ inline int images(size_t i) {
     const int m = morceaux(i);
     return int(i) < g_passage->chauffe ? m : m - 1 + g_r.pose + g_coupe + g_r.cote * g_r.cote * g_r.repos + GARDE;
 }
+/// Sans flou, et si les cheveux se laissent tenir : le corps fait tout son chemin dès les premières images du jeu, comme en jeu, puis le temps s'arrête jusqu'à
+/// l'image du film suivante. Partagé en douze petits pas, leur calcul les durcissait et les secouait deux fois trop.
+inline bool g_plein;                           // choisi au début de chaque image du film
+inline bool plein() { return g_plein; }
+inline void choisir() { g_plein = !g_r.sous && cadence::g_tenable && !cadence::g_secours; }
+inline int chemin(size_t i) {
+    const int m = morceaux(i);
+    return !plein() || int(i) < g_passage->chauffe ? m : std::clamp(int(std::ceil(pasDe(i) * 60 - 0.2)), 1, m);
+}
 /// Le pas d'une image de la mise en route.
 inline float marche(size_t i) { return std::max(cadence::ARRET, pasDe(i) / float(morceaux(i))); }
 /// Le décalage numéro D, en pixels ; `decaler` en fait des angles.
@@ -178,17 +187,23 @@ inline void commencer() {  // le premier de la vidéo après une mise en route :
 // pas à un autre on passe peu à peu, comme le jeu le fait lui-même au ralenti.
 inline float g_pasDit = 1.0f / 60;             // le dernier pas donné
 inline void dire(float pas) { cadence::mener(g_pasDit = pas); }
-inline void versLe(float pas) { dire(std::clamp(pas, g_pasDit / RAMPE, g_pasDit * RAMPE)); }
+inline void versLe(float pas) { if (plein()) return dire(pas); dire(std::clamp(pas, g_pasDit / RAMPE, g_pasDit * RAMPE)); }
 /// Le pas de chaque image du jeu, là où l'on en est.
 inline float finesse() {
+    if (plein()) return int(g_i) < g_passage->chauffe ? 1.0f / 60 : cadence::ARRET;
     const auto& t = g_passage->t;
     const size_t i = std::min(std::max(g_i, size_t(std::max(1, g_passage->chauffe + (g_r.sous ? 0 : 1)))), t.size() - 1);  // sans flou, la première image vient de la mise en route
     const double d = i ? t[i] - t[i - 1] : 0;
     return float(std::clamp((d > 0 ? d : 1 / g_r.ips) * (g_r.sous ? std::min(1.f, g_r.ouvert) / g_r.sous : 1.0 / (images(i) - g_coupe)), double(cadence::ARRET), 1.0 / 30));
 }
 /// Un pas du film, de PAS en temps ordinaire. Pendant une attente la fumée avance et le film non : les pas suivants sont plus courts d'autant.
-inline float cible(float pas) { return pas * std::clamp(1 - g_dette / (pas * float(g_r.sous ? g_r.sous : images(g_i) - g_coupe)), 0.25f, 1.25f); }
-inline void devoir(float x) { g_dette = std::clamp(g_dette + x, -0.05f, 0.05f); }
+inline float cible(float pas) { return plein() ? pas : pas * std::clamp(1 - g_dette / (pas * float(g_r.sous ? g_r.sous : images(g_i) - g_coupe)), 0.25f, 1.25f); }
+inline void devoir(float x) { if (!plein()) g_dette = std::clamp(g_dette + x, -0.05f, 0.05f); }
+/// D'une image du jeu à la suivante, dans une image du film.
+inline void suivre() {
+    if (!plein()) return void((versLe(cible(finesse())), devoir(g_pasDit - finesse())));
+    dire(g_s < chemin(g_i) ? std::max(cadence::ARRET, pasDe(g_i) / float(chemin(g_i))) : cadence::ARRET);
+}
 inline void marcher(float pas) { versLe(cible(pas)), devoir(g_pasDit - pas); }
 /// Attendre un instant, sans changer d'allure, ou plus longtemps : le temps s'arrête alors presque, mais peu à peu.
 inline void souffler() { versLe(cible(finesse())), devoir(g_pasDit); }
@@ -289,12 +304,27 @@ inline bool reposer() {
     g_repose = g_patience = 0, g_perdueDe = 0, g_dette = g_detteAvant;
     return false;
 }
+/// Ce que le corps vit à cette image, pour ses cheveux : le chemin fait depuis l'image d'avant, et rien pendant une attente, ni pendant que
+/// l'œil se fait à une autre caméra : ils gardent leur élan. Sans mise en route, ils ont le temps normal à la première image pour se poser.
+struct Corps {
+    const float& t;
+    static inline double vu = -1;
+    ~Corps() {
+        const double d = std::abs(double(t) - std::exchange(vu, double(t)));
+        if (!g_ouvert || !g_passage || !g_tourne || !plein() || int(g_i) < g_passage->chauffe) { cadence::g_corps = -1.0f; return; }
+        const bool saute = g_coupe > 0 && !g_i && g_s <= morceaux(g_i) + ECLAT + 2;
+        const float a = saute || d > 0.5 ? 1.0f / 60 : std::clamp(float(d), cadence::ARRET, 0.05f);
+        cadence::g_corpsVecu = cadence::g_corpsVecu + double(a > cadence::ARRET * 1.01f ? a : 0), cadence::g_corps = a;
+    }
+};
 /// Une fois par image du jeu : l'instant à montrer. PRET : la scène est là ; NOTRE : l'image d'avant montrait bien notre caméra. Faux : le lecteur fait comme d'habitude.
 inline bool avancer(float& t, bool pret, long tics, bool notre = true) {
     std::lock_guard<std::mutex> g(g_verrou);
+    const Corps corps{t};
     g_tic = {};
     if (!g_ouvert || !g_passage) return g_route = g_charge = false, g_pasDit = 1.0f / 60, cadence::mener(-1), false;
     const Passage& p = *g_passage;
+    if (!g_s) choisir();
     g_route = int(g_i) < p.chauffe - 1;
     if (!notre) perdre();
     if (g_i >= p.t.size()) g_perdueDe = 0, g_repose = 0;  // la dernière était bonne : plus rien à refaire
@@ -308,6 +338,8 @@ inline bool avancer(float& t, bool pret, long tics, bool notre = true) {
     if (!pret || !netPret()) return g_i && int(g_i) >= p.chauffe ? patienter() : (g_pasDit = 1.0f / 60, cadence::mener(-1)), g_attentes++, t = float(g_i || g_s ? g_ici : p.t[0]), true;
     if (g_repose && reposer()) return t = float(g_i || g_s ? g_ici : p.t[0]), true;
     // Après une attente, le temps reprend son pas avant que le film reparte.
+    if (plein() && g_i < p.t.size() && int(g_i) >= p.chauffe && g_s < chemin(g_i))
+        if (const float a = g_pasDit; suivre(), g_pasDit > a * 1.01f) return t = float(g_i || g_s ? g_ici : p.t[0]), true;
     if (g_i && g_i < p.t.size() && int(g_i) >= p.chauffe && g_pasDit * RAMPE < cible(finesse()) * 0.99f) return souffler(), t = float(g_ici), true;
     if (g_i >= p.t.size()) {  // fini : il reste arrêté sur la dernière
         g_tourne = false, g_vif = false, g_i = p.t.size() - 1, versLe(finesse()), g_passage.reset();
@@ -317,9 +349,9 @@ inline bool avancer(float& t, bool pret, long tics, bool notre = true) {
     if (!g_i && !g_s && p.chauffe != 1 && !charge(0)) return g_charge = true, versLe(finesse()), g_attentes++, t = float(p.t[0]), true;
     g_avant = {g_i, g_s, g_coupe, g_decidees, g_depuis, g_dette};
     if (g_r.sous) return avancerFlou(t, tics);
-    const int m = morceaux(g_i), n = images(g_i), fixe = m - 1 + g_r.pose + g_coupe;
+    const int m = morceaux(g_i), k = chemin(g_i), n = images(g_i), fixe = m - 1 + g_r.pose + g_coupe;
     const double de = g_i ? p.t[g_i - 1] : p.t[0];
-    t = float(g_ici = g_s < m - 1 ? de + (p.t[g_i] - de) * (g_s + 1) / m : p.t[g_i]);
+    t = float(g_ici = g_s < k - 1 ? de + (p.t[g_i] - de) * (g_s + 1) / k : p.t[g_i]);
     if (int(g_i) >= p.chauffe) {
         const int x = std::min(g_s, n - 1) - fixe, d = std::max(0, x) / std::max(1, g_r.repos);
         g_tic.image = p.premiere + long(g_i) - p.chauffe;
@@ -345,13 +377,13 @@ inline bool avancer(float& t, bool pret, long tics, bool notre = true) {
         g_s++;
         if (int(g_i) < p.chauffe) dire(marche(g_i));
         else if (g_coupe > 0) versLe(c >= 2 && c + 1 <= ECLAT ? 1.0f / 60 : finesse());
-        else marcher(finesse());
+        else suivre();
     } else if (g_i + 1 < p.t.size() && int(g_i) + 1 >= p.chauffe && p.premiere + long(g_i) + 1 - p.chauffe - g_ecrites >= PLACES) g_s = n, patienter(), g_attentes++;  // la vidéo est en retard : on l'attend
     else {
         if (int(g_i) >= p.chauffe) g_decidees = p.premiere + long(g_i) - p.chauffe + 1;
         g_i++, g_s = 0, g_coupe = 0;
         if (g_i < p.t.size() && int(g_i) < p.chauffe) dire(marche(g_i));
-        else if (g_i < p.t.size()) marcher(finesse());
+        else if (g_i < p.t.size()) suivre();
     }
     return true;
 }
@@ -635,7 +667,7 @@ inline bool ouvrir(const Reglages& r, std::function<bool(const uint8_t*, size_t)
 inline void passage(std::vector<double> t, int chauffe, std::vector<float> viseur = {}, std::vector<float> voile = {}) {
     if (!g_ouvert || t.empty()) return;
     std::lock_guard<std::mutex> g(g_verrou);
-    g_passage = std::make_unique<Passage>();
+    g_passage = std::make_unique<Passage>(), choisir();
     g_passage->t = std::move(t), g_passage->viseur = std::move(viseur), g_passage->voile = std::move(voile), g_passage->chauffe = chauffe, g_passage->premiere = g_decidees;
     g_iVu = 0, g_ici = g_passage->t[0];  // une vue qui saute avant la première image repart de celle-ci, pas de la dernière du passage d'avant
     g_i = 0, g_s = 0, g_coupe = chauffe ? 0 : COUPE, g_dette = 0, g_depuis = -1, g_patience = 0, g_vague++, g_repose = 0, g_perdueDe = 0;

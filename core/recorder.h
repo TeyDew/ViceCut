@@ -46,6 +46,7 @@
 #include "skeleton.h"
 #include "face.h"
 #include "billboards.h"
+#include "hair_clock.h"
 #include "part_counts.h"
 #include "part_pool.h"
 #include "outfit_slots.h"

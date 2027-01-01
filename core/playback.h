@@ -11724,7 +11724,7 @@ struct Lecteur {
         chrono(1, et);
         viserChamp();
         const bool exact = film::g_ouvert || P->tournage || (g_essai & 4096);
-        if (tv < tvPosee - 0.05f || (avance() || film::g_ouvert ? bond(tv - tvPosee) : tv > tvPosee + 0.05f)) sauts++, sautImage = images;
+        if (tv < tvPosee - 0.05f || (avance() || film::g_ouvert ? bond(tv - tvPosee) : tv > tvPosee + 0.05f)) sauts++, sautImage = images, meches::g_sautA = GetTickCount64();
         tvPosee = tv;
         for (size_t i = 0; i < acteurs.size(); i++) {
             Acteur& a = acteurs[i];

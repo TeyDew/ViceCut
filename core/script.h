@@ -63,13 +63,14 @@ inline void tenirPause() {
         if (const float t = lecture::g_l ? lecture::g_l->tv : -1; t != instant) { if (!marche && !marchait) figerA = GetTickCount64() + 1200; instant = t; }
         marchait = marche;
         cadence::calmer(va == VITESSE_PAUSE && !cadence::g_tenus && GetTickCount64() >= figerA);
+        meches::g_arret = va == VITESSE_PAUSE && !cadence::g_tenus;
         for (uint64_t f : {jeu::SET_PED_DENSITY, jeu::SET_SCENARIO_PED_DENSITY, jeu::SET_AMBIENT_PED_DENSITY,
                            jeu::SET_PARKED_VEHICLE_DENSITY, jeu::SET_RANDOM_VEHICLE_DENSITY, jeu::SET_VEHICLE_DENSITY})
             vh::appel(f, 0.0f);
         if (!enPause) vh::appel(jeu::PAUSE_CLOCK, true, false);
         relances = 60;
     } else {
-        cadence::calmer(false);
+        cadence::calmer(false), meches::g_arret = false;
         if (relances > 0) relances--, vh::appel(jeu::SET_TIME_SCALE, 1.0f);
         if (enPause) vh::appel(jeu::PAUSE_CLOCK, false, false);
     }
@@ -1082,6 +1083,11 @@ inline std::string executer(const std::string& l) {
         return format("%d tenues rendues", n);
     }
     if (o == "studio") return studio::ordre(s);
+    if (o == "meches") {  // meches [0|1] : les cheveux tenus en pause et à l'export, ou non
+        int x = 1;
+        if (s >> x) meches::g_coupe = !x, cadence::g_tenable = x && meches::g_crochet > 0;
+        return format("crochet %d, coupé %d ; %ld arrêts, %ld pas donnés, %ld reprises", meches::g_crochet, int(meches::g_coupe), long(meches::g_geles), long(meches::g_donnes), long(meches::g_repris));
+    }
     if (o == "aspects") return s >> o, lecture::g_l ? lecture::g_l->direAspects(o == "tout") : "lecteur fermé";  // aspects [tout] : les véhicules du clip qui n'ont pas les pièces ou la plaque de la prise
     if (o == "traceurs") {  // traceurs : combien de véhicules du monde en portent un, et combien des nôtres
         static std::vector<Entite> v(4096);
@@ -2354,6 +2360,7 @@ inline void prendreLeRythme() {
     if (!tirs::accrocher(lecture::module_)) journal(L"coups de feu gardés sans leur direction exacte : fonction du jeu introuvable");
     if (!vitres::accrocher(lecture::module_)) journal(L"coups sur les vitres pas gardés : fonctions du jeu introuvables");
     if (!panneaux::accrocher(lecture::module_)) journal(L"panneaux publicitaires pas surveillés : fonction du jeu introuvable");
+    if (!meches::accrocher(lecture::module_)) journal(L"cheveux pas tenus en pause ni à l'export : fonction du jeu introuvable, l'export garde son ancien rythme");
     allure::reprendreTenues();
     if (!creuses::accrocher(lecture::module_)) journal(L"tenues vides pas surveillées : fonction du jeu introuvable");
     if (!vides::accrocher(lecture::module_)) journal(L"parties sans forme pas surveillées : fonction du jeu introuvable");
@@ -2411,7 +2418,7 @@ inline void principal() {
     lecture::g_moi.finirSuite();
     allure::leguerTenues();
     // Même si une création traîne encore et garde cette copie en mémoire, le jeu et ViceHook sont rendus : la suivante s'y accroche.
-    const bool rendus = creuses::decrocher() & reserves::decrocher() & vides::decrocher() & (visage::decrocher(), squelette::decrocher()) & tole::decrocher() & attache::decrocher() & version::decrocher() & memoire::decrocher() & pneus::decrocher() & vitres::decrocher() & vfx::decrocher() & rayures::decrocher() & tirs::decrocher() & panneaux::decrocher() & comptes::decrocher() & pieces::decrocher() & greffe::decrocher() & voixmoteur::decrocher() & voix::decrocher();
+    const bool rendus = meches::decrocher() & creuses::decrocher() & reserves::decrocher() & vides::decrocher() & (visage::decrocher(), squelette::decrocher()) & tole::decrocher() & attache::decrocher() & version::decrocher() & memoire::decrocher() & pneus::decrocher() & vitres::decrocher() & vfx::decrocher() & rayures::decrocher() & tirs::decrocher() & panneaux::decrocher() & comptes::decrocher() & pieces::decrocher() & greffe::decrocher() & voixmoteur::decrocher() & voix::decrocher();
     if (rendus && lecture::fibres == 0) SetEvent(fini);
 }
 }  // namespace script

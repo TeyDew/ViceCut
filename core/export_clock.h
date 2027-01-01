@@ -166,6 +166,10 @@ inline bool trouver() {
     if (const float a = *g_mini; !(a > 0 && a < 0.01f)) return g_pourquoi = "pas le plus court inattendu", false;
     return g_etat = 1, g_pourquoi = "", true;
 }
+// Le temps que le corps vit à cette image d'un export, pour ses cheveux et ses vêtements ; négatif, celui du jeu. Et s'il peut leur être donné (hair_clock.h).
+inline std::atomic<float> g_corps{-1};
+inline std::atomic<double> g_corpsVecu{0};  // en tout, depuis le chargement du mod : le jeu saute des images pour ceux qui sont loin
+inline std::atomic<bool> g_tenable{false};
 /// L'éditeur est à l'arrêt. Le jeu a beau être ralenti mille fois, il avance d'un trois-millième de seconde au moins par image, et sa montre du dessin d'une
 /// image entière : les cheveux retombaient encore pendant cinq secondes, puis sursautaient à la reprise. Les deux s'arrêtent presque aussi.
 inline std::atomic<bool> g_calme{false};
