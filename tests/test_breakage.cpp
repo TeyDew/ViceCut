@@ -54,6 +54,18 @@ struct Scene {
 #define EST(...) V(Scene::vrai() == M(__VA_ARGS__))
 
 int main() {
+    {   // une lampe cassée laisse sa lumière morte : réparer la rallume, sans toucher à une lampe éteinte exprès ni à la voisine
+        static uint8_t objet[0x110], fich[0x60], l[3][0x110], ext[4], groupe[0x110], morceau[2 * 0x50], *liste[3]{l[0], l[1], l[2]}, *groupes[1]{groupe};
+        const auto poser = [](uint8_t* o, size_t ou, auto v) { memcpy(o + ou, &v, sizeof v); };
+        poser(fich, 0x2C, 3), poser(fich, 0x30, &liste[0]), poser(fich, 0x3C, 1), poser(fich, 0x40, &groupes[0]), poser(groupe, 0xF4, 2), poser(groupe, 0xF8, &morceau[0]);
+        l[0][0xF0] = 3, l[1][0xF0] = 1, l[2][0xF9] = 1, poser(l[2], 0xF0, &ext[0]), ext[0] = 7, ext[1] = 3, morceau[0x44] = 1, morceau[0x94] = 2;
+        static uint8_t* donne; donne = fich;
+        bris::fiche(objet), bris::g_fiche = [](uint32_t) { return donne; };
+        auto a = bris::lumieres(objet); V(a.combien == 3 && a.mortes == 3 && a.allumees == 0);
+        bris::lumieres(objet, true), a = bris::lumieres(objet); V(a.mortes == 0 && a.allumees == 2);
+        V(l[0][0xF0] == 2 && l[1][0xF0] == 0 && ext[0] == 7 && ext[1] == 2 && morceau[0x44] == 2 && morceau[0x94] == 2);
+        donne = nullptr; V(bris::lumieres(objet, true).combien == -1); bris::g_fiche = nullptr;
+    }
     setvbuf(stdout, nullptr, _IONBF, 0);
     Masque k;
     V(!bris::lire(objet, k));

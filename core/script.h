@@ -986,6 +986,16 @@ inline std::string executer(const std::string& l) {
         for (auto [n, k] : tailles) t += format(" %dx%d", k, n);
         return format("%zu objets, %d avec squelette, %d os, %.3f ms ; tailles", l.size(), avec, os, double(b_.QuadPart - a_.QuadPart) * 1000 / double(f_.QuadPart)) + t + r;
     }
+    if (o == "lumiere") {  // lumiere <adresse de l'objet> [rallumer] : ses lumières, combien sont mortes, et les rallumer (breakage.h)
+        uint64_t ou = 0;
+        std::string quoi;
+        s >> std::hex >> ou >> std::dec >> quoi;
+        const uint8_t* e = nullptr;
+        decor::parcourir([&](const decor::Vu& v) { if (reinterpret_cast<uint64_t>(v.e) == ou) e = v.e; });
+        if (!e) return "pas un objet de la carte";
+        const bris::Lumieres a = bris::lumieres(e, quoi == "rallumer"), b = bris::lumieres(e);
+        return format("%d lumières, %d mortes, %d allumées, puis %d mortes, %d allumées ; %ld rallumées en tout", a.combien, a.mortes, a.allumees, b.mortes, b.allumees, bris::g_rallumees);
+    }
     if (o == "bris") {  // bris [<rayon>] : les objets de la carte à qui il manque une partie, et ceux dont le clip dit qu'ils cassent (breakage.h)
         float rayon = 60;
         s >> rayon;

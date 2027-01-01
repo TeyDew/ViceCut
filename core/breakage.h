@@ -76,8 +76,55 @@ inline int morceauDe(const uint8_t* e, int g) {
     }
     return -1;
 }
+/// Quand une lampe casse, le jeu note sa lumière comme morte, et FIX_OBJECT_FRAGMENT la laisse morte. On efface cette note, comme le fait le jeu quand il répare lui-même.
+///   fiche des lumières de l'objet : +0x2C et +0x30 ses lumières, +0x3C et +0x40 ses groupes
+///   lumière : son état à +0xF0, ou à l'octet 1 de ce que +0xF0 désigne quand +0xF9 a le bit 0 ; groupe : +0xF4 combien, +0xF8 des morceaux de 0x50 octets, état à +0x44
+///   état : bit 0 morte, bit 1 allumée
+using FicheFn = uint8_t* (*)(uint32_t);
+inline FicheFn g_fiche;
+inline long g_rallumees = 0;
+inline uint8_t* fiche(const uint8_t* e) {
+    static bool cherche = false;
+    if (!cherche && vh::patternFind) {
+        cherche = true;
+        int n = 0;
+        const auto p = static_cast<const uint8_t*>(vh::patternFind("56 48 83 EC 20 48 85 C9 74 25 48 89 CE E8 ? ? ? ? 8B 8E 9C 00 00 00 E8 ? ? ? ? 48 85 C0 74 ? 48 89 C1 48 83 C4 20 5E E9", &n));
+        if (p && n == 1) {
+            int32_t d;
+            memcpy(&d, p + 0x19, 4), g_fiche = reinterpret_cast<FicheFn>(const_cast<uint8_t*>(p) + 0x1D + d);
+        }
+    }
+    uint32_t id;
+    memcpy(&id, e + 0x9C, 4);
+    return g_fiche ? g_fiche(id) : nullptr;
+}
+/// Combien de lumières l'objet porte, et combien sont mortes. RALLUMER : elles ne le sont plus.
+struct Lumieres { int combien = -1, mortes = 0, allumees = 0; };
+inline Lumieres lumieres(const uint8_t* e, bool rallumer = false) {
+    Lumieres r;
+    __try {
+        const auto lire4 = [](const uint8_t* o, size_t ou) { uint32_t x; memcpy(&x, o + ou, 4); return x; };
+        const auto ptr = [](const uint8_t* o, size_t ou) { uint8_t* x; memcpy(&x, o + ou, 8); return x; };
+        const uint8_t* f = fiche(e);
+        if (!f) return r;
+        r.combien = int(lire4(f, 0x2C));
+        for (uint32_t k = 0; k < lire4(f, 0x2C) && k < 256; k++) {
+            uint8_t* l = ptr(ptr(f, 0x30), k * 8);
+            uint8_t* etat = l[0xF9] & 1 ? ptr(l, 0xF0) + 1 : l + 0xF0;
+            r.mortes += *etat & 1, r.allumees += (*etat & 3) == 2;
+            if (rallumer && *etat & 1) *etat &= 0xFE, g_rallumees++;
+        }
+        for (uint32_t k = 0; rallumer && k < lire4(f, 0x3C) && k < 256; k++) {
+            const uint8_t* g = ptr(ptr(f, 0x40), k * 8);
+            for (uint32_t m = 0; m < lire4(g, 0xF4) && m < 256; m++)
+                if (uint8_t& etat = ptr(g, 0xF8)[0x44 + m * 0x50]; etat & 1) etat = (etat & 0xFC) | 2;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return r;
+}
 inline long g_repares = 0, g_casses = 0;
-inline void reparer(const Entite& x) { vh::appel(buissons::REPARER, x), g_repares++; }
+inline void reparer(const Entite& x, const uint8_t* e) { vh::appel(buissons::REPARER, x), g_repares++, lumieres(e, true); }
 inline void casser(const Entite& x, const uint8_t* e, const Masque& m) {
     for (int g = 0; g < PARTIES; g++) {
         if (!m.a(g)) continue;

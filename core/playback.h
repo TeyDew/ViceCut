@@ -7925,7 +7925,7 @@ struct Lecteur {
         }
     }
     // ---- ce qui casse sur place dans un objet de la carte (breakage.h)
-    struct Casse { Entite x; uint8_t* e; bris::Tenue t; bool laisse = false; };
+    struct Casse { Entite x; uint8_t* e; bris::Tenue t; bool laisse = false; int rallumer = 0; };
     std::unordered_map<uint64_t, Casse> cassees;
     struct AVoir { decor::Vu v; bris::Masque vu; };
     std::vector<AVoir> aVoirCasses;
@@ -7973,7 +7973,8 @@ struct Lecteur {
             }
             if (c.laisse) continue;
             const bris::Geste g = c.t.suivre(l == P->bris.end() ? aucun : l->second, vu, {tv, tics, P->avecBris, avance(), c.t.su && bond(tv - c.t.tv), P->tournage, premier});
-            if (g == bris::Reparer) bris::reparer(c.x), bris::casser(c.x, v.e, c.t.remis), battantsVus.erase(v.e);
+            if (c.rallumer && c.rallumer--) bris::lumieres(v.e, true);  // le jeu a pu la redire morte juste après : il regardait encore l'objet d'avant
+            if (g == bris::Reparer) bris::reparer(c.x, v.e), bris::casser(c.x, v.e, c.t.remis), battantsVus.erase(v.e), c.rallumer = 3;
             else if (g == bris::Casser) bris::casser(c.x, v.e, c.t.voulu.sans(vu));
         }
         aVoirCasses.clear(), morceauxLa.clear();
@@ -7991,7 +7992,7 @@ struct Lecteur {
             bris::Masque ici;
             const auto r = parIdentifiant.find(k);
             if (c.laisse || (r != parIdentifiant.end() && P->racines[size_t(r->second)].t < JAMAIS) || !decor::voir(c.e, v) || v.identifiant != k || !tient(c) || !bris::lire(c.e, ici) || ici == c.t.avant) continue;
-            if (ici.sans(c.t.avant)) bris::reparer(c.x), ici = {};
+            if (ici.sans(c.t.avant)) bris::reparer(c.x, c.e), ici = {};
             bris::casser(c.x, c.e, c.t.avant.sans(ici));
         }
         cassees.clear();
