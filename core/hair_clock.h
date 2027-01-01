@@ -49,27 +49,53 @@ struct Elan {
         p[0x205] = uint8_t((p[0x205] & ~2) | coup), *lisse(p) = pas;
     }
 };
-/// Export : ce que cette personne a vécu depuis son dernier calcul. Une image du film en fait douze du jeu, qui n'anime au loin qu'une image sur deux, trois ou
-/// six : celle où le corps avance pouvait ne jamais être la sienne.
-struct Vu { std::atomic<const void*> qui{nullptr}; double vecu = 0; };
+/// Ce qu'on retient de chaque personne tant que l'éditeur tient le monde. VECU : où en était le film à son dernier calcul. Une image du film en fait douze du
+/// jeu, qui n'anime au loin qu'une image sur deux, trois ou six : celle où le corps avance pouvait ne jamais être la sienne.
+/// POSE : calculs qu'il reste à faire, au pas normal, même le temps arrêté : quelqu'un qui apparaît, ou que le clip vient de déplacer, a les cheveux en position
+/// de départ, et figés ainsi ils ne retombaient qu'une fois le film reparti.
+struct Vu { std::atomic<const void*> qui{nullptr}; uint32_t image = 0; double vecu = 0; ULONGLONG saut = 0; int pose = 0; };
 inline Vu g_vus[4096];
-inline float vecu(const void* p, float ici, double total) {
+inline std::atomic<bool> g_editeur{false};     // l'éditeur tient le monde
+constexpr int POSER = 24;                      // calculs
+constexpr int32_t ABSENT = 24, OUBLIE = 600;   // images du jeu
+inline Vu* trouver(const void* p, double total) {
     const size_t k = (reinterpret_cast<uintptr_t>(p) >> 4) * 11400714819323198485u >> 52;
+    const uint32_t ici = squelette::g_image;
+    Vu* v = nullptr;
+    const void* q = nullptr;
     for (size_t i = 0; i < 64; i++) {
-        Vu& v = g_vus[(k + i) % std::size(g_vus)];
-        const void* q = nullptr;
-        if (v.qui.compare_exchange_strong(q, p)) return v.vecu = total, ici;
-        if (q != p) continue;
-        const double d = total - std::exchange(v.vecu, total);
-        return d > 0.25 ? ici : std::max(ici, std::min(float(d), 0.05f));
+        Vu& x = g_vus[(k + i) % std::size(g_vus)];
+        const void* la = x.qui;
+        if (la == p) {
+            // À l'export, deux images du film en font déjà vingt-quatre du jeu : quelqu'un caché un instant par un poteau garde son élan.
+            const bool parti = int32_t(ici - std::exchange(x.image, ici)) > ABSENT;
+            if (cadence::g_tenus ? total - x.vecu > 0.25 : parti) x.pose = POSER, x.vecu = total;
+            return &x;
+        }
+        if (!v && (!la || int32_t(ici - x.image) > OUBLIE)) v = &x, q = la;
+        if (!la) break;
     }
-    return ici;
+    if (!v || !v->qui.compare_exchange_strong(q, p)) return nullptr;
+    v->image = ici, v->vecu = total, v->saut = g_sautA, v->pose = POSER;
+    return v;
+}
+inline float vecu(Vu& v, float ici, double total) {
+    const double d = total - std::exchange(v.vecu, total);
+    return d > 0.25 ? ici : std::max(ici, std::min(float(d), 0.05f));
 }
 /// Par personne et par image du jeu, avant le calcul.
 inline uintptr_t __fastcall passe(uint8_t* p, void* b, float dt, void* d, void* e) {
     g_dedans++;
-    const float film = cadence::g_tenus ? float(cadence::g_corps) : -1;
-    const Pas x = g_coupe ? Pas{dt, false} : decider(dt, *lisse(p), film >= 0 ? vecu(p, film, cadence::g_corpsVecu) : -1, g_arret && GetTickCount64() - g_sautA < RETOMBER);
+    const double total = cadence::g_corpsVecu;
+    Vu* v = !g_coupe && (g_editeur || cadence::g_tenus) ? trouver(p, total) : nullptr;
+    float film = cadence::g_tenus ? float(cadence::g_corps) : -1;
+    if (film >= 0 && v) film = vecu(*v, film, total);
+    Pas x = g_coupe ? Pas{dt, false} : decider(dt, *lisse(p), film, g_arret && GetTickCount64() - g_sautA < RETOMBER);
+    if (v) {
+        if (const ULONGLONG s = g_sautA; std::exchange(v->saut, s) != s) v->pose = POSER;
+        if (x.donne < NUL && v->pose > 0) x = {NORMAL, true};
+        if (x.donne >= NUL && v->pose > 0) v->pose--;
+    }
     const Elan elan(p);
     if (x.oublier) {
         (x.donne < NUL ? g_geles : x.donne == dt ? g_repris : g_donnes)++;

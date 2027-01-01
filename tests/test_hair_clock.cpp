@@ -16,15 +16,15 @@ static float lisser(float s, float brut) {
 static float g_heure = 1, g_sept[7] = {1, 1, 1, 1, 1, 1, 1}, g_plancher = 0.0003f;
 static void* g_fausseCase;
 
-// Le jeu, pour une personne : sa vitesse, et l'à-coup qui remet tout à zéro à l'image suivante. +0x1C0 : sa place d'avant ; +0x1B4 : sa vitesse d'avant.
+// Le jeu, pour une personne : sa vitesse, et l'à-coup qui la remet à zéro. +0x1C0 : sa place d'avant ; +0x1B4 : sa vitesse d'avant.
 static float g_ici, g_coup;
+static int g_calculs;
 static uintptr_t __fastcall faux(uint8_t* p, void*, float brut, void*, void*) {
     float &s = *meches::lisse(p), &v = *reinterpret_cast<float*>(p + 0x1B4), &place = *reinterpret_cast<float*>(p + 0x1C0);
-    if (p[0x205] & 2) s = 0, v = 0, p[0x205] = uint8_t(p[0x205] & ~2);
     s = lisser(s, brut);
     const float w = brut > 0 ? (g_ici - place) / brut : 0;
-    if (brut > 0 && std::abs(w - v) / brut > 5000) p[0x205] |= 2;
-    g_coup = std::abs(w - v), v = w, place = g_ici;
+    const bool porte = p[0x205] & 2, coup = porte || (brut > 0 && std::abs(w - v) / brut > 5000);
+    g_coup = porte ? 0 : std::abs(w - v), v = coup ? 0 : w, place = g_ici, p[0x205] = uint8_t(p[0x205] & ~2), g_calculs += s >= meches::NUL;
     return 0;
 }
 
@@ -46,6 +46,37 @@ int main() {
         court(NORMAL, true);
         voir("sans la correction, le même faux jeu en donne une", g_coup > 1, double(g_coup));
         g_coupe = false;
+    }
+    {
+        // Ceux qui apparaissent alors que le temps est arrêté, et un saut dans le clip.
+        static uint8_t p[6][0x400];
+        g_vraie = faux, g_editeur = true, g_arret = true, squelette::g_image = 100;
+        const auto calculs = [&](uint8_t* q, int n) { g_calculs = 0; for (int i = 0; i < n; i++) squelette::g_image++, passe(q, nullptr, 1.7e-5f, nullptr, nullptr); return g_calculs; };
+        int n = calculs(p[0], 200);
+        voir("quelqu'un apparaît pendant une pause : ses cheveux se posent, puis se figent", n == POSER, n);
+        n = calculs(p[0], 200);
+        voir("il reste là : plus rien", n == 0, n);
+        squelette::g_image += ABSENT + 5, n = calculs(p[0], 200);
+        voir("il revient après une absence : ils se posent encore", n == POSER, n);
+        g_arret = false, cadence::g_tenus = true, cadence::g_corps = cadence::ARRET, n = calculs(p[0], 42);
+        voir("une autre caméra à l'export : ceux déjà là restent figés", n == 0, n);
+        n = calculs(p[1], 42);
+        voir("et ceux qui n'y étaient pas se posent", n == POSER, n);
+        g_sautA = GetTickCount64() - 5000, n = calculs(p[1], 42);
+        voir("un autre passage du clip : ils se posent sur leur nouvelle place", n == POSER, n);
+        cadence::g_corps = NORMAL, calculs(p[1], 6), cadence::g_corpsVecu = cadence::g_corpsVecu + 0.03, squelette::g_image += 2 * ABSENT, cadence::g_corps = cadence::ARRET, n = calculs(p[1], 42);
+        voir("caché deux images du film par un poteau : rien de forcé", n <= 1, n);
+        cadence::g_corpsVecu = cadence::g_corpsVecu + 1, squelette::g_image += 2 * ABSENT, n = calculs(p[1], 42);
+        voir("parti une seconde du film : ils se posent", n == POSER, n);
+        cadence::g_tenus = false;
+        static uint8_t foule[6000][16];
+        for (auto& q : foule) trouver(q, 0);
+        squelette::g_image += OUBLIE + 1;
+        int places = 0;
+        for (int i = 0; i < 3000; i++) places += trouver(foule[i], 0) != nullptr;
+        voir("les places de ceux qui sont partis resservent", places == 3000, places);
+        g_editeur = false, n = calculs(p[3], 50);
+        voir("en jeu, personne n'est posé de force", n == 0, n);
     }
     float s = NORMAL;
     const auto image = [&](float dt, float film = -1, bool retombe = false) { const Pas p = decider(dt, s, film, retombe); return s = lisser(p.oublier ? 0 : s, p.donne); };
@@ -107,7 +138,8 @@ int main() {
         for (int i = 0; i < 720; i++) {
             const float ici = i % 12 == 1 ? NORMAL : cadence::ARRET;
             if (i % 12 == 1) total += double(NORMAL);
-            if (i % n == 0) if (const float x = meches::vecu(qui + n * 16, ici, total); x > NUL) v += double(x);
+            squelette::g_image++;
+            if (i % n == 0) if (const float x = meches::vecu(*meches::trouver(qui + n * 16, total), ici, total); x > NUL) v += double(x);
         }
         voir("quelqu'un animé une image sur quelques-unes vit tout le film", std::abs(v - (total - 5)) < 0.018, v);
     }
