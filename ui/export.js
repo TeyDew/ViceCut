@@ -79,6 +79,8 @@ const Export = {
     return Math.round(x * (this.codec() === 'H.265' ? 0.7 : 1)) * 1e6;
   },
   source() { return this.ecran || [etat.l, etat.h]; },
+  /** Ce qui reste de la hauteur du jeu dans un film plus large que l'écran, en %. */
+  hauteurGardee() { const [sl, sh] = this.source(); return Math.min(100, Math.round(100 * (sl / sh) / this.aspect())); },
   /** Combien de prises de vue par côté pour que chaque pixel de la vidéo soit vraiment calculé par le jeu. */
   prises(res) { const [l, h] = this.taille(res), [sl, sh] = this.source(), k = Math.min(sl / l, sh / h); return Math.min(4, Math.max(1, Math.ceil(1 / k - 0.01))); },
   /** Avec le flou, le temps ne s'arrête plus sur chaque image : SOUS instants d'une image à la suivante, dont l'obturateur garde les EXPO derniers (ils
@@ -175,7 +177,7 @@ const Export = {
         <label class="champ"><span>Nom de la vidéo</span><input type="text" id="r-nom" value="${echapper(this.nom ?? Langue.nom(FILM.nom))}" maxlength="100" spellcheck="false"></label>
         <button class="r-dossier" data-act="choisirVideos" title="Changer de dossier&#10;${echapper(d)}">${icone('dossier', 16)}<span><bdi>${echapper(d || 'Vidéos')}</bdi></span><b>Changer</b></button>
         <div class="formats">${this.reglagesDe('Format', 'format', FILM.format, FORMATS, '21:9 et 32:9 : les formats ultrawide des moniteurs. 21:9 : 2560 × 1080, 3440 × 1440, 5120 × 2160 ; 32:9 : 3840 × 1080, 5120 × 1440, 7680 × 2160.')}</div>
-        ${this.reglagesDe('Résolution', 'rRes', r.res, Object.keys(this.RES))}<p class="r-note" id="r-taille"></p>
+        ${this.reglagesDe('Résolution', 'rRes', r.res, Object.keys(this.RES))}<p class="r-note" id="r-taille"></p><p class="r-note" id="r-rogne" hidden></p>
         ${this.taille()[0] > this.taille()[1] ? `<div class="r-son">${bascule('Vidéo sur le côté', 'rCouchee', r.couchee, 'Pour TikTok, les Shorts et les Reels : l’image est tournée d’un quart de tour et remplit tout l’écran du téléphone. On la regarde en le couchant sur sa gauche. Un film en 16:9 y tient sans aucune bande noire.')}</div>` : ''}
         ${this.reglagesDe('Images par seconde', 'ips', FILM.ips, this.CADENCES)}
         ${this.reglagesDe('Qualité', 'rQualite', r.qualite, this.QUALITES, 'Haute laisse à chaque image le temps de se poser et garde plus de détails dans la nuit, la fumée et les mouvements rapides. Le rendu est un peu plus long, le fichier deux fois plus lourd. Maximale sert surtout avec le flou de mouvement : encore plus d’instants, pour une roue vue de près ou ce qui frôle la caméra. Dans tous les cas le DLSS et les images générées sont coupés : chaque image vient entièrement du jeu.')}<p class="r-alerte r-long" id="r-long" hidden></p>
@@ -195,6 +197,8 @@ const Export = {
   chiffres() {
     if (S.rendu !== 'reglages' || !$('#r-faits')) return;
     const c = this.prises(), t = this.taille(), s = this.source(), libre = this.nomLibre(), voulu = this.propre(this.nom ?? Langue.nom(FILM.nom)), d = this.disque;
+    const garde = this.hauteurGardee(), rogne = $('#r-rogne'); rogne.hidden = garde > 99;
+    rogne.textContent = `Ton écran est moins large que ce format : la vidéo est coupée en haut et en bas, elle garde ${garde} % de la hauteur du jeu.`;
     $('#r-taille').innerHTML = `${this.fois(this.fichier(t))}${this.couchee() ? ', tournée sur le côté' : ''}${c > 1
       ? `, composée de ${c * c} images du jeu${info(`Ton jeu tourne en ${this.fois(s)}. Chaque image de la vidéo est faite de ${c * c} images du jeu décalées d’une fraction de pixel : les détails sont vrais, rien n’est agrandi. ${c === 2 ? 'Pour une image d’un seul tenant, et un rendu plus rapide, lance le jeu à cette taille depuis le lanceur Tequila.' : ''}`)}`
       : s[0] * s[1] > t[0] * t[1] * 1.02 && Math.min(s[0] / t[0], s[1] / t[1]) > 1.01 ? `, réduite depuis ${this.fois(s)}` : ', un pixel du jeu pour un pixel de la vidéo'}`;
