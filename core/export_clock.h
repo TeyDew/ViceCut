@@ -89,15 +89,16 @@ inline long enAttente() {
     const long d = depuisPassage();
     return d ? d - 1 + (depuisDepart() >= g_delai) : 0;
 }
+inline bool g_enSecours;                       // au passage d'avant
+inline int g_notes, g_doubles;                 // délais notés ; passages de suite dans la même image
 /// À un passage : combien d'images il a manquées ; -1 s'il repasse dans la même.
 inline long manquees() {
-    static bool secours;
     static int64_t delais[9];
-    static int n;
+    int& n = g_notes;
     const long ici = g_passees, d = ici - g_auPassage;
-    const bool compte = std::exchange(secours, bool(g_secours)) || g_secours;  // celles d'avant la sortie du mode comptent encore
-    g_auPassage = ici;
-    if (!g_case || !compte) return n = 0;
+    const bool compte = std::exchange(g_enSecours, bool(g_secours)) || g_secours;  // celles d'avant la sortie du mode comptent encore
+    g_doubles = d ? 0 : g_doubles + 1;
+    if (!g_case || !compte || g_doubles > 3) return g_auPassage = ici, n = 0;  // plus personne ne compte les images : le rang doit avancer quand même
     if (d > 0) {  // la médiane : une image qui traîne une seconde ne doit pas le fausser
         delais[n++ % 9] = depuisDepart();
         int64_t m[9];
@@ -105,6 +106,7 @@ inline long manquees() {
         std::copy(delais, delais + k, m), std::nth_element(m, m + k / 2, m + k), g_delai = m[k / 2];
         if (n >= 18) n -= 9;
     }
+    g_auPassage = ici;
     return d - 1;
 }
 
@@ -219,7 +221,7 @@ inline bool prendre() {
     std::lock_guard<std::mutex> g(g_verrou);
     if (g_case) return true;
     if (!trouver() || !memoire::ecrire(g_laCase, reinterpret_cast<void*>(&heure), *g_laCase)) return false;
-    g_auPassage = long(g_passees), g_delai = 0;
+    g_auPassage = long(g_passees), g_delai = 0, g_enSecours = false, g_notes = g_doubles = 0;
     return g_case = g_laCase, true;
 }
 /// À la fin. Vrai quand plus personne n'est dans notre code.
