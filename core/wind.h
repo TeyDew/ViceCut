@@ -75,6 +75,9 @@ inline Etat a(const std::vector<Cle>& l, float t) {
     Etat e = x.e;
     for (int n = 0; n < 4; n++) e.vers[n] += (y.e.vers[n] - x.e.vers[n]) * k;
     for (int n = 0; n < 3; n++) e.large[n] = glisser(x.e.large[n], y.e.large[n], k), e.fine[n] = glisser(x.e.fine[n], y.e.fine[n], k);
+    // La distance ne fait que grandir ; si elle recule, le jeu l'a remise à zéro entre les deux.
+    for (auto nappe : {&Etat::large, &Etat::fine})
+        if (const float d = (y.e.*nappe)[3] - (x.e.*nappe)[3]; d > 0 && d < COTE) (e.*nappe)[3] += d * k;
     return e;
 }
 /// À chaque image du jeu. Fil du script.
