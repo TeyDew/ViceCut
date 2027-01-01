@@ -53,8 +53,8 @@ inline int ordinaire(const char* plaque) {
         if (!(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != ' ') return -1;
         lettre |= c >= 'A';
     }
-    if (!lettre) return -1;
-    for (int essai = 0; essai < 3; essai++)
+    if (!lettre || plaque[0] == 'W' || (plaque[3] == ' ' && plaque[4] == ' ' && plaque[0] > 'I')) return -1;
+    for (int essai = 0; essai < 5; essai++)
         for (uint32_t g = 0; g < 0x10000; g++) {
             Tirage t{uint16_t(g)};
             for (int i = 0; i < essai * PLAQUE; i++) t.tirer();
@@ -62,11 +62,10 @@ inline int ordinaire(const char* plaque) {
         }
     return -1;
 }
-/// Celle qui redonne ce numéro. Le jeu refuse parfois son premier tirage et recommence : faute de savoir lesquels, on prend alors la plus proche, par la
-/// gauche, où se lit le numéro du pare-chocs. D'une plaque que le jeu n'a pas tirée : toujours la même.
+/// Pour un numéro de service, celle qui le redonne. Le jeu refuse parfois son premier tirage et recommence : faute de savoir lesquels, on prend alors la plus proche, par la
+/// gauche, où se lit le numéro du pare-chocs. Pour une autre plaque : une graine quelconque, toujours la même.
 inline uint16_t de(const char* plaque) {
     if (!deService(plaque)) {
-        if (const int g = ordinaire(plaque); g >= 0) return uint16_t(g);
         uint32_t h = 2166136261u;
         for (int i = 0; i < PLAQUE && plaque[i]; i++) h = (h ^ uint8_t(plaque[i])) * 16777619u;
         return uint16_t(h ^ h >> 16);
@@ -114,7 +113,7 @@ inline int lireGarde(const Entite& e) {
 }
 /// -1 : on ne sait pas.
 inline int lire(const Entite& e) { return place::g_resoudre && pret() ? lireGarde(e) : -1; }
-/// À une copie, dès sa création : celle de la prise, sinon celle que dit la plaque. Faux : le jeu garde la sienne.
+/// À une copie, dès sa création. Sans graine gardée, celle de la plaque. Faux : le jeu garde la sienne.
 inline bool poser(const Entite& e, const char* plaque, int gardee = -1) {
     if (gardee < 0 && !*plaque) return false;
     return place::g_resoudre && pret() && ecrireGarde(e, gardee >= 0 ? uint16_t(gardee) : de(plaque));

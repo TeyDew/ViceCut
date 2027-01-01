@@ -1632,6 +1632,11 @@ inline void parfaire(Prise& P) {
             aspect::inventer(p.plaque, p.modele, p.id), p.plaqueInventee = true;
             for (aspect::Etape& e : p.aspects) if (!aspect::lisible(e.plaque)) memcpy(e.plaque, p.plaque, sizeof p.plaque);
         }
+        // Changer de plaque ne change pas la graine : la première plaque que le jeu a tirée la dit, pour tout le clip.
+        auto deviner = [&](const char* q) { if (p.graine < 0) p.graine = graine::deService(q) ? graine::de(q) : graine::ordinaire(q); };
+        if (!p.plaqueInventee) deviner(p.plaque);
+        for (const aspect::Etape& e : p.aspects) if (memcmp(e.plaque, p.plaque, 8)) deviner(e.plaque);
+        if (p.graine < 0) p.graine = graine::de(p.plaque);
         const auto it = p.pieces.empty() ? connues.find(p.modele) : connues.end();
         if (it == connues.end()) continue;
         std::vector<const Piste*> v;

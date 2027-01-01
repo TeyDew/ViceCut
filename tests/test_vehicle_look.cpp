@@ -188,11 +188,12 @@ int main(int argc, char** argv) {
         Blocs b;
         std::vector<uint8_t> d;
         met(d, 0.0), b.bloc(prise::Image, d);
-        for (uint32_t i = 1; i <= 6; i++) b.vehicule(i, i == 5 ? 99 : 7);
+        for (uint32_t i = 1; i <= 8; i++) b.vehicule(i, i == 5 ? 99 : 7);
         b.aspect(1, vide, {101, 201});                    // finie de monter à 0,5 s, repeinte à 9 s, plaque connue à 12 s
         b.aspect(2, texte, {101, 202});                   // rien d'autre : comme une prise d'avant
         b.aspect(3, nul, {}), b.aspect(4, vide, {104, 204}), b.aspect(5, vide, {});
         b.aspect(6, vide, {}), b.aspect(6, vide, {106}, 20.f);
+        b.aspect(7, "EK5  29H", {101, 202}), b.aspect(7, "WAOUH   ", {101, 202}, 20.f), b.aspect(8, "WAOUH   ", {101, 202}), b.aspect(8, "EK5  29H", {101, 202}, 20.f);
         b.aspect(1, vide, {102, 201, 301}, 0.5f), b.aspect(1, vide, {103, 201, 301}, 9.f), b.aspect(1, texte, {103, 201, 301}, 12.f), b.aspect(1, autre, {103, 201, 301}, 15.f);
         d.clear(), met(d, 1u), met(d, uint16_t(65535)), b.bloc(prise::Graine, d), d.clear(), met(d, 2u), met(d, uint8_t(7)), b.bloc(prise::Graine, d);
         b.o.insert(b.o.end(), {47, 5, 0, 1, 2, 3, 4, 5});  // coupé : ignoré
@@ -203,7 +204,7 @@ int main(int argc, char** argv) {
         fwrite(b.o.data(), 1, b.o.size(), f), fclose(f);
         std::string raison;
         auto P = lecture::charger(ou, "essai-aspect", raison), Q = lecture::charger(ou, "essai-aspect", raison);
-        verifier(P && Q && P->pistes.size() == 6, "prise ouverte");
+        verifier(P && Q && P->pistes.size() == 8, "prise ouverte");
         if (!P || !Q) return printf("%s\n", raison.c_str()), 1;
         const auto& p = P->pistes;
         verifier(p[0].pieces == Pieces{102, 201, 301} && p[0].aspects.size() == 2 && p[0].piecesA(8.9f)[0] == 102 && p[0].piecesA(9.1f)[0] == 103, "les pièces arrivées en retard valent depuis le début, la peinture change à 9 s");
@@ -212,7 +213,9 @@ int main(int argc, char** argv) {
         verifier(!p[2].pieces.empty() && p[2].pieces == Q->pistes[2].pieces && !memcmp(p[2].plaque, Q->pistes[2].plaque, 8) && aspect::lisible(p[2].plaque), "sans pièces : celles d'une pareille, les mêmes à chaque ouverture");
         verifier(p[4].pieces.empty() && aspect::lisible(p[4].plaque), "seule de son modèle : rien d'inventé, sauf sa plaque");
         verifier(p[5].pieces == Pieces{106} && p[5].aspects.empty(), "pièces lues vingt secondes après : depuis le début");
-        verifier(p[0].graine == 65535 && p[1].graine < 0 && p[2].graine < 0, "la graine de la prise, si elle y est entière");
+        verifier(p[0].graine == 65535 && p[1].graine == graine::de(texte), "la graine de la prise, si elle y est entière ; sinon, celle de la plaque");
+        verifier(p[6].graine == 7964 && p[7].graine == 7964 && !memcmp(p[7].plaqueA(0), "WAOUH   ", 8), "plaque changée pendant le clip, sur une voiture sans graine gardée : toujours la sienne");
+        verifier(p[2].graine == Q->pistes[2].graine && p[2].graine == graine::de(p[2].plaque), "plaque inventée : toujours la même graine");
         using L = lecture::Lecteur;
         vh::getVehicleParts = [](Entite, uint32_t* t, int) { std::copy_n(g_vraie.begin(), g_vraie.size(), t); return int(g_vraie.size()); };
         verifier((g_vraie = {101, 202}, !L::repeinte(p[1])) && (g_vraie = {101, 305}, !L::repeinte(p[1])) && (g_vraie = {}, !L::repeinte(p[1])), "l'original toujours pareil, ou qui a perdu ou gagné une pièce, garde son rôle");
@@ -226,7 +229,7 @@ int main(int argc, char** argv) {
         aspect::g_places = places;
         auto C = lecture::charger(ou, "essai-aspect", raison);
         lecture::fusionner(*P, *C, 5, 1);
-        verifier(P->pistes.size() == 12 && P->pistes[6].aspects[0].t == 14, "dans une piste ajoutée, les changements suivent son décalage");
+        verifier(P->pistes.size() == 16 && P->pistes[8].aspects[0].t == 14, "dans une piste ajoutée, les changements suivent son décalage");
         DeleteFileW((std::wstring(ou) + L"essai-aspect.prise").c_str());
     }
     // Ce que l'on redemande au jeu.
