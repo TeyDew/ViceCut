@@ -21,7 +21,7 @@ ViceCut is a film editor that runs inside GTA VI. Record a scene while you play,
 - Slow down or speed up a shot with speed curves
 - Import your music and snap your cuts to the bass, which ViceCut detects for you
 - Play over an existing scene to add another character or another car
-- Export in up to 4K at 144 fps, in landscape or vertical (TikTok, Shorts), with real motion blur
+- Export in up to 4K at 144 fps, in landscape, ultrawide (21:9, 32:9) or vertical (TikTok, Shorts), with real motion blur
 - Spawn and customise vehicles from the F11 menu
 
 The interface is available in English, French, Spanish, German, Italian and Brazilian Portuguese. You use it with mouse and keyboard, and the menu also opens from a controller.

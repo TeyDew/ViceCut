@@ -626,7 +626,7 @@ const Cameras = {
       if (!vu) return;
       g.lineCap = 'round'; g.setLineDash(tirets); g.strokeStyle = '#000a'; g.lineWidth = large + 2.5; g.stroke(t); g.strokeStyle = couleur; g.lineWidth = large; g.stroke(t); g.setLineDash([]);
     };
-    const [fa, fb] = FILM.format.replace(',', '.').split(':').map(Number), ratio = Math.min(L / H, fa / fb);
+    const ratio = Math.min(L / H, Export.aspect());
     const corps = ligne;
     if (this.natif) for (const [n, x, y, l, h] of this.etiquettes) { const par = n >= 2000 ? Vfx : n >= 1000 ? Lumieres : null, id = (par || { envoyees: this.envoyes }).envoyees[n - (n >= 2000 ? 2000 : n >= 1000 ? 1000 : 100)]; if (id) this.cibles.push({ quoi: par?.cle || 'camera', par, id, x: x * L / 1e4, y: y * H / 1e4, l: l * L / 1e4, h: h * H / 1e4 }); }
     /** Une caméra : la pyramide de ce qu'elle voit, son haut, et son nom. */
