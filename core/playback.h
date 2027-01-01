@@ -8871,6 +8871,7 @@ struct Lecteur {
                 }
             }
             if (p.genre == prise::Objet && a.cree && !p.arraches.empty()) morceler(p, a, O, n);
+            if (p.genre == prise::Ped) squelette::recollerMontre(s, O, n);
             if (g_tordre.os >= 0 && g_tordre.piste >= 0 && &p == &P->pistes[size_t(g_tordre.piste)] && g_tordre.os < n) {
                 Os& t = O[g_tordre.os];
                 float q[4]; squelette::multiplier(t.q, g_tordre.q, q), memcpy(t.q, q, 16);

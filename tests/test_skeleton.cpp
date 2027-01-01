@@ -306,6 +306,48 @@ bool entree() {
     return ok;
 }
 
+/// La montre : un os de la racine recopié du poignet, une image trop tôt.
+bool montre() {
+    auto faux = std::make_unique<Faux>(7, 200), autre = std::make_unique<Faux>(8, 200);
+    for (Faux* f : {faux.get(), autre.get()}) {
+        f->pa[69] = 0, *reinterpret_cast<uint16_t*>(f->p1 + 0x6C) = 5;
+        const int16_t p[5]{50, 40, 69, 69, 71};
+        memcpy(f->pb, p, sizeof p);
+    }
+    Entite e{}, e2{};
+    e.a = uint64_t(faux.get()), e2.a = uint64_t(autre.get());
+    std::vector<Os> x(MAX_OS), y(MAX_OS);
+    int pr = 0;
+    auto ecartMontre = [&](const std::vector<Os>& o, int n) {
+        remettre(autre->s, o.data(), n), lire(e2, y.data(), MAX_OS, &pr, true);
+        float c = 0, d = 0;
+        for (int j = 0; j < 4; j++) c += y[69].q[j] * y[70].q[j];
+        for (int j = 0; j < 3; j++) d = std::max(d, std::fabs(y[69].p[j] - y[70].p[j]));
+        return d + 2 * std::acos(std::min(1.f, std::fabs(c)));
+    };
+    remettre(faux->s, nullptr, 0);
+    const int n = lire(e, x.data(), MAX_OS, &pr);
+    const std::vector<Os> pris(x.begin(), x.begin() + n);
+    std::vector<Os> o = pris;
+    const float avant = ecartMontre(o, n);
+    const int faits = recollerMontre(faux->s, o.data(), n);
+    const float apres = ecartMontre(o, n);
+    bool seul = true;
+    for (int i = 0; i < n; i++) seul &= i == 69 || !memcmp(o[size_t(i)].q, pris[size_t(i)].q, 28);
+    std::vector<Os> loin = pris;  // de loin, le premier os de la pièce manque
+    loin[70].la = false;
+    const int deLoin = recollerMontre(faux->s, loin.data(), n);
+    const bool memes = std::fabs(loin[69].p[0] - o[69].p[0]) < 1e-5f && std::fabs(loin[69].q[3] - o[69].q[3]) < 1e-5f;
+    std::vector<Os> bras = pris;  // un os du bras manque : rien n'est touché
+    bras[33].la = false;
+    const bool laisse = recollerMontre(faux->s, bras.data(), n) == 0 && !memcmp(bras[69].q, pris[69].q, 28);
+    faux->pb[2] = faux->pb[3] = 1;  // une tête, dont des os pendent au bassin
+    std::vector<Os> tete = pris;
+    const bool bassin = recollerMontre(faux->s, tete.data(), n) == 0;
+    printf("montre : %.3f avant, %.5f après, %d posée, seule touchée %d, de loin %d %d, bras absent %d, bassin %d\n", avant, apres, faits, seul, deLoin, memes, laisse, bassin);
+    return avant > 0.05f && apres < 0.002f && faits == 1 && seul && deLoin == 1 && memes && laisse && bassin;
+}
+
 int main() {
     g_ref = ref, g_squel = sq, g_etat = 1;
     Faux a(1, 89), b(2, 89);
@@ -356,7 +398,7 @@ int main() {
     for (int j = 0; j < 3; j++) ecart = std::max(ecart, std::fabs(P.p[j] + t[j] - u.objet[u.place[A]].p[j]));
     printf("pièces ajoutées : %s, %.3f mm ; fautes %d\n", suivi ? "suivent" : "NE SUIVENT PAS", ecart * 1000, int(g_fautes));
     ok = ok && suivi && ecart < 0.0005f && !g_fautes;
-    ok = copies() && tissus() && entree() && vetements() && bosses() && ok;
+    ok = copies() && tissus() && entree() && vetements() && bosses() && montre() && ok;
     puts(ok ? "BON" : "RATÉ");
     return !ok;
 }

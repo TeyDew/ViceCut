@@ -467,6 +467,49 @@ inline bool placesDe(const Entite& e, const uint16_t* os, int n, float (*p)[3]) 
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+/// La montre d'un passant est une pièce de quelques os : le premier tient au poignet, le boîtier et le bracelet pendent à un os du corps rattaché à la
+/// racine, que le jeu recopie du poignet (à moins d'un millimètre de ce premier os). Dès que le corps tombe, le jeu le recopie une image trop tôt : dans la
+/// prise, la montre suivait le bras avec une image de retard, jusqu'à quinze centimètres à côté. Il est remis ici sur le poignet de la même image.
+struct Attache { int poignet = -1, os = -1; Os la; };
+inline std::vector<Attache> g_attaches;  // vu de loin, le premier os de la pièce manque : sa place, connue d'un autre passant
+inline int recollerMontreSansGarde(uint8_t* s, Os* o, int n) {
+    Vue v;
+    if (!ouvrir(s, v) || v.os != n) return 0;
+    int faits = 0;
+    for (int i = 0, b = 0; i < v.parties; i++) {
+        const int m = *reinterpret_cast<uint16_t*>(*reinterpret_cast<uint8_t**>(s + 0x18 + 8 * size_t(i)) + 0x6C), de = b;
+        b += m;
+        if (!i || m < 2 || m > 8 || de < v.premiers) continue;
+        const int w = v.parent(de);
+        int h = -1;
+        for (int j = de + 1; j < b && h < 0; j++)
+            if (const int pa = v.parent(j); pa > w && pa < v.premiers && v.parent(pa) == 0) h = pa;
+        if (w <= 0 || h < 0 || !o[h].la) continue;
+        auto a = std::find_if(g_attaches.begin(), g_attaches.end(), [&](const Attache& x) { return x.poignet == w && x.os == h; });
+        if (o[de].la) {
+            if (a == g_attaches.end()) a = g_attaches.insert(a, {w, h, {}});
+            a->la = o[de];
+        } else if (a == g_attaches.end()) continue;
+        Os r = a->la;
+        int k = w;
+        for (; k > 0 && o[k].la; k = v.parent(k)) {
+            float q[4], p[3];
+            multiplier(o[k].q, r.q, q), tourner(o[k].q, r.p, p);
+            memcpy(r.q, q, 16);
+            for (int y = 0; y < 3; y++) r.p[y] = o[k].p[y] + p[y];
+        }
+        if (k) continue;  // il manque un os du bras : on ne sait pas où est le poignet
+        memcpy(o[h].q, r.q, 16), memcpy(o[h].p, r.p, 12), faits++;
+    }
+    return faits;
+}
+inline int recollerMontre(uint8_t* s, Os* o, int n) {
+    __try {
+        return recollerMontreSansGarde(s, o, n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
 /// Pose les os donnés (par rapport à leur parent) ; les autres gardent leur pose locale. L'échelle reste celle du jeu.
 inline void poserSansGarde(uint8_t* s, const Os* o, int n) {
     Vue v;
