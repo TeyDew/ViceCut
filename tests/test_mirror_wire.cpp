@@ -30,6 +30,20 @@ int main() {
     verifier(piedDuFil(tous, nullptr) == 0, "soixante-quatre os confondus");
     tous[63].p[0] += 1;
     verifier(piedDuFil(tous, nullptr) == ~uint64_t(0) >> 1, "soixante-quatre os, le dernier au loin");
+    Os o[4]{};
+    for (int j = 0; j < 4; j++) o[j] = Os{{0, 0, 0, 1}, {float(j), 2, 3}, true, false, j == 2};
+    Vec bas, tourne;
+    lecture::dedans({10, 20, 30, 0}, {0.3f, 1.2f, -2.f, 0}, {10, 20, 30 - lecture::SOUS_TERRE, 0}, {}, bas, tourne);
+    lecture::reduire(o, 4, bas);
+    Vec ou, r;
+    lecture::dehors({10, 20, 30, 0}, {0.3f, 1.2f, -2.f, 0}, {o[0].p[0], o[0].p[1], o[0].p[2], 0}, {}, ou, r);
+    verifier(std::fabs(ou.x - 10) + std::fabs(ou.y - 20) + std::fabs(ou.z + 20) < 0.001f && o[0].parti && o[0].libre, "un morceau couche : la racine, et le fusil qui y tient, partent sous terre");
+    verifier(o[1].p[0] == 2 && o[3].p[0] == 2 && o[1].parti && o[3].parti && !o[1].la, "les autres os sont reduits sur le morceau");
+    verifier(o[2].p[0] == 2 && o[2].la && !o[2].parti, "le morceau ne bouge pas");
+    Os seule[2]{{{0, 0, 0, 1}, {5, 0, 0}, true, false, true}, {{0, 0, 0, 1}, {6, 0, 0}, true, false, false}};
+    lecture::reduire(seule, 2, bas);
+    verifier(seule[0].p[0] == 5 && !seule[0].parti && seule[1].p[0] == 5, "la racine est le morceau : elle reste");
+    lecture::reduire(seule, 0, bas);
     printf(fautes ? "%d FAUTES\n" : "tout est bon\n", fautes);
     return fautes != 0;
 }

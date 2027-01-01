@@ -143,6 +143,17 @@ inline uint64_t piedDuFil(const std::vector<Os>& ou, const float (*la)[3]) {
     // Un seul os suffit à montrer ce qui est tombé (la voiture de police). Sans aucun, le rétroviseur ne se verrait plus nulle part.
     return pied == (ou.size() < 64 ? (uint64_t(1) << ou.size()) - 1 : ~uint64_t(0)) ? 0 : pied;
 }
+constexpr float SOUS_TERRE = 50;  // à 60 m ou plus, squelette::lire ne croit plus un os
+/// Un double ne montre que son morceau, ses os LIBRES : les autres, réduits à rien, sont posés dessus. Mais le jeu accroche à l'os racine ce qu'il range dans la voiture
+/// (le fusil de la police), et n'en réduit que l'os : il restait en entier sur le débris. La racine part donc en BAS, dans le repère de la voiture.
+inline void reduire(Os* O, int n, const Vec& bas) {
+    int la = 0;
+    while (la < n && !O[la].libre) la++;
+    const Os c = la < n ? O[la] : Os{{0, 0, 0, 1}, {0, 0, 0}};
+    const bool racine = n > 0 && !O[0].libre;
+    for (int j = 0; j < n; j++) if (!O[j].libre) O[j] = c, O[j].la = false, O[j].parti = O[j].libre = true;
+    if (racine) O[0].p[0] = bas.x, O[0].p[1] = bas.y, O[0].p[2] = bas.z;
+}
 inline std::atomic<int> g_fil{0};  // labo : ce qui reste au pied du rétroviseur
 
 /// Une entité de la prise, de son arrivée à son départ.
@@ -8634,10 +8645,9 @@ struct Lecteur {
                 if (v_.cree && !p.neuve && !p.arraches.empty()) morceler(p, a, O, n);
                 if (!p.original) completerRoues(a, p, O, n);
                 if (p.seul) {  // rien que son morceau (confier) : tout le reste réduit à rien, et dedans, sinon le fil d'un rétroviseur en sort
-                    int la = 0;
-                    while (la < n && !O[la].libre) la++;
-                    const Os c = la < n ? O[la] : Os{{0, 0, 0, 1}, {0, 0, 0}};
-                    for (int j = 0; j < n; j++) if (!O[j].libre) O[j] = c, O[j].la = false, O[j].parti = O[j].libre = true;
+                    Vec bas, tr;
+                    dedans({}, a.r, {0, 0, -SOUS_TERRE, 0}, {}, bas, tr);
+                    reduire(O, n, bas);
                 }
                 static std::vector<Os> vu(squelette::MAX_OS);
                 int pr = 0;
