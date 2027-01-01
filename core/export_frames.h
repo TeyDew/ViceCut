@@ -545,9 +545,9 @@ inline void rendreImage(ID3D12GraphicsCommandList* l, Constantes k) {
     g_ramassees++, c = {};
 }
 inline long g_rangVu = -1;
-inline std::atomic<long> g_doubles{0};
-/// À chaque image affichée, dans l'ordre. RANG : celle du jeu qu'elle montre.
-inline void ramasser(ID3D12GraphicsCommandList* l, ID3D12Resource* i, ID3D12CommandQueue* file, ID3D12Device* c, int sl, int sh, uint32_t format, long rang) {
+inline std::atomic<long> g_doubles{0}, g_sansRepere{0}, g_ecartees{0};
+/// À chaque image affichée, dans l'ordre. RANG : celle du jeu qu'elle montre ; BRUT : avant d'être corrigé (overlay.h, `suivi`).
+inline void ramasser(ID3D12GraphicsCommandList* l, ID3D12Resource* i, ID3D12CommandQueue* file, ID3D12Device* c, int sl, int sh, uint32_t format, long rang, long brut = -1) {
     if (!g_ouvert || g_rate) return;
     std::lock_guard<std::mutex> tenir(g_rendu);
     // Le travail confié à l'image d'avant est parti vers la carte : elle nous dira quand il est fini.
@@ -557,6 +557,8 @@ inline void ramasser(ID3D12GraphicsCommandList* l, ID3D12Resource* i, ID3D12Comm
     {
         std::lock_guard<std::mutex> g(g_verrou);
         t = g_tics[size_t(rang) % NT];
+        // Les deux rangs ne sont pas de la même image du film, ou du même plan : plutôt la perdre que mélanger.
+        if (const Tic& v = g_tics[size_t(std::max(0L, brut)) % NT]; brut >= 0 && brut != rang && (t.rang != rang || v.rang != brut || v.image != t.image || v.plan != t.plan)) return void(g_ecartees++);
         if (rang > g_rangPris && t.rang == rang) g_rangPris = rang, g_tropTot += t.garde && rang >= g_rangDonne;
         if (g_rangVu >= 0 && rang != g_rangVu + 1) g_trous++;
         // Une image du jeu qui n'a pas été affichée : son contenu est le même que celle-ci tant que le temps est arrêté.
@@ -675,7 +677,7 @@ inline bool ouvrir(const Reglages& r, std::function<bool(const uint8_t*, size_t)
     g_rate = false, g_erreur.clear();
     if (!cadence::prendre()) return rater("cette version du jeu ne laisse pas mener son temps"), false;
     focus::accrocher();
-    g_r = r, g_stop = false, g_decidees = g_ecrites = g_ramassees = 0, g_attentes = g_trous = g_videes = 0, g_doubles = 0, g_rangVu = g_rangDonne = g_rangPris = -1, g_reprises = g_tropTot = 0, g_msFichiers = g_calages = 0, g_chargement = {};
+    g_r = r, g_stop = false, g_decidees = g_ecrites = g_ramassees = 0, g_attentes = g_trous = g_videes = 0, g_doubles = g_sansRepere = g_ecartees = 0, g_rangVu = g_rangDonne = g_rangPris = -1, g_reprises = g_tropTot = 0, g_msFichiers = g_calages = 0, g_chargement = {};
     for (long& x : g_raisons) x = 0;
     g_ecrire = std::move(ecrire), g_apresImage = std::move(apres);
     g_natif = natif::g_mis && natif::pose() ? 60 : 0, natif::mettre(), g_modele = 0, compteur::eteindre();

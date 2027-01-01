@@ -253,6 +253,7 @@ inline void suivre() {
         wchar_t t[240];
         swprintf_s(t, L"export : %ld images écrites en %.1f s ; %ld attentes, %ld images du jeu sautées, %ld vues deux fois, %ld refaites", n, double(GetTickCount64() - g_debut) / 1000, long(film::g_attentes), long(film::g_trous), long(film::g_doubles), long(film::g_videes));
         journal(t);
+        if (film::g_sansRepere) swprintf_s(t, L"export : %ld images affichées sans repère, %ld écartées", long(film::g_sansRepere), long(film::g_ecartees)), journal(t);
         if (cadence::g_secours) swprintf_s(t, L"export : mode de secours, un passage toutes les %.1f images du jeu", cadence::g_rythme), journal(t);
         if (film::g_reprises) swprintf_s(t, L"export : une autre caméra a pris l'image %ld fois, instants refaits", long(film::g_reprises)), journal(t);
     }

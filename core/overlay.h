@@ -19,6 +19,7 @@
 
 #include <d3d12.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -299,6 +300,17 @@ inline void sauter(long n) { g_rang += n; }
 inline long rangVivant() { return g_rang + cadence::enAttente(); }
 /// Celui que montre l'image affichée. SU : display.h le connaît ; sinon, le rendu suit le jeu de près.
 inline double rangMontre(bool su, double r) { return (su ? r : double(rangVivant())) - double(g_retard); }
+/// Sans repère (le jeu derrière une autre fenêtre), le rang se lit pendant que le fil du jeu l'avance : parfois un cran trop haut, puis deux fois le même, et
+/// l'export perdait celui d'entre les deux. Une image affichée est alors une image du jeu : on compte, calé sur le plus bas des derniers écarts.
+inline long suivi(long r, bool compte) {
+    static long ecarts[16], n;
+    if (!compte) return n = 0, r;
+    const long t = n++, e = r - t;
+    if (!t) std::fill(ecarts, ecarts + 16, e);
+    for (long& x : ecarts) x = std::max(x, e - 1);  // plus d'un cran : des images du jeu n'ont vraiment pas été affichées
+    ecarts[t % 16] = e;
+    return t + *std::min_element(ecarts, ecarts + 16);
+}
 inline void effacer() {
     std::lock_guard<std::mutex> g(g_verrou);
     for (auto& f : g_file) f = {};
@@ -403,11 +415,14 @@ inline void rendre(const Presente* i, void*) {
     double r = 0;
     if (g_abonne <= 0) return;
     const bool su = affichage::suivante(l, static_cast<ID3D12Resource*>(i->image), r);
-    const double montre = film::g_ouvert ? double(std::lround(rangMontre(su, r))) : rangMontre(su, r);
+    const double estime = rangMontre(su, r);
+    const long brut = std::lround(estime), rang = suivi(brut, film::g_ouvert && !su && !cadence::g_secours);
+    const double montre = film::g_ouvert ? double(rang) : estime;
     if (g_avant) g_avant(i, montre, long(g_retard) - long(affichage::g_decalage));
     if (g_studio) g_studio(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12Device*>(i->carte), i->l, i->h, i->format, montre);
     if (film::g_ouvert) {  // l'export prend l'image telle que le jeu l'a faite, et la neige : rien d'autre n'y est tracé
-        film::ramasser(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12CommandQueue*>(i->file), static_cast<ID3D12Device*>(i->carte), i->l, i->h, i->format, std::lround(montre));
+        film::g_sansRepere += !su;
+        film::ramasser(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12CommandQueue*>(i->file), static_cast<ID3D12Device*>(i->carte), i->l, i->h, i->format, rang, brut);
         return void(figee::montrer(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12Device*>(i->carte)));  // après : le film, lui, garde les vraies
     }
     if (figee::montrer(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12Device*>(i->carte))) return;
