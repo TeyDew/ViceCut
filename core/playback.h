@@ -11464,7 +11464,7 @@ struct Lecteur {
         }
         instant();
         images++, squelette::g_image++;
-        squelette::g_export = film::g_ouvert.load();
+        squelette::g_export = film::g_ouvert && !video::g_apercu;
         surveillerCamera();
         LARGE_INTEGER et = x;
         camera(dt), chrono(0, et);
@@ -11562,15 +11562,17 @@ struct Lecteur {
         if (journal) {
             const void* pire = nullptr;
             std::wstring d = squelette::bilanTissus(pire);
+            bool la = false;
             for (const Acteur& a : acteurs) {
                 if (!pire || !a.e || squelette::deGarde(a.e) != pire) continue;
                 const squelette::Tissu* x = squelette::tissuDe(pire);
                 wchar_t m[160];
                 swprintf(m, 160, L" ; le pire : modèle %llx, %d images, %d sans la pose du clip, %d alternances, %d reprises", static_cast<unsigned long long>(vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, a.e)), x->images[0] + x->images[1], x->ratees[0] + x->ratees[1],
                          x->alternes[0] + x->alternes[1], x->reprises[0] + x->reprises[1]);
-                d += m;
+                d += m, la = true;
                 break;
             }
+            if (pire && !la) d += L" ; le pire n'est plus là";
             journal(d);
         }
         squelette::oublier(), tole::oublier(), ::rayures::finir();

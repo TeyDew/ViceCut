@@ -1,4 +1,5 @@
 // Vérifie skeleton.h sur un squelette fabriqué : lire une pose, la serrer, la remettre sur une autre pose, comparer.
+#include <barrier>
 #include <memory>
 #include <thread>
 #include <windows.h>
@@ -247,12 +248,21 @@ bool tissus() {
     l->copie(2, l->autre), copier(l->t + 0x78 * 2);  // une copie après `passe` : normale
     l->tampon[0] = 1, g_image++, passe(sa, l->tampon, table);  // et personne ne copie cette image-là
     seule = x->alternes[0] == 2 && x->ratees[0] == 1 && g_inconnues == 1 && x->images[0] == 6;
-    banque(false), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sa), copier(l->t), lachee = g_lachees == 1 && x->ratees[0] == 2;
+    banque(false), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sa), copier(l->t), lachee = !g_lachees && x->ratees[0] == 1;
+    banque(true), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sa), copier(l->t), lachee = lachee && g_lachees == 1 && x->ratees[0] == 2;
+    for (int i = 0; i < 50; i++) banque(false), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sa), copier(l->t);
+    lachee = lachee && g_lachees == 1 && x->ratees[0] == 2;  // parti hors de vue : rien à signaler
     g_export = true;
     banque(true), l->neuf(), l->copie(0, l->cheveux), l->suite(0, 1), l->fin(1, g_tachePasse, sb), copier(l->t), g_export = false;
     const void* pire = nullptr;
     const std::wstring d = bilanTissus(pire);
-    export_ = tissuDe(sb) && tissuDe(sb)->images[1] == 1 && pire == sa && d.find(L"lecture 7 poses, 2 parties sans celle du clip, 3 alternances, 1 retouchées") != std::wstring::npos && d.find(L"export 1 poses, 0 parties") != std::wstring::npos;
+    export_ = tissuDe(sb) && tissuDe(sb)->images[1] == 1 && pire == sa && d.find(L"lecture 7 poses, 2 parties sans celle du clip, 4 alternances, 1 retouchées") != std::wstring::npos && d.find(L"export 1 poses, 0 parties") != std::wstring::npos;
+    Tissu z;
+    std::barrier ensemble(2, []() noexcept { g_image++; });
+    auto fil = [&](bool bonne) { for (int i = 0; i < 100000; i++) ensemble.arrive_and_wait(), noterCopie(z, bonne); };
+    std::thread f([&] { fil(true); });
+    fil(false), f.join();
+    export_ = export_ && z.images[0] == 100000 && z.ratees[0] == 100000 && !z.alternes[0];
     oublier();
     const bool vide = !tissuDe(sa) && !g_inconnues && !g_fautes;
     g_tacheBis = nullptr, g_tard = 0;
