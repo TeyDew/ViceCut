@@ -121,6 +121,29 @@ int main() {
     sac[30] = {10, 1, 1, true}, sac[1].dans = 30;
     for (uint64_t k = 100; k < 200; k++) sac[k] = {10, uint32_t(k), 0x1000, true};
     verifier(monture::lire(lui, M4).size() <= size_t(monture::AU_PLUS), "une liste sans fin s'arrete");
+    using E = monture::Essais;
+    const auto quand = [](E e, bool la, bool copie, bool serre, int parEssai) { for (int k = 1; k < 200; k++) if (e.rate(la, copie, serre, 1000 + (k - 1) * parEssai)) return k; return 0; };
+    verifier(quand({}, true, true, false, 8) == 10, "une copie qui l'a sans la prendre : deux secondes, pas douze");
+    verifier(quand({}, true, true, false, 1) == 60 && quand({}, true, true, false, 4) == 16, "un export lent : elle a le temps de venir");
+    verifier(quand({}, true, true, true, 8) == 60 && quand({}, true, false, false, 8) == 60, "peu de places, ou le vrai joueur : on attend encore");
+    verifier(quand({}, false, true, false, 8) == 12 && quand({}, false, true, true, 1) == 12 && quand({}, false, false, false, 8) == 3, "celui qui ne l'a pas : comme avant");
+    E e;
+    for (int k = 0; k < 11; k++) e.rate(false, true, false, k * 8);
+    verifier(!e.rate(true, true, false, 88) && quand(e, true, true, false, 8) == 9, "donnee au dernier moment : elle a ses dix essais");
+    e.zero(), e.rate(true, true, false, 0), e.rate(false, true, false, 8);
+    verifier(!e.rate(true, true, false, 16) && e.n == 3, "perdue puis reprise : le compte ne repart pas sans fin");
+    e.zero();
+    for (int k = 0; k < 30; k++) e.rate(true, true, true, k * 8);
+    verifier(e.rate(true, true, false, 240), "des places se liberent : refaite tout de suite");
+    for (int combien : {15, 60}) {
+        e.zero(), e.lien(true);
+        for (int k = 0; k < combien; k++) e.rate(true, true, false, k * 8);
+        e.lien(true);
+        const int reste = e.n;
+        e.lien(false);
+        verifier(reste == combien && !e.n && !e.assez() && !e.rate(true, true, false, 900), "l'objet qu'elle avait est parti : on la redemande");
+    }
+
     printf("%d ECHEC\n", echecs);
     return echecs != 0;
 }

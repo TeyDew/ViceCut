@@ -127,4 +127,25 @@ bool monter(const Entite& qui, uint32_t arme, std::vector<Piece> voulues, std::v
     }
     return eues == voulues && (eues != avant || eues == toutes);  // restée à moitié démontée, elle ne dit rien de ce que le jeu accepte
 }
+/// Combien de fois on a demandé en vain une arme en main, un essai toutes les 200 ms. Mesuré : elle vient en cinq essais et une quarantaine d'images au plus, ou
+/// jamais, même quand le jeu dit que la copie l'a. Les images comptent aussi : dans un export lent, un essai n'en dure qu'une.
+struct Essais {
+    static constexpr int FIN = 60, VITE = 10, IMAGES = 60;
+    int n = 0;
+    long long depuis = 0;
+    bool avait = false, liee = false;
+    void zero() { *this = {}; }
+    void lien(bool oui) {  // l'objet qu'elle avait vient de partir : on repart de rien
+        if (liee && !oui) zero();
+        liee = oui;
+    }
+    bool assez() const { return n >= FIN; }
+    /// Un essai de plus. Vrai : on ne l'attend plus, elle est à refaire à part. S'il reste peu de places (SERRE), on attend encore : la refaire en demande.
+    bool rate(bool la, bool copie, bool serre, long long image) {
+        if (la && !avait) avait = true, n = 0;  // il vient de la recevoir : elle n'a pas encore eu le temps de venir
+        if (!n++) depuis = image;
+        if (!la) return n >= (copie ? 12 : 3);
+        return assez() || (copie && !serre && n >= VITE && image - depuis >= IMAGES);
+    }
+};
 }  // namespace monture

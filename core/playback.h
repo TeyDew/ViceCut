@@ -167,7 +167,8 @@ struct Piste {
     ULONGLONG montureA = 0;
     std::vector<std::pair<uint32_t, std::vector<monture::Piece>>> montures;  // telles que la prise les donne, par nom d'arme
     uint32_t lancee = 0;        // un objet qui se lance (seLance) : rejoué comme un objet, plus comme une arme
-    int armeDe = -1, essaisArme = 0;  // l'acteur à qui on l'a demandée, et combien de fois en vain
+    int armeDe = -1;  // l'acteur à qui on l'a demandée
+    monture::Essais essaisArme;
     bool armeRangee = false;    // un personnage qui n'a pas toujours son arme en main : elle attend, rangée, le moment de la prise
     bool enScene = false;       // on l'habille pendant qu'il joue
     bool nu = false;            // venu de trop loin pour qu'on l'habille : il le sera en approchant
@@ -10861,7 +10862,7 @@ struct Lecteur {
                 p.forgee = true, p.attendArme = false, p.acteur = -1, p.essais = 0, p.retenter = 0, mainsA = 0;
             };
             if (p.forgee || !vivante(p, tv)) continue;
-            if (p.armeDe != o) p.armeDe = o, p.acteur = -1, p.attendArme = true, p.essaisArme = 0, p.monteeA = -1, p.montureFausse = 0;
+            if (p.armeDe != o) p.armeDe = o, p.acteur = -1, p.attendArme = true, p.essaisArme.zero(), p.monteeA = -1, p.montureFausse = 0;
             Acteur& a = acteurs[size_t(o)];
             const auto lier = [&](const Entite& e) {
                 if (p.acteur >= 0 && acteurs[size_t(p.acteur)].e == e) return;
@@ -10879,7 +10880,7 @@ struct Lecteur {
                     if (const Entite w = vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, a.e, etui); w && vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, w) == p.modele) e = w;
                 if (e) lier(e);
                 else if (p.acteur >= 0) p.acteur = -1, p.attendArme = true;
-                else if (!a.cree && !vh::appel<bool>(jeu::HAS_PED_GOT_WEAPON, a.e, p.arme, 0, false) && ++p.essaisArme >= 3) refaire();  // le vrai joueur ne l'a pas sur lui
+                else if (!a.cree && !vh::appel<bool>(jeu::HAS_PED_GOT_WEAPON, a.e, p.arme, 0, false) && ++p.essaisArme.n >= 3) refaire();  // le vrai joueur ne l'a pas sur lui
                 continue;
             }
             // L'objet dans la main fait foi, pas le nom que donne le jeu : en montant en voiture, l'arme est rangée et il la nomme encore.
@@ -10888,19 +10889,18 @@ struct Lecteur {
             if (!a.arme) a.arme0 = en ? en : MAINS_NUES;
             if (e) a.arme = en;
             else {
-                if (m - a.armeVue < 200 || p.essaisArme >= 60) continue;
+                p.essaisArme.lien(p.acteur >= 0);
+                if (m - a.armeVue < 200 || p.essaisArme.assez()) continue;
                 a.armeVue = m;
                 const bool la = vh::appel<bool>(jeu::HAS_PED_GOT_WEAPON, a.e, p.arme, 0, false);
-                if (!la && a.cree && p.essaisArme % 5 == 0 && vh::giveWeapon) vh::giveWeapon(a.e, p.arme);  // à sa naissance il n'en a reçu qu'une : un policier a aussi son pistolet électrique
+                if (!la && a.cree && p.essaisArme.n % 5 == 0 && vh::giveWeapon) vh::giveWeapon(a.e, p.arme);  // à sa naissance il n'en a reçu qu'une : un policier a aussi son pistolet électrique
                 if (la) a.arme = p.arme, vh::appel(jeu::SET_CURRENT_PED_WEAPON, a.e, p.arme, true, 0, false, false);
                 // Le jeu refuse parfois, sans fin, de la donner à quelqu'un (cinq policiers sur trente), et le vrai joueur n'a pas forcément celle du clip :
                 // elle est alors refaite entière, à part, à la place exacte de la prise. Il gardait les mains vides, ou une ébauche en gros blocs.
-                if (++p.essaisArme >= (la ? 60 : a.cree ? 12 : 3) && p.acteur < 0) {
-                    refaire();
-                }
+                if (p.essaisArme.rate(la, a.cree, a.cree && serre(LIBRES), tics) && p.acteur < 0) refaire();
                 continue;
             }
-            p.essaisArme = 0;
+            p.essaisArme.zero();
             // Pas les pièces de la vraie : celle du joueur est comme il l'a réglée aujourd'hui, et on n'y touche pas.
             if (!p.monture.empty() && p.monteeA != o) {
                 if (m < p.montureA) continue;
@@ -10984,7 +10984,7 @@ struct Lecteur {
         instant();
         const bool saute = demande || bond(tv - tvTic);
         if (!charge || saute) oeil.surprendre();
-        if (charge && saute) { pose = ici_ + 450, attente = sautA = ici_, ticsSaut = tics; for (int g = 0; g < 3; g++) plein[g] = 0; for (Piste& q : P->pistes) { q.essaisArme = 0, q.essais = std::min(q.essais, ESSAIS / 2); if (!q.essais) q.retenter = q.perdu = 0; } for (Acteur& a : acteurs) a.essaisAssis = 0, a.deboutDe = 0, a.porteArret = false; }  // un saut : les vêtements rattrapent le corps
+        if (charge && saute) { pose = ici_ + 450, attente = sautA = ici_, ticsSaut = tics; for (int g = 0; g < 3; g++) plein[g] = 0; for (Piste& q : P->pistes) { q.essaisArme.zero(), q.essais = std::min(q.essais, ESSAIS / 2); if (!q.essais) q.retenter = q.perdu = 0; } for (Acteur& a : acteurs) a.essaisAssis = 0, a.deboutDe = 0, a.porteArret = false; }  // un saut : les vêtements rattrapent le corps
         else if (charge && !avance() && tv != tvTic && !(std::fabs(tv - tvTic) < 0.07f && ici_ - avanceA < 300)) pose = std::max<ULONGLONG>(pose, ici_ + 350), pasA = ici_;  // image par image aussi
         // Après un saut, comme l'éditeur de Rockstar : la lecture ne repart que quand tous ceux du nouvel instant sont là.
         if (attente && ((tics > ticsSaut + 2 && !foyer::g_attendre && (!attendusVus || (ici_ - attente > 2500 && !attendusPres))) || ici_ - attente > 8000) && (!joue || caler(bonsGyros, ici_))) {
