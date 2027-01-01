@@ -6351,6 +6351,8 @@ struct Lecteur {
     }
     bool enEpave(const Piste& p) const { const EtatVoiture* v = etatA(p.voitures); return p.mort > 0 && tv >= p.mort && v && carcasse(*v); }
     bool epavePrete(const Piste& p) const { return p.epave >= 0 && acteurs[size_t(p.epave)].e && acteurs[size_t(p.epave)].cuite == 4; }
+    /// Son épave la joue. La copie entière, cachée, rend alors sa place la première quand il en manque : l'épave disparaissait avec elle.
+    bool relevee(const Piste& p) const { return epavePrete(p) && enEpave(p); }
     static constexpr int EPAVES = 4;
     int epavesLa = 0;
     void demanderEpaves() {
@@ -6515,6 +6517,7 @@ struct Lecteur {
                 continue;
             }
             if (!ici && !(p.debut > t && p.debut < t + davance(p))) continue;  // de l'avance : il a le temps de se charger
+            if (ici && relevee(p)) { la++; continue; }
             Vec o = vec(p.cles.front().p), r;
             if (ici) placeA(p, o, r);
             const float loin2 = d2(o, regard);
@@ -7148,7 +7151,7 @@ struct Lecteur {
             char manque = 0;  // a : absent, d : demandé, n : nu, v : il lui manque des vêtements, p : ses pièces ne sont pas encore vérifiées, f : en fondu, r : pas prêt à être dessiné, c : pas encore cassé
             if (vue < (p.genre == prise::Voiture ? 220.f : p.genre == prise::Ped ? 110.f : 40.f) && (d < 12 || dansLeCadre(o)) && !(p.invente && vue > 60)) {
                 const int k = p.joue;
-                if (p.acteur < 0 && p.doublure < 0) manque = p.demandee ? 'd' : p.complet && m - p.complet < 1000 ? 0 : 'a';
+                if (p.acteur < 0 && p.doublure < 0 && !relevee(p)) manque = p.demandee ? 'd' : p.complet && m - p.complet < 1000 ? 0 : 'a';
                 else if (p.demandee && p.enScene) manque = vue < 55 ? 'h' : 0;
                 else if (k >= 0) {
                     const Acteur& a = acteurs[size_t(k)];
@@ -11222,11 +11225,11 @@ struct Lecteur {
         for (int g : {1, 0, 2}) {  // les véhicules d'abord : on s'assoit dedans ensuite
             for (size_t i = 0; i < P->pistes.size(); i++) {
                 Piste& p = P->pistes[i];
-                if (p.genre != g || (p.acteur < 0 && p.doublure < 0) || !vivante(p, tv)) continue;
+                if (p.genre != g || (p.acteur < 0 && p.doublure < 0 && !relevee(p)) || !vivante(p, tv)) continue;
                 int qui = p.acteur >= 0 ? p.acteur : p.doublure;
                 if (p.doublure >= 0)
                     if (const EtatVoiture* v = etatA(p.voitures); v && autrePlutot(p, *v)) qui = p.doublure;
-                const bool epave = g == 1 && p.epave >= 0 && enEpave(p) && epavePrete(p);
+                const bool epave = g == 1 && relevee(p);
                 if (epave) qui = p.epave;
                 Acteur& a = acteurs[size_t(qui)];
                 if (a.piste >= 0 || !a.e) continue;
