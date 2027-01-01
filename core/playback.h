@@ -256,6 +256,8 @@ struct Piste {
     const aspect::Pieces& piecesA(float x) const { const int k = aspect::etape(aspects, x); return k < 0 ? pieces : aspects[size_t(k)].pieces; }
     const char* plaqueA(float x) const { const int k = aspect::etape(aspects, x); return k < 0 ? plaque : aspects[size_t(k)].plaque; }
     std::vector<Roue> roues;    // ses os qui roulent, et leurs tours entre deux poses
+    std::vector<int16_t> jantes;  // celles de droite, que le jeu retourne (ride_height.h)
+    bool jantesVues = false, jantesSures = false;
     int lue = -1;               // la dernière pose déballée dans `avant`, la suivante dans `apres`
     int16_t premiersAvant = 0;  // les os du corps dans `avant` ; ceux d'`apres` sont dans `premiers`
     std::vector<Os> avant, apres;
@@ -8463,6 +8465,14 @@ struct Lecteur {
         }
         affiner = oui;
     }
+    void chercherJantes(const Acteur& a, Piste& p) {
+        if (std::exchange(p.jantesVues, true)) return;
+        if (const assise::Modele* m = assise::de(p.modele); m && int(m->os.size()) == int(p.premiers)) p.jantes = assise::retournees(*m);
+        p.jantesSures = !p.jantes.empty();
+        if (p.jantesSures) return;
+        for (const char* nom : {"wheel_rf", "wheel_rm1", "wheel_rm2", "wheel_rm3", "wheel_rr"})
+            if (const int os = vh::appel<int>(jeu::GET_ENTITY_BONE_INDEX_BY_NAME, p.original ? p.original : a.e, vfx::joaat(nom)); os >= 0 && os < p.premiers) p.jantes.push_back(int16_t(os));
+    }
     /// Celle dont la prise n'a aucune pose à cet instant.
     void poserRoues(Acteur& a, const Piste& p, int piste, squelette::Banque& b, squelette::Banque& ancienne) {
         uint64_t ici[squelette::MAX_PARTIES];
@@ -8581,8 +8591,9 @@ struct Lecteur {
                 if (p.lue >= k && p.lue < i) k = p.lue + 1;  // la suite de ce qui est déjà déballé
                 for (; k <= i; k++) deballer(*P, p, k, p.avant);
                 p.lue = i, p.premiersAvant = p.premiers;
+                if (p.genre == prise::Voiture) chercherJantes(a, p), assise::redresser(p.jantes, p.jantesSures, p.avant);
                 p.apres = p.avant;
-                if (size_t(i) + 1 < p.poses.size()) deballer(*P, p, i + 1, p.apres);
+                if (size_t(i) + 1 < p.poses.size()) deballer(*P, p, i + 1, p.apres), assise::redresser(p.jantes, p.jantesSures, p.apres);
             }
             uint8_t* s = squelette::deGarde(p.original ? p.original : a.e);
             if (!s || p.avant.empty()) continue;

@@ -128,6 +128,36 @@ int main(int n, char** a) {
         verifier(faite && O[1].libre && O[1].p[0] == 5 && O[1].p[2] == 7, "une roue tombée reste où elle est");
         verifier(O[2].la && !O[2].libre && std::fabs(O[2].p[0] - 0.2f) < 1e-6f && !O[3].la, "celle dont la prise ne dit rien est rendue à la voiture");
     }
+    {
+        // Les jantes de droite d'une voiture que la caméra n'avait pas encore vue : le jeu ne les avait pas retournées.
+        assise::Modele m;
+        m.os.resize(6);
+        const float c = std::cos(0.7f), d = std::sin(0.7f);
+        m.os[0] = {{0, 0, 0}, {0.3f, 0, 0, 0.954f}, 1};        // jante de gauche
+        m.os[1] = {{0, 0, 0}, {0, c, d, 0}, 0};                // jante de droite
+        m.os[2] = {{0.46f, 0, 0}, {0, 1, 0, 0}, 1};            // la seconde d'un essieu jumelé
+        m.os[3] = {{0.8f, 0, 0.01f}, {0, 0, 0, 1}, 1};         // ce qui porte la roue
+        m.os[4] = {{0, 0.45f, 0.38f}, {0, 1, 0, 0}, 1};        // un volant braqué à fond
+        m.os[5] = {{0, 0, 0}, {0, 0, 1, 0}, 1};                // l'étrier, retourné de naissance
+        const std::vector<int16_t> j = assise::retournees(m);
+        verifier(j == std::vector<int16_t>{1, 2, 5}, "les jantes de droite sont reconnues, pas le volant ni ce qui porte la roue");
+        const auto prise = [](std::initializer_list<Os> l) {
+            std::vector<Os> v;
+            for (const Os& o : l) v.push_back(squelette::ouvrirOs(squelette::serrer(o))), v.back().la = o.la;
+            return v;
+        };
+        std::vector<Os> v = prise({{{0, 0, 0, 1}, {0, 0, 0}, true}, {{0, -0.00017f, 0, 1}, {0, 0, 0.0005f}, true}, {{0, 0, 0, 1}, {0.46f, 0, 0}, true}, {{0, 0, 0, 1}, {0.8f, 0, 0}, true}, {{0, 0, 0, 1}, {0, 0.45f, 0.38f}, true}, {{0, 0, 1, 0}, {0, 0, 0}, true}});
+        assise::redresser(j, true, v);
+        const auto tournee = [](const Os& o) { return o.q[1] == 1 && o.q[0] == 0 && o.q[2] == 0 && o.q[3] == 0; };
+        verifier(tournee(v[1]) && tournee(v[2]) && std::fabs(v[2].p[0] - 0.46f) < 0.001f, "elles sont remises à l'endroit, à leur place");
+        verifier(!tournee(v[0]) && !tournee(v[3]) && !tournee(v[4]) && std::fabs(v[5].q[2]) > 0.999f, "le reste ne bouge pas");
+        v = prise({{{0, 0, 0, 1}, {0, 0, 0}, true}, {{0, c, d, 0}, {0, 0, 0}, true}, {{0, 0, 0, 1}, {0.46f, 0, 0}, false}});
+        assise::redresser(j, true, v);
+        verifier(std::fabs(v[1].q[1] - c) < 0.001f && std::fabs(v[1].q[2] - d) < 0.001f && !tournee(v[2]), "celle qui roule déjà à l'endroit et celle que la prise n'a pas restent comme elles sont");
+        v = prise({{{0, 0, 0, 1}, {0.8f, 0, 0}, true}, {{0, 0, 0, 1}, {0, 0, 0}, true}});
+        assise::redresser({0, 1}, false, v);
+        verifier(!tournee(v[0]) && tournee(v[1]), "d'après son nom : la jante, jamais ce qui la porte");
+    }
     printf("%d raté(s)\n", rates);
     return rates;
 }
