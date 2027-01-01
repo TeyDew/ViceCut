@@ -4,6 +4,7 @@
 #include "../core/export_frames.h"
 
 #include <cstdio>
+#include <set>
 
 static int g_rates;
 static void voir(const char* nom, bool oui, double x = 0) { g_rates += !oui, printf("%s %s : %.5f\n", oui ? "ok  " : "RATE", nom, x); }
@@ -162,6 +163,48 @@ int main() {
         }
         voir("une autre caméra : rien vécu en trop", photos == 30 && std::abs(trop) < 0.001, trop);
     }
+    // Avec le flou : les cheveux vivent tout le film, jamais par petits pas, et l'obturateur voit autant de gestes que de marches.
+    for (const double vitesse : {1.0, 0.1})
+    for (const double ips : {24.0, 30.0, 60.0, 144.0})
+        for (const float ouvert : {0.5f, 1.0f}) {
+            film::g_r = {}, film::g_r.ips = float(ips), film::g_r.cote = 2, film::g_r.sous = film::g_r.expo = 16, film::g_r.ouvert = ouvert;
+            film::g_ecrites = film::g_decidees = 0;
+            std::vector<double> t;
+            for (int i = -60; i < 40; i++) t.push_back(12 + i / ips * vitesse);
+            film::passage(std::move(t), 60);
+            for (int i = 0; i < 5; i++) { float x = -1; film::avancer(x, false, 0); }
+            voir("avec le flou : en attendant la scène, la pose est celle du passage", std::abs(film::g_geste - 12 + 60 / ips * vitesse) < 1e-6, film::g_geste);
+            double vit = 0, court = 1, loin = 0, decale = 0, avant = -1, fini = 0;
+            int photos = 0, n = 0;
+            std::set<double> gestes;
+            bool tous = true;
+            double dernier = -1;
+            size_t vus = 0;
+            bool voyage = true;
+            for (long tour = 0; film::g_tourne && tour < 200000; tour++) {
+                float x = -1;
+                film::avancer(x, tour % 50 > 2, tour);
+                if (!film::g_tourne) break;
+                if (const double a = cadence::g_corps; photos && a > NUL) vit += a, court = std::min(court, a), loin = std::max(loin, a);
+                fini = double(x);
+                if (!film::g_tic.garde) continue;
+                voyage &= cadence::g_voyage;
+                if (photos > 2) gestes.insert(film::g_geste), decale += film::g_geste - double(x), n++;
+                if (film::g_tic.dernier) {
+                    if (photos == 2) avant = double(x), vit = 0;
+                    if (photos > 2) vus += gestes.size(), tous &= !gestes.count(dernier);
+                    dernier = film::g_geste;
+                    gestes.clear(), photos++, film::g_ecrites = film::g_tic.image + 1;
+                    if (photos == 40) break;
+                }
+            }
+            const double fait = fini - avant;
+            printf("   vitesse %.1f, %.0f images/s, %.0f degrés : %.1f gestes par image, marches de %.1f à %.1f ms, décalage moyen %.2f ms\n", vitesse, ips, double(ouvert) * 360, double(vus) / 37, court * 1000, loin * 1000, n ? decale / n * 1000 : 0);
+            voir("avec le flou : quarante images, et la personne voyage", photos == 40 && voyage, photos);
+            voir("avec le flou : les cheveux vivent tout le film", std::abs(vit - fait) < 1.0 / 240 && fait > 36 / ips * vitesse, vit - fait);
+            voir("avec le flou : chaque image a ses gestes", tous, double(vus));
+            voir("avec le flou : jamais de petit pas", court >= std::min(film::ASSEZ, 0.9 / ips * vitesse) && loin < 0.0125, court);
+        }
     film::passage({12, 12.0 + 1 / 60.0, 12.0 + 2 / 60.0}, 1);
     film::g_ouvert = false;
     float x = -1;

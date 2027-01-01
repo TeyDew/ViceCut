@@ -8715,10 +8715,12 @@ struct Lecteur {
     }
     long chargeursLa = 0, armesVides = 0;
     long assisesPosees = 0;
+    float gestesA = -1, tg = 0;  // l'instant des gestes : celui du clip, sauf dans un export avec flou (gesticuler)
+    float tempsDe(const Piste& p) const { return p.genre == prise::Ped ? tg : tv; }
     void gestes() {
         // Rien n'a bougé (en pause) : les poses en place suffisent, revues de temps en temps.
-        if (posesA == tv && images - posesTic < 8) return;
-        posesA = tv, posesTic = images;
+        if (posesA == tv && gestesA == tg && images - posesTic < 8) return;
+        posesA = tv, gestesA = tg, posesTic = images;
         const float cx = std::cos(sens.x);
         const Vec avantCam{-std::sin(sens.z) * cx, std::cos(sens.z) * cx, std::sin(sens.x), 0};
         squelette::Banque& b = squelette::derriere();
@@ -8726,13 +8728,14 @@ struct Lecteur {
         b.vider();
         for (size_t ip = 0; ip < P->pistes.size(); ip++) {
             Piste& p = P->pistes[ip];
+            const float tv = tempsDe(p);
             const bool muette = p.genre == prise::Voiture && (p.poses.empty() || p.poses[0].t > tv + 0.5f);
             if (p.chargeurDe && p.joue >= 0 && acteurs[size_t(p.joue)].piste == int(ip)) { isolerChargeur(acteurs[size_t(p.joue)], b, ancienne); continue; }
             if (p.joue >= 0 && acteurs[size_t(p.joue)].piste == int(ip) && acteurs[size_t(p.joue)].e && (!p.vides.empty() || (p.genre == prise::Objet && !acteurs[size_t(p.joue)].osAvant.empty()))) {
                 viderArme(acteurs[size_t(p.joue)], std::any_of(p.vides.begin(), p.vides.end(), [&](const auto& x) { return tv >= x.first && tv < x.second; }), b, ancienne);
                 continue;
             }
-            if ((p.poses.empty() && !muette) || p.joue < 0 || !vivante(p, tv)) continue;
+            if ((p.poses.empty() && !muette) || p.joue < 0 || !vivante(p, this->tv)) continue;
             Acteur& a = acteurs[size_t(p.joue)];
             if (a.piste != int(ip)) continue;
             // Derrière la caméra, personne ne voit le geste.
@@ -11664,7 +11667,7 @@ struct Lecteur {
                 else if (!p.arme) continue;
             }
             if (p.arme) {  // la place exacte de la prise, tant qu'elle s'accorde avec la main dessinée : un fusil bouge d'un centimètre dans la main qui court
-                const mains::Repere e = vuDe(*P, p, P->pistes[size_t(p.main_)], tv, l->tard), vraie = mains::suite(enRepere(o, r), e.q, e.p);
+                const mains::Repere e = vuDe(*P, p, P->pistes[size_t(p.main_)], tempsDe(P->pistes[size_t(p.main_)]), l->tard), vraie = mains::suite(enRepere(o, r), e.q, e.p);
                 if (!vue && mains::loin(e, {}) > 1.2f) {  // lâchée
                     if (std::exchange(a.enMain, -100L) >= images - 3) placeA(p, o, r), poser(a, o, r, true);
                     continue;
@@ -11715,6 +11718,7 @@ struct Lecteur {
             if (t >= P->duree) t = P->duree, joue = false;
         }
         instant();
+        tg = filme && cadence::g_voyage ? float(film::g_geste) : tv;
         images++, squelette::g_image++;
         squelette::g_export = film::g_ouvert && !video::g_apercu;
         surveillerCamera();

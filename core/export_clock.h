@@ -170,6 +170,7 @@ inline bool trouver() {
 inline std::atomic<float> g_corps{-1};
 inline std::atomic<double> g_corpsVecu{0};  // en tout, depuis le chargement du mod : le jeu saute des images pour ceux qui sont loin
 inline std::atomic<bool> g_tenable{false};
+inline std::atomic<bool> g_voyage{false};  // avec le flou : sa place change aussi pendant que ses gestes sont tenus
 /// L'éditeur est à l'arrêt. Le jeu a beau être ralenti mille fois, il avance d'un trois-millième de seconde au moins par image, et sa montre du dessin d'une
 /// image entière : les cheveux retombaient encore pendant cinq secondes, puis sursautaient à la reprise. Les deux s'arrêtent presque aussi.
 inline std::atomic<bool> g_calme{false};

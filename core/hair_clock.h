@@ -41,12 +41,14 @@ inline float* lisse(uint8_t* p) { return reinterpret_cast<float*>(p + 0x1EC); }
 /// l'autre sans temps, il en tirait une accélération énorme, la prenait pour un à-coup et remettait ses vitesses à zéro : à la reprise, les cheveux partaient
 /// de l'arrêt sur un corps en pleine course. Un arrêt n'y change donc rien.
 struct Elan {
-    uint8_t tours[0x30], va[0xC], coup;
+    uint8_t tours[0x30], va[0xC], coup, repere[0x40], place[0x10];
     float pas;
-    explicit Elan(const uint8_t* p) : coup(p[0x205] & 2), pas(*reinterpret_cast<const float*>(p + 0x1EC)) { memcpy(tours, p + 0x148, sizeof tours), memcpy(va, p + 0x1B4, sizeof va); }
-    void rendre(uint8_t* p) const {
+    explicit Elan(const uint8_t* p) : coup(p[0x205] & 2), pas(*reinterpret_cast<const float*>(p + 0x1EC)) { memcpy(tours, p + 0x148, sizeof tours), memcpy(va, p + 0x1B4, sizeof va), memcpy(repere, p + 0x20, sizeof repere), memcpy(place, p + 0x1C0, sizeof place); }
+    /// VOYAGE : elle avance pendant l'arrêt. Le prochain calcul doit partir de là où elle était au dernier, sinon il la croit presque immobile.
+    void rendre(uint8_t* p, bool voyage) const {
         memcpy(p + 0x148, tours, sizeof tours), memcpy(p + 0x1B4, va, sizeof va);
         p[0x205] = uint8_t((p[0x205] & ~2) | coup), *lisse(p) = pas;
+        if (voyage) memcpy(p + 0x20, repere, sizeof repere), memcpy(p + 0x1C0, place, sizeof place);
     }
 };
 /// Ce qu'on retient de chaque personne tant que l'éditeur tient le monde. VECU : où en était le film à son dernier calcul. Une image du film en fait douze du
@@ -102,7 +104,7 @@ inline uintptr_t __fastcall passe(uint8_t* p, void* b, float dt, void* d, void* 
         *lisse(p) = 0;
     }
     const uintptr_t r = g_vraie(p, b, x.donne, d, e);
-    if (x.oublier && x.donne < NUL) elan.rendre(p);
+    if (x.oublier && x.donne < NUL) elan.rendre(p, cadence::g_voyage);
     g_dedans--;
     return r;
 }

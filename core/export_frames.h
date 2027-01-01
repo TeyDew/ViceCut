@@ -125,9 +125,12 @@ inline int images(size_t i) {
 }
 /// Sans flou, et si les cheveux se laissent tenir : le corps fait tout son chemin dès les premières images du jeu, comme en jeu, puis le temps s'arrête jusqu'à
 /// l'image du film suivante. Partagé en douze petits pas, leur calcul les durcissait et les secouait deux fois trop.
-inline bool g_plein;                           // choisi au début de chaque image du film
+inline bool g_plein, g_marches;                // choisis au début de chaque image du film
 inline bool plein() { return g_plein; }
-inline void choisir() { g_plein = !g_r.sous && cadence::g_tenable && !cadence::g_secours; }
+inline void choisir() {
+    const bool tenus = cadence::g_tenable && !cadence::g_secours;
+    g_plein = !g_r.sous && tenus, g_marches = g_r.sous && tenus;
+}
 inline int chemin(size_t i) {
     const int m = morceaux(i);
     return !plein() || int(i) < g_passage->chauffe ? m : std::clamp(int(std::ceil(pasDe(i) * 60 - 0.2)), 1, m);
@@ -208,11 +211,27 @@ inline void marcher(float pas) { versLe(cible(pas)), devoir(g_pasDit - pas); }
 /// Attendre un instant, sans changer d'allure, ou plus longtemps : le temps s'arrête alors presque, mais peu à peu.
 inline void souffler() { versLe(cible(finesse())), devoir(g_pasDit); }
 inline void patienter() { versLe(cadence::ARRET), devoir(g_pasDit); }
+/// Avec le flou, une image du film en fait des dizaines du jeu : calculés à chacune, les cheveux se durcissent et frisent. Ils sont rangés dans le repère de la
+/// personne, pas dans celui de sa tête : tenus pendant que la tête bouge, ils se pliaient à la racine. Les gestes avancent donc avec eux, par marches d'au
+/// moins ASSEZ, et la place de la personne, la caméra et le décor à chaque instant. L'obturateur ouvert se partage en marches égales ; fermé, il y en a tant
+/// qu'il reste de quoi finir la dernière.
+constexpr double MARCHE = 1.0 / 240, ASSEZ = MARCHE * 0.9;
+inline double g_geste, g_calcul, g_vecu;  // l'instant des gestes ; celui du dernier calcul ; ce que les cheveux vivent à cette image
+inline void gesticuler(const Suite& s, int k) {
+    const double x = g_ici, de = x - g_calcul, d = s.a - (g_i ? g_passage->t[g_i - 1] : s.a - 1 / g_r.ips), ouvert = d * std::min(1.0f, g_r.ouvert);
+    const int j = k - s.sauts - g_coupe, n = std::clamp(std::min(int(ouvert / MARCHE + 0.2), int(g_r.sous / std::max(1.0, std::ceil(ASSEZ * g_r.sous / std::max(ouvert, 1e-9))))), 1, g_r.sous);
+    const bool chauffe = int(g_i) < g_passage->chauffe, saut = de < -1e-6 || de > 0.5;
+    const double assez = std::min(ASSEZ, d * 0.9);  // au ralenti, une marche par image du film quand même
+    if (!chauffe && !(d <= 0 ? !j : saut || (de >= assez && (j < 0 ? instantDe(g_i, s, s.sauts + g_coupe) - x >= assez : !j || j * n / g_r.sous != (j - 1) * n / g_r.sous)))) return;
+    g_vecu = saut ? 1.0 / 60 : std::max(de, 0.0), g_calcul = x;
+    g_geste = x + (chauffe || d <= 0 ? 0 : (ouvert / n - ouvert / g_r.sous) / 2);  // au milieu de sa marche
+}
 inline bool avancerFlou(float& t, long tics) {
     const Passage& p = *g_passage;
     const Suite s = suiteDe(g_i);
     const int k = std::min(g_s, s.n - 1), c = g_coupe && int(g_i) >= p.chauffe ? k - s.sauts : 1000;
     g_iVu = g_i, g_ici = instantDe(g_i, s, k), t = float(g_ici);
+    if (g_marches) gesticuler(s, k);
     if (int(g_i) >= p.chauffe) {
         g_tic.image = p.premiere + long(g_i) - p.chauffe, g_tic.plan = g_plan, g_tic.age = s.n - 1 - k;
         if (const size_t v = g_i - size_t(p.chauffe); v < p.viseur.size()) g_tic.viseur = p.viseur[v];
@@ -310,8 +329,9 @@ struct Corps {
     const float& t;
     static inline double vu = -1;
     ~Corps() {
-        const double d = std::abs(double(t) - std::exchange(vu, double(t)));
-        if (!g_ouvert || !g_passage || !g_tourne || !plein() || int(g_i) < g_passage->chauffe) { cadence::g_corps = -1.0f; return; }
+        const double x = std::abs(double(t) - std::exchange(vu, double(t))), d = g_marches ? std::exchange(g_vecu, 0) : x;
+        cadence::g_voyage = g_ouvert && g_passage && g_tourne && g_marches;
+        if (!g_ouvert || !g_passage || !g_tourne || !(plein() || g_marches) || int(g_i) < g_passage->chauffe) { cadence::g_corps = -1.0f; return; }
         const bool saute = g_coupe > 0 && !g_i && g_s <= morceaux(g_i) + ECLAT + 2;
         const float a = saute || d > 0.5 ? 1.0f / 60 : std::clamp(float(d), cadence::ARRET, 0.05f);
         cadence::g_corpsVecu = cadence::g_corpsVecu + double(a > cadence::ARRET * 1.01f ? a : 0), cadence::g_corps = a;
@@ -669,7 +689,7 @@ inline void passage(std::vector<double> t, int chauffe, std::vector<float> viseu
     std::lock_guard<std::mutex> g(g_verrou);
     g_passage = std::make_unique<Passage>(), choisir();
     g_passage->t = std::move(t), g_passage->viseur = std::move(viseur), g_passage->voile = std::move(voile), g_passage->chauffe = chauffe, g_passage->premiere = g_decidees;
-    g_iVu = 0, g_ici = g_passage->t[0];  // une vue qui saute avant la première image repart de celle-ci, pas de la dernière du passage d'avant
+    g_iVu = 0, g_geste = g_calcul = g_ici = g_passage->t[0], g_vecu = 0;  // une vue qui saute avant la première image repart de celle-ci, pas de la dernière du passage d'avant
     g_i = 0, g_s = 0, g_coupe = chauffe ? 0 : COUPE, g_dette = 0, g_depuis = -1, g_patience = 0, g_vague++, g_repose = 0, g_perdueDe = 0;
     if (g_r.sous) commencer();
     g_tourne = true;
