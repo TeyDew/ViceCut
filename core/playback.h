@@ -1380,23 +1380,24 @@ inline void (*journal)(const std::wstring&);
 /// La douille et la flamme d'un coup de feu. Le jeu ne les fait pas pour un tir demandé par un script, et la relecture tire ainsi : une prise les garde donc
 /// comme les autres effets (douilles depuis la 0.5.4, flammes depuis la 0.6.1). Celles qui manquent sont posées ici, comme le jeu : la flamme au bout du canon,
 /// la douille RECUL derrière, toutes deux dans l'axe de l'arme, toujours au même point d'elle. Pas au départ de la balle, que le jeu met parfois à quarante
-/// centimètres de là. Le jeu n'éjecte pas non plus celles d'un tireur loin de l'image. Pas de douille pour un revolver, qui garde les siennes, ni pour un
+/// centimètres de là. Le jeu ne fait pas non plus celles d'un tireur loin de l'image, ni la flamme de celui qui est hors du champ. Pas de douille pour un revolver, qui garde les siennes, ni pour un
 /// fusil à pompe, qui ne les rend qu'une fois réarmé.
 struct Douille { uint32_t arme, effet; float recul, montee; uint32_t flamme; float bout = 0, haut = 0; };  // BOUT, HAUT : celui du canon dans l'arme, 0 : pas relevé
 inline const Douille* douilleDe(uint32_t arme) {
     using vfx::joaat;
-    static constexpr uint32_t P9 = joaat("weap_eject_pistol_9"), P45 = joaat("weap_eject_pistol_45"), P50 = joaat("weap_eject_pistol_50"), M9 = joaat("weap_eject_smg_9"), M57 = joaat("weap_eject_smg_570"),
+    static constexpr uint32_t P9 = joaat("weap_eject_pistol_9"), P38 = joaat("weap_eject_pistol_380"), P45 = joaat("weap_eject_pistol_45"), P50 = joaat("weap_eject_pistol_50"), M9 = joaat("weap_eject_smg_9"), M57 = joaat("weap_eject_smg_570"),
         A556 = joaat("weap_eject_rifle_556"), AK = joaat("weap_eject_rifle_762x39_ak"), NATO = joaat("weap_eject_rifle_762x51_nato"), R22 = joaat("weap_eject_rifle_22"), L556 = joaat("weap_eject_mg_556"), C12 = joaat("weap_eject_shotgun"),
         FP = joaat("weap_muz_handgun"), FM = joaat("weap_muz_handgun_alt"), FF = joaat("weap_muz_rifle"), FC = joaat("weap_muz_mg_compensator_2"), F12 = joaat("weap_muz_shotgun");
     static constexpr Douille L[]{
         {0x63701876, P45, .18f, .68f, FP}, {0x29EB8AE0, P50, .2f, .68f, FP}, {0x362C337E, P9, .18f, .68f, FP}, {0x58A6DAA2, P9, .18f, .68f, FP}, {0x5875B5DC, P9, .158f, .68f, FP, .1f, .047f}, {0x7F0243FE, P9, .18f, .68f, FP},
+        {0xA0F6D6A7, P38, .147f, .68f, FP, .078f, .012f}, {0x63900E61, 0, 0, 0, FP},
         {0x9FCAD864, P9, .18f, .68f, FP}, {0xB46F4EFE, P9, .18f, .68f, FP}, {0xB0942FB7, 0, 0, 0, FP, .098f, .033f},
         {0x78F78BAD, M57, .25f, .49f, FM}, {0x5EA6E528, M9, .15f, .49f, FM}, {0x3B209582, M9, .2f, .49f, FM}, {0x42A2194A, M9, .2f, .49f, FM}, {0x9B877501, M9, .2f, .49f, FM}, {0xEDDA1BF8, M9, .15f, .49f, FM},
         {0x241C85A2, M9, .202f, .49f, FM, .17f, .039f}, {0x817F229B, M9, .2f, .49f, FM},
         {0xD20C3144, A556, .35f, .17f, FF}, {0xA13BCF8E, A556, .35f, .17f, FF}, {0x298D4E30, A556, .35f, .17f, FC, .374f, .062f}, {0x1CDD313E, A556, .35f, .17f, FF}, {0xB371B958, A556, .35f, .17f, FF},
         {0x01B42DD9, AK, .45f, .84f, FF}, {0x5DD5E66D, AK, .468f, .84f, FF, .435f, .075f},
         {0xACBF3E81, NATO, .45f, .17f, FF}, {0xCF339C0D, NATO, .45f, .17f, FF}, {0x77080F3E, NATO, .45f, .17f, FF}, {0x2F824957, NATO, .45f, .17f, FF}, {0x5694B416, R22, .4f, .17f, FF},
-        {0xD1882243, L556, .45f, .17f, FF}, {0xF2FB85F4, L556, .45f, .17f, FF}, {0x62315124, C12, .4f, .17f, F12}, {0xA4C51AAE, C12, .4f, .17f, F12, .58f, .014f}};
+        {0xD1882243, L556, .45f, .17f, FF}, {0xF2FB85F4, L556, .45f, .17f, FF}, {0xF238661C, 0, 0, 0, F12, .573f, .014f}, {0x62315124, C12, .4f, .17f, F12}, {0xA4C51AAE, C12, .4f, .17f, F12, .58f, .014f}};
     for (const Douille& d : L) if (d.arme == arme) return &d;
     return nullptr;
 }
@@ -1468,9 +1469,19 @@ inline void provenances(Prise& P) {
         if (Piste* q = p.porteurArme >= 0 ? &P.pistes[size_t(p.porteurArme)] : nullptr; q && q->genre == prise::Ped && q->arme == p.arme && !p.lancee && q->monture.empty()) q->monture = p.monture;
     }
 }
+/// Les flammes de canon que le jeu fait : il en alterne souvent deux pour une même arme. Celles qu'on ne connaît pas encore, la prise le dit, ou leur nom s'il est chargé.
+inline bool estFlamme(uint32_t effet) {
+    using vfx::joaat;
+    static constexpr uint32_t L[]{joaat("weap_muz_handgun"), joaat("weap_muz_handgun_alt"), joaat("weap_muz_rifle"), joaat("weap_muz_rifle_alt"), joaat("weap_muz_mg_compensator_2"), joaat("weap_muz_shotgun"), joaat("weap_muz_shotgun_alt")};
+    return std::find(std::begin(L), std::end(L), effet) != std::end(L) || vfx::flammeDeCanon(vfx::recetteDe(effet));
+}
+constexpr float AVANCE_FLAMME = 0.02f;  // la prise note la balle une image après sa flamme
 /// Rend combien de douilles, puis combien de flammes, manquaient.
 inline std::pair<int, int> ejecter(Prise& P) {
     if (!P.avecEffets) return {};
+    std::unordered_map<uint32_t, bool> dejaLus;
+    for (const vfx::Effet& e : P.particules) if (e.notee) dejaLus[e.effet] = true;
+    const auto flamme = [&](uint32_t effet) { const auto [it, neuf] = dejaLus.try_emplace(effet, false); return neuf ? it->second = estFlamme(effet) : it->second; };
     std::vector<const vfx::Effet*> siennes;
     if (P.avecDouilles) {
         std::unordered_set<uint32_t> noms;
@@ -1478,8 +1489,14 @@ inline std::pair<int, int> ejecter(Prise& P) {
         for (const vfx::Effet& e : P.particules) if (noms.contains(e.effet)) siennes.push_back(&e);
         std::sort(siennes.begin(), siennes.end(), [](const auto* a, const auto* b) { return a->nait < b->nait; });
     }
+    std::vector<const vfx::Effet*> feux_;
+    if (P.avecFlammes) {
+        for (const vfx::Effet& e : P.particules) if (flamme(e.effet)) feux_.push_back(&e);
+        std::sort(feux_.begin(), feux_.end(), [](const auto* a, const auto* b) { return a->nait < b->nait; });
+    }
     std::vector<vfx::Effet> neuves;
-    std::vector<char> prises(siennes.size(), 0);
+    std::vector<char> prises(siennes.size(), 0), allumees(feux_.size(), 0);
+    std::unordered_map<const vfx::Effet*, int> armeDe;  // l'arme dont sort chaque flamme de la prise
     manier(P);  // qui tient quoi : l'ouverture ne le dit que plus tard, une fois les pistes ajoutées
     const auto bouts = canons(P);
     int douilles = 0, flammes = 0;
@@ -1497,15 +1514,38 @@ inline std::pair<int, int> ejecter(Prise& P) {
             }
             prise_ = 1, la = true;
         }
-        if (la && P.avecFlammes) continue;
+        const int arme = armeDuTir(P, b, quand);
+        const auto bout = bouts.find(arme);
+        const auto im = std::lower_bound(P.images.begin(), P.images.end(), quand - 1e-4f);
+        const float des = im - P.images.begin() >= 4 ? std::min(quand - 0.08f, *(im - 4)) : quand - 0.08f;  // l'écart se compte en images : vue jusqu'à deux avant la balle, et née avant
+        size_t sienne = feux_.size();
+        for (size_t k = size_t(std::lower_bound(feux_.begin(), feux_.end(), des, [](const auto* e, float t) { return e->nait < t; }) - feux_.begin()); k < feux_.size() && feux_[k]->nait < quand + 0.03f; k++) {
+            const vfx::Effet& e = *feux_[k];
+            if (allumees[k] || (sienne < feux_.size() && std::fabs(e.nait - quand + AVANCE_FLAMME) >= std::fabs(feux_[sienne]->nait - quand + AVANCE_FLAMME))) continue;
+            if (e.porteur >= 0) {
+                const Piste& p = P.pistes[size_t(e.porteur)];
+                const auto qui = P.parId.find(b.id);
+                if (const int a_qui = p.genre == prise::Ped ? e.porteur : p.porteurArme; a_qui >= 0 && qui != P.parId.end() && qui->second != a_qui) continue;
+            } else if (arme >= 0) {
+                Vec o, r;
+                placeEn(P.pistes[size_t(arme)], e.ou.front().t, o, r);
+                const vfx::Repere w = vfx::repere(o, r);
+                const bool su = bout != bouts.end();  // son bout est connu : deux tireurs côte à côte gardent chacun la leur
+                float la_[3]{};
+                for (int j = 0; j < 3; j++) la_[j] = w.m[12 + j] + (su ? bout->second.first * w.m[j] + bout->second.second * w.m[8 + j] : 0);
+                if (decor::carre(e.ou.front().v.p, la_) > (su ? 0.4f * 0.4f : 1.2f * 1.2f)) continue;
+            } else if (decor::carre(e.ou.front().v.p, b.a) > 1.5f * 1.5f) continue;
+            sienne = k;
+        }
+        const bool feu = sienne < feux_.size();
+        if (feu) allumees[sienne] = 1, armeDe[feux_[sienne]] = arme;
+        if (la && feu) continue;
         float d[3]{b.b[0] - b.a[0], b.b[1] - b.a[1], b.b[2] - b.a[2]};
         const float l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), plat = std::sqrt(d[0] * d[0] + d[1] * d[1]);
         if (l < 0.05f || plat < 0.02f * l) continue;
         for (float& x : d) x /= l;
         const float h = plat / l, droite[3]{d[1] / h, -d[0] / h, 0}, haut[3]{-d[2] * d[0] / h, -d[2] * d[1] / h, h};
         // Son premier axe suit le canon ; le deuxième va vers la droite, relevé de MONTEE (la douille), ou vers la gauche (la flamme).
-        const int arme = armeDuTir(P, b, quand);
-        const auto bout = bouts.find(arme);
         const auto poser = [&](uint32_t effet, float quand_, float recul, float cote, float montee) {
             vfx::Repere m;
             vfx::Repere w{};
@@ -1513,12 +1553,13 @@ inline std::pair<int, int> ejecter(Prise& P) {
             bool dessus = bout != bouts.end();
             if (dessus || (arme >= 0 && recul <= 0)) {
                 Vec o, t;
-                placeEn(P.pistes[size_t(arme)], quand_, o, t);
+                placeEn(P.pistes[size_t(arme)], dessus ? quand_ : quand, o, t);
                 w = vfx::repere(o, t);
                 if (dessus) ici[0] = bout->second.first, ici[2] = bout->second.second;
                 else {  // canon inconnu : elle ne suit l'arme que si la balle en sort bien, un tireur a parfois la même deux fois
                     for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) ici[k] += (b.a[j] - w.m[12 + j]) * w.m[k * 4 + j];
                     dessus = ici[0] > 0 && ici[0] < 1 && std::fabs(ici[1]) < 0.15f && std::fabs(ici[2]) < 0.2f && d[0] * w.m[0] + d[1] * w.m[1] + d[2] * w.m[2] > 0.94f;
+                    placeEn(P.pistes[size_t(arme)], quand_, o, t), w = vfx::repere(o, t);
                 }
             }
             if (dessus) {
@@ -1542,18 +1583,19 @@ inline std::pair<int, int> ejecter(Prise& P) {
             neuves.emplace_back(e, quand_), neuves.back().meurt = quand_ + 0.1f, neuves.back().arme = dessus ? arme : -1;  // comme les vraies
         };
         if (!la) poser(q->effet, quand + 0.045f, q->recul, std::sqrt(1 - q->montee * q->montee), q->montee), douilles++;
-        if (!P.avecFlammes) poser(q->flamme, quand, 0, -0.976f, -0.218f), flammes++;
+        if (!feu) poser(q->flamme, std::max(0.f, quand - AVANCE_FLAMME), 0, -0.976f, -0.218f), flammes++;
     }
     // Les vraies aussi suivent l'arme à chaque image, là où la prise l'a lue : une image derrière la main.
-    std::unordered_set<uint32_t> noms, feux;
-    for (const auto& [quand, b] : P.tirs) if (const Douille* q = douilleDe(b.arme)) feux.insert(q->flamme), noms.insert(q->flamme), noms.insert(q->effet);
+    std::unordered_set<uint32_t> noms;
+    for (const auto& [quand, b] : P.tirs) if (const Douille* q = douilleDe(b.arme)) noms.insert(q->effet);
     noms.erase(0);
     for (vfx::Effet& e : P.particules) {
-        if (e.arme >= 0 || !noms.contains(e.effet)) continue;
+        if (e.arme >= 0 || (!noms.contains(e.effet) && !flamme(e.effet))) continue;
         if (e.porteur >= 0) { if (const Piste& p = P.pistes[size_t(e.porteur)]; p.arme && p.porteurArme >= 0) e.arme = std::exchange(e.porteur, -1); continue; }
+        if (const auto sienne = armeDe.find(&e); sienne != armeDe.end()) e.arme = sienne->second;
         for (auto it = std::lower_bound(P.tirs.begin(), P.tirs.end(), e.nait - 0.2f, [](const auto& c, float t) { return c.first < t; }); it != P.tirs.end() && it->first < e.nait + 0.1f && e.arme < 0; ++it) {
             const Douille* const q = douilleDe(it->second.arme);
-            const int i = q && (q->flamme == e.effet || q->effet == e.effet) ? armeDuTir(P, it->second, it->first) : -1;
+            const int i = q && (flamme(e.effet) || q->effet == e.effet) ? armeDuTir(P, it->second, it->first) : -1;
             if (i < 0) continue;
             Vec o, r;
             placeEn(P.pistes[size_t(i)], e.nait, o, r);
@@ -1568,7 +1610,7 @@ inline std::pair<int, int> ejecter(Prise& P) {
         }
     }
     P.particules.insert(P.particules.end(), std::make_move_iterator(neuves.begin()), std::make_move_iterator(neuves.end()));
-    for (vfx::Effet& e : P.particules) e.flamme = e.arme >= 0 && feux.contains(e.effet);
+    for (vfx::Effet& e : P.particules) e.flamme = e.arme >= 0 && flamme(e.effet);
     return {douilles, flammes};
 }
 

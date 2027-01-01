@@ -121,6 +121,84 @@ int main() {
         const auto [d3_, f3_] = ejecter(Q);
         verifier(d3_ == 0 && f3_ == 0, "la prise a deja les deux");
     }
+    // Trois policiers côte à côte tirent ensemble, puis en rafale. La caméra n'en voit qu'un : lui seul a ses flammes, d'une sorte puis de l'autre.
+    {
+        const uint32_t FLAMMES[]{vfx::joaat("weap_muz_handgun"), vfx::joaat("weap_muz_handgun_alt")};
+        for (const float ecart : {0.6f, 3.f}) for (int vu = -1; vu < 3; vu++) {
+            Prise Q;
+            Q.duree = 5, Q.avecEffets = Q.avecDouilles = Q.avecFlammes = true;
+            for (int k = 0; k < 3; k++) {
+                Piste q, w;
+                q.genre = prise::Ped, q.fin = 5, q.id = uint32_t(k + 1), q.cles.push_back(Cle{0, {ecart * float(k), 0, 0}, {0, 0, 0}});
+                w.genre = prise::Objet, w.fin = 5, w.id = uint32_t(k + 11), w.arme = 0x5875B5DC, w.porteurArme = 2 * k, w.nomsArme.push_back({0, w.arme}), w.cles.push_back(Cle{0, {ecart * float(k), 0, 1}, {0, 0, 90}});
+                Q.parId[q.id] = 2 * k, Q.pistes.push_back(q), Q.pistes.push_back(w);
+            }
+            for (int n = 0; n < 8; n++) for (int k = 0; k < 3; k++) {
+                const float t = 1 + 0.07f * float(n);
+                const vfx::Repere w = vfx::repere(Vec{ecart * float(k), 0, 1}, Vec{0, 0, 90});
+                tirs::BlocTir b{};
+                b.id = uint32_t(k + 1), b.genre = tirs::BALLE, b.arme = 0x5875B5DC;
+                for (int j = 0; j < 3; j++) b.a[j] = w.m[12 + j] + 0.1f * w.m[j] + 0.047f * w.m[8 + j], b.b[j] = b.a[j] + 40 * w.m[j];
+                Q.tirs.push_back({t, b});
+                if (k != vu) continue;
+                vfx::BlocEffet e{};
+                e.effet = FLAMMES[n % 2];
+                vfx::Repere m = w;
+                memcpy(&m.m[12], b.a, 12), e.ou = vfx::dans(m.m, nullptr);
+                Q.particules.emplace_back(e, t - (n % 3 ? 0.02f : 0.04f)), Q.particules.back().meurt = t + 0.09f;
+            }
+            const auto [d, f] = ejecter(Q);
+            int chacun[3]{};
+            for (const vfx::Effet& x : Q.particules) if (estFlamme(x.effet) && x.arme >= 0) chacun[(x.arme - 1) / 2]++;
+            verifier(d == 24 && f == (vu < 0 ? 24 : 16) && chacun[0] == 8 && chacun[1] == 8 && chacun[2] == 8, "une flamme par balle et par tireur, vu ou pas, aucune en double");
+        }
+    }
+    // Un fusil dont la flamme ne nous est pas connue : la prise le dit, ou son nom lu dans la recette du jeu. Une étincelle au même endroit n'en est pas une.
+    for (const int cas : {0, 1, 2}) {
+        const bool flamme = cas > 0;
+        static const char* nom;
+        static uint8_t recette[0x40];
+        nom = cas == 1 ? "weap_muz_rifle_suppressed" : "sparks_metal", memcpy(recette + 0x20, &nom, sizeof nom);
+        vh::memRead = [](const void* de, void* vers, size_t n) -> BOOL { return memcpy(vers, de, n), TRUE; };
+        vfx::g_rang = [](uint32_t* rang, uint32_t effet) { return *rang = effet, rang; };
+        vfx::g_recette = [](uint32_t rang) -> uint8_t* { return rang == 0x1234 ? recette : nullptr; };
+        Prise Q;
+        Q.duree = 5, Q.avecEffets = Q.avecDouilles = Q.avecFlammes = true;
+        tirs::BlocTir b{};
+        b.genre = tirs::BALLE, b.arme = 0xD20C3144, b.b[0] = 50, Q.tirs.push_back({1, b});
+        vfx::BlocEffet e{};
+        e.effet = 0x1234, e.quoi = cas == 2 ? 4 : 0, e.ou = vfx::dans(vfx::repere(Vec{}, Vec{}).m, nullptr), Q.particules.emplace_back(e, 0.98f);
+        const auto [d, f] = ejecter(Q);
+        verifier(d == 1 && f == (flamme ? 0 : 1), cas == 2 ? "une flamme que la prise dit en est une" : flamme ? "une flamme inconnue se reconnait a son nom" : "une etincelle ne passe pas pour une flamme");
+        vfx::g_rang = nullptr, vfx::g_recette = nullptr, vh::memRead = nullptr;
+    }
+    // La même chose en roulant, et à peu d'images par seconde : la flamme est vue une ou deux images avant la balle, née encore un peu avant.
+    // Dans l'axe du canon, puis de côté.
+    for (const bool cote : {false, true}) for (const float vite : {0.f, 20.f, 40.f}) for (const int ips : {15, 20, 30, 60}) for (const int avant : {1, 2}) for (const bool gardees : {true, false}) {
+        Prise Q;
+        Q.duree = 5, Q.avecEffets = true, Q.avecDouilles = Q.avecFlammes = gardees;
+        const float vx = cote ? 0 : vite, vy = cote ? vite : 0;
+        Piste q, w;
+        q.genre = prise::Ped, q.fin = 5, q.id = 1, w.genre = prise::Objet, w.fin = 5, w.id = 2, w.arme = gardees ? 0x5875B5DC : 0x63701876, w.porteurArme = 0, w.nomsArme.push_back({0, w.arme});
+        q.cles.push_back(Cle{0, {0, 0, 0}, {0, 0, 0}}), q.cles.push_back(Cle{5, {5 * vx, 5 * vy, 0}, {0, 0, 0}});
+        w.cles.push_back(Cle{0, {0, 0, 1}, {0, 0, 0}}), w.cles.push_back(Cle{5, {5 * vx, 5 * vy, 1}, {0, 0, 0}});
+        for (int k = 0; k < 5 * ips; k++) Q.images.push_back(float(k) / float(ips));
+        Q.parId[1] = 0, Q.pistes.push_back(q), Q.pistes.push_back(w);
+        for (int n = 0; n < 6; n++) {
+            const int k = ips + n * ips * 2 / 5;
+            const float t = Q.images[size_t(k)], t_ = Q.images[size_t(k - avant)];
+            tirs::BlocTir b{};
+            b.id = 1, b.genre = tirs::BALLE, b.arme = w.arme, b.a[0] = vx * t + 0.1f, b.a[1] = b.b[1] = vy * t, b.a[2] = 1.047f, b.b[0] = b.a[0] + 40, b.b[2] = 1.047f, Q.tirs.push_back({t, b});
+            if (!gardees) continue;
+            vfx::BlocEffet e{};
+            e.effet = vfx::joaat("weap_muz_handgun_alt"), e.age = 0.02f, e.ou = vfx::dans(vfx::repere(Vec{vx * t_ + 0.1f, vy * t_, 1.047f}, Vec{}).m, nullptr);
+            Q.particules.emplace_back(e, t_), Q.particules.back().meurt = t_ + 0.09f;
+        }
+        const auto [d, f] = ejecter(Q);
+        bool bon = d == 6 && f == (gardees ? 0 : 6);
+        for (const vfx::Effet& x : Q.particules) if (estFlamme(x.effet)) bon &= x.arme == 1 && std::fabs(x.ou.front().v.p[0] - 0.1f) < 0.02f && std::fabs(x.ou.front().v.p[1]) < 0.02f;
+        verifier(bon, gardees ? "en roulant ou a peu d'images par seconde, aucune flamme en double" : "et celles d'un vieux clip suivent l'arme, meme au canon inconnu");
+    }
     // La balle part parfois à côté de l'arme, pas la flamme ni la douille : elles restent au bout du canon et dans son axe, même quand il est plus long que d'habitude.
     // Une balle notée en retard depuis une voiture lancée ne rallonge ni ne raccourcit le canon.
     struct { float long_, vite, retard; } const CANONS[]{{0.374f, 0, 0}, {0.47f, 0, 0}, {0.374f, 15, 0.24f}, {0.374f, -15, -0.24f}};

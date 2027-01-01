@@ -203,6 +203,7 @@ inline std::string nomDeRecette(const uint8_t* r) {
     const char* s = nullptr;
     return r && vh::memRead && vh::memRead(r + 0x20, &s, sizeof s) && s && vh::memRead(s, nom, sizeof nom - 1) ? nom : "";
 }
+inline bool flammeDeCanon(const uint8_t* r) { return nomDeRecette(r).starts_with("weap_muz"); }
 inline std::string nomDe(uint32_t effet) { const std::string n = nomDeRecette(recetteDe(effet)); return n.empty() ? "?" : n; }
 inline std::string nomDuRang(uint32_t rang) { return nomDeRecette(recetteDuRang(rang)); }
 /// Ce qu'il faut changer dans une recette pour teinter les flammes (CHAUD), ou la fumée.
@@ -665,7 +666,7 @@ inline bool pareils(const RepereCourt& x, const RepereCourt& y) {
 #pragma pack(push, 1)
 struct BlocEffet {
     uint32_t n, effet, porteur;       // porteur : le numéro de prise de celui qui le porte, 0 : personne
-    uint8_t quoi, axes;               // quoi : 1 sans fin, 2 déjà là quand la prise a commencé
+    uint8_t quoi, axes;               // quoi : 1 sans fin, 2 déjà là quand la prise a commencé, 4 une flamme de canon
     float age, taille, loin, facteurs[4];
     uint8_t lesquels;
     uint16_t sol;
@@ -778,7 +779,7 @@ struct Ecoute {
         if (b.porteur && !ou(x.porteur, p)) return void(laisses++);
         const Reglages r = lire(e);
         b.n = x.n = suivant++, b.effet = en<uint32_t>(recette, 0x230);
-        b.quoi = uint8_t((en<int32_t>(recette, 0x50) < 0 ? 1 : 0) | (debut ? 2 : 0)), b.axes = r.axes;
+        b.quoi = uint8_t((en<int32_t>(recette, 0x50) < 0 ? 1 : 0) | (debut ? 2 : 0) | (flammeDeCanon(recette) ? 4 : 0)), b.axes = r.axes;
         b.age = std::clamp(en<float>(e, 0xC3C), 0.f, 1.f) * std::max(0.f, en<float>(e, 0x2A8));
         b.taille = x.taille = r.taille, b.loin = r.loin, b.lesquels = r.lesquels, b.sol = x.sol = r.sol;
         memcpy(b.facteurs, r.facteurs, 16), memcpy(b.evo, r.evo, 12), memcpy(x.evo, r.evo, 12), memcpy(b.teinte, r.teinte, 16), memcpy(x.teinte, r.teinte, 16);
@@ -918,6 +919,7 @@ struct Effet {
     int porteur = -1;           // sa piste, -1 : le décor
     int arme = -1;              // la piste de l'arme dont il sort (flamme, douille) : il la suit, dans la main qui la tient
     bool flamme = false;        // il sort du bout de son canon
+    bool notee = false;         // la prise dit que c'est une flamme de canon
     int couche = 0;             // de quelle piste ajoutée il est, 0 : du clip
     float nait = 0, meurt = 1e9f;
     bool net = false, sansFin = true;
@@ -928,7 +930,7 @@ struct Effet {
     std::vector<Cle<float>> taille;
     Vie vie;
 
-    explicit Effet(const BlocEffet& b, float t) : effet(b.effet), nait(b.quoi & 1 ? (b.quoi & 2 ? -1e3f : t) : t - b.age), sansFin((b.quoi & 1) != 0) {
+    explicit Effet(const BlocEffet& b, float t) : effet(b.effet), nait(b.quoi & 1 ? (b.quoi & 2 ? -1e3f : t) : t - b.age), notee((b.quoi & 4) != 0), sansFin((b.quoi & 1) != 0) {
         base.axes = b.axes, base.loin = b.loin, base.lesquels = b.lesquels, base.sol = b.sol, base.solDit = b.sol != 0;
         memcpy(base.facteurs, b.facteurs, 16);
         ou.push_back({t, b.ou}), dedans.push_back({t, b.dedans}), taille.push_back({t, b.taille});
