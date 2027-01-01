@@ -11528,6 +11528,22 @@ struct Lecteur {
         enMarche = affiner = false;
         ecoute::fermer();
         finirTirs();
+        if (journal) {  // avant rattacher, qui remet ces comptes à zéro
+            const void* pire = nullptr;
+            std::wstring d = squelette::bilanTissus(pire);
+            bool la = false;
+            for (const Acteur& a : acteurs) {
+                if (!pire || !a.e || squelette::deGarde(a.e) != pire) continue;
+                const squelette::Tissu* x = squelette::tissuDe(pire);
+                wchar_t m[160];
+                swprintf(m, 160, L" ; le pire : modèle %llx, %d images, %d sans la pose du clip, %d alternances, %d reprises", static_cast<unsigned long long>(vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, a.e)), x->images[0] + x->images[1], x->ratees[0] + x->ratees[1],
+                         x->alternes[0] + x->alternes[1], x->reprises[0] + x->reprises[1]);
+                d += m, la = true;
+                break;
+            }
+            if (pire && !la) d += L" ; le pire : modèle inconnu";
+            journal(d);
+        }
         const Entite dedans = rattacher();  // le clip tient encore la rue, la police et l'image
         tirs::g_barrage = ::vitres::g_barrage = false, ::vitres::oublier(::vitres::PERSONNE);
         if (P->tournage) {
@@ -11559,22 +11575,6 @@ struct Lecteur {
         for (uint64_t m : aCharger) vh::appel(jeu::SET_MODEL_AS_NO_LONGER_NEEDED, m);
         for (Livree& l : livrees) if (l.e && l.neuf) supprimer(l.e);
         livrees.clear();
-        if (journal) {
-            const void* pire = nullptr;
-            std::wstring d = squelette::bilanTissus(pire);
-            bool la = false;
-            for (const Acteur& a : acteurs) {
-                if (!pire || !a.e || squelette::deGarde(a.e) != pire) continue;
-                const squelette::Tissu* x = squelette::tissuDe(pire);
-                wchar_t m[160];
-                swprintf(m, 160, L" ; le pire : modèle %llx, %d images, %d sans la pose du clip, %d alternances, %d reprises", static_cast<unsigned long long>(vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, a.e)), x->images[0] + x->images[1], x->ratees[0] + x->ratees[1],
-                         x->alternes[0] + x->alternes[1], x->reprises[0] + x->reprises[1]);
-                d += m, la = true;
-                break;
-            }
-            if (pire && !la) d += L" ; le pire : modèle inconnu";
-            journal(d);
-        }
         squelette::oublier(), tole::oublier(), ::rayures::finir();
         if (cam) vh::appel(jeu::RENDER_SCRIPT_CAMS, false, false, 0, true, false, 0), vh::appel(jeu::DESTROY_CAM, cam, false);
         if (camFloue) vh::appel(jeu::DESTROY_CAM, camFloue, false);
