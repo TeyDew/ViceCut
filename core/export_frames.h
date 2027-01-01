@@ -662,7 +662,7 @@ inline void fermer() {
     static std::mutex un;  // la fin d'un aperçu et son annulation peuvent se croiser
     std::lock_guard<std::mutex> seul(un);
     const bool avant = g_ouvert.exchange(false);
-    compteur::rendre(), g_tourne = false, g_vif = false, cadence::rendre(), focus::g_sansInvention = false, affichage::g_patient = false;  // le DLSS revient quand on quitte la page (export.h)
+    compteur::rendre(), g_tourne = false, g_vif = false, cadence::g_voyage = false, cadence::rendre(), focus::g_sansInvention = false, affichage::g_patient = false;  // le DLSS revient quand on quitte la page (export.h)
     { std::lock_guard<std::mutex> g(g_verrou); g_passage.reset(); }
     g_stop = true;
     if (g_fil.joinable()) g_fil.join();

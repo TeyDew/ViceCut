@@ -8716,7 +8716,7 @@ struct Lecteur {
     long chargeursLa = 0, armesVides = 0;
     long assisesPosees = 0;
     float gestesA = -1, tg = 0;  // l'instant des gestes : celui du clip, sauf dans un export avec flou (gesticuler)
-    float tempsDe(const Piste& p) const { return p.genre == prise::Ped ? tg : tv; }
+    float tempsDe(const Piste& p) const { return p.genre != prise::Ped || tg == tv || bascule(p, tv) || bascule(p, tg) ? tv : tg; }
     void gestes() {
         // Rien n'a bougé (en pause) : les poses en place suffisent, revues de temps en temps.
         if (posesA == tv && gestesA == tg && images - posesTic < 8) return;
