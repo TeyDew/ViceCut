@@ -1802,7 +1802,7 @@ inline std::string executer(const std::string& l) {
         if (!lecture::g_l || !lecture::g_l->P || i >= lecture::g_l->P->pistes.size()) return "personne";
         auto& l = *lecture::g_l;
         const lecture::Piste& p = l.P->pistes[i];
-        const Entite e = p.acteur >= 0 ? l.acteurs[size_t(p.acteur)].e : Entite{};
+        const Entite e = p.joue >= 0 ? l.acteurs[size_t(p.joue)].e : Entite{};
         std::string x = format("%zu morceaux", p.arraches.size());
         for (size_t k = 0; k < p.arraches.size(); k++) {
             const lecture::Arrache& m = p.arraches[k];

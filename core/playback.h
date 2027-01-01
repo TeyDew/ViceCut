@@ -6411,7 +6411,7 @@ struct Lecteur {
         abimer(a, p, piste), cuire(a, p), vitrer(a, p), rayer(a, p, piste), salir(a, p), donnerTole(a, p), portieres(a, p);
         tv = garde;
         if (!presse) cuissons = attente_; else if (a.cuite != 4) cuissons++;
-        if (a.cuite == 4) epavesLa++;
+        if (a.cuite == 4) epavesLa++, a.essaisTole = 0;  // hors de l'image, le jeu ne lui a peut-être pas donné sa tôle : elle la redemandera en scène
     }
     void demander() {
         LARGE_INTEGER ed;
@@ -8989,13 +8989,21 @@ struct Lecteur {
         }
         return r_;
     }
+    /// La place, dans la copie, de l'os que la prise appelle OS.
+    static size_t osDe(const Acteur& a, uint16_t os) { return os < a.os.size() && a.os[os] == int16_t(os) ? os : size_t(std::find(a.os.begin(), a.os.end(), int16_t(os)) - a.os.begin()); }
     void morceler(const Piste& p, const Acteur& a, Os* O, int n) const {
+        // Son double le montre par terre : ici il n'est plus là, quoi qu'en dise la tôle. Une roue se voyait aussi sur l'essieu.
+        for (size_t i = 0; i < p.arraches.size(); i++) {
+            const Arrache& m = p.arraches[i];
+            if (!relaye(m) || !detache(p, i)) continue;
+            for (size_t k = 0; k < m.os.size(); k++)
+                if (const size_t j = osDe(a, m.os[k]); j < size_t(n) && !(k < 64 && m.tiennent >> k & 1)) O[j].la = O[j].libre = false, O[j].parti = true;
+        }
         const auto l = envoles(p, a);
         tole::retablir(a.e, l);
         for (const tole::Envole& x : l) {
             if (x.tient) continue;  // le bout du fil resté au pied : réduit à rien, comme ce qui est parti
-            size_t j = x.os;
-            if (j >= a.os.size() || a.os[j] != int16_t(j)) j = size_t(std::find(a.os.begin(), a.os.end(), int16_t(x.os)) - a.os.begin());
+            const size_t j = osDe(a, x.os);
             if (j >= size_t(n)) continue;
             memcpy(O[j].q, x.q, 16), memcpy(O[j].p, x.p, 12);
             O[j].la = O[j].parti = false, O[j].libre = true;
@@ -9163,13 +9171,13 @@ struct Lecteur {
             if (p.genre != prise::Voiture || p.joue < 0 || !vivante(p, tv)) continue;
             const uint8_t* ici = tole::de(acteurs[size_t(p.joue)].e);
             if (p.neuve) p.etatTole = nullptr, p.toleLue = -1;
-            if (!ici) continue;
-            if (p.neuve) { voulues.push_back({ici, neuve, {}}); continue; }
+            if (p.neuve) { if (ici) voulues.push_back({ici, neuve, {}}); continue; }
             auto it = std::upper_bound(p.toles.begin(), p.toles.end(), tv, [](float x, const RefPose& c) { return x < c.t; });
             int i = int(it - p.toles.begin()) - 1;
             if (i < 0 && !p.toles.empty() && p.toles[0].t - p.debut < 0.6f) i = 0;  // lue juste après son arrivée
             const Acteur& a = acteurs[size_t(p.joue)];
-            const auto montrer = [&](const std::shared_ptr<const tole::Etat>& e) { voulues.push_back({ici, habille(p, e), a.cree ? envoles(p, a) : std::vector<tole::Envole>{}}); };
+            // Sans tôle encore, rien à montrer, mais ses os se règlent sur cet état : il ne doit pas rester celui d'un autre instant.
+            const auto montrer = [&](const std::shared_ptr<const tole::Etat>& e) { if (ici) voulues.push_back({ici, habille(p, e), a.cree ? envoles(p, a) : std::vector<tole::Envole>{}}); };
             if (i < 0) { p.etatTole = nullptr, p.toleLue = -1, montrer(neuve); continue; }
             if (p.toleLue != i) {
                 int k = i;
@@ -9183,7 +9191,7 @@ struct Lecteur {
                     p.etatTole = std::move(e);
                 } else p.etatTole = neuve;
             }
-            if (a.cree) tole::redemander(const_cast<uint8_t*>(ici));
+            if (a.cree && ici) tole::redemander(const_cast<uint8_t*>(ici));
             montrer(p.etatTole);
         }
         tole::publier(voulues);
