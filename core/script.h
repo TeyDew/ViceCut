@@ -62,8 +62,8 @@ inline void tenirPause() {
         const bool marche = lecture::enMarche;
         if (const float t = lecture::g_l ? lecture::g_l->tv : -1; t != instant) { if (!marche && !marchait) figerA = GetTickCount64() + 1200; instant = t; }
         marchait = marche;
-        cadence::calmer(va == VITESSE_PAUSE && !cadence::g_tenus && GetTickCount64() >= figerA);
         meches::g_arret = va == VITESSE_PAUSE && !cadence::g_tenus, meches::g_editeur = true;
+        cadence::calmer(meches::g_arret && GetTickCount64() >= figerA && !meches::eblouis(GetTickCount64()));
         for (uint64_t f : {jeu::SET_PED_DENSITY, jeu::SET_SCENARIO_PED_DENSITY, jeu::SET_AMBIENT_PED_DENSITY,
                            jeu::SET_PARKED_VEHICLE_DENSITY, jeu::SET_RANDOM_VEHICLE_DENSITY, jeu::SET_VEHICLE_DENSITY})
             vh::appel(f, 0.0f);

@@ -9456,7 +9456,9 @@ struct Lecteur {
             // Entre deux secondes de la prise, l'horloge du jeu avance toute seule ; figée, elle est retenue à chaque passage.
             if (v.fige || change || secondeMise != i) vh::appel(jeu::SET_CLOCK_TIME, j / 3600, j / 60 % 60, j % 60, false);
         } else if (change || secondeMise != i) vh::appel(jeu::SET_CLOCK_TIME, m.h, m.mn, m.s, false);
+        const float heureAvant = heureLa;
         heureLa = v.heure ? float(v.h * 3600 + v.mn * 60) + (v.fige ? 0 : horloge(tv) - horloge(v.ref)) : horloge(tv);
+        if (change && secondeMise >= 0 && std::fabs(heureLa - heureAvant) > 60) meches::g_oeilJusque = GetTickCount64() + 6000;
         secondeMise = i;
         // À chaque image, sinon le jeu reprend la sienne.
         vh::appel(jeu::SET_CURR_WEATHER_STATE, v.meteo ? v.meteo : m.avant, v.meteo ? v.meteo : m.apres, v.meteo ? 0.0f : m.melange, false);

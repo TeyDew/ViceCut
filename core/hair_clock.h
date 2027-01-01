@@ -19,6 +19,11 @@ inline std::atomic<bool> g_arret{false};        // la pause de l'éditeur
 inline std::atomic<ULONGLONG> g_sautA{0};       // le dernier saut dans le clip : à l'arrêt, ils retombent un instant sur leur nouvelle pose avant d'être figés
 constexpr ULONGLONG RETOMBER = 1200;            // ms
 
+/// Une autre heure choisie à l'arrêt : l'œil du jeu s'y fait à l'horloge du jeu, presque arrêtée elle aussi, et l'écran restait blanc. Elle reprend un instant le
+/// peu de marche qu'elle a d'habitude au ralenti (calmer, export_clock.h) ; eux n'en voient rien.
+inline std::atomic<ULONGLONG> g_oeilJusque{0};
+inline bool eblouis(ULONGLONG ici) { return g_arret && ici < g_oeilJusque; }
+
 inline bool g_coupe;                     // labo : comme si rien n'était tenu
 
 struct Pas { float donne; bool oublier; };
@@ -88,6 +93,7 @@ inline float vecu(Vu& v, float ici, double total) {
 /// Par personne et par image du jeu, avant le calcul.
 inline uintptr_t __fastcall passe(uint8_t* p, void* b, float dt, void* d, void* e) {
     g_dedans++;
+    if (!g_coupe && eblouis(GetTickCount64())) dt = 0;
     const double total = cadence::g_corpsVecu;
     Vu* v = !g_coupe && (g_editeur || cadence::g_tenus) ? trouver(p, total) : nullptr;
     float film = cadence::g_tenus ? float(cadence::g_corps) : -1;

@@ -49,6 +49,23 @@ int main() {
         g_coupe = false;
     }
     {
+        // Une autre heure choisie en pause : l'horloge du jeu remarche un peu pour son œil, pas pour eux.
+        static uint8_t p[0x400], q[0x400];
+        g_vraie = faux, g_editeur = true, g_arret = true, squelette::g_image = 100;
+        const auto vivre = [&](uint8_t* x, int n, float dt) { g_calculs = 0; for (int i = 0; i < n; i++) squelette::g_image++, passe(x, nullptr, dt, nullptr, nullptr); return g_calculs; };
+        vivre(p, 200, 1.7e-5f);
+        g_oeilJusque = GetTickCount64() + 60000;
+        int n = vivre(p, 300, 1 / 3000.0f);
+        voir("une autre heure en pause : les cheveux restent figés", n == 0 && eblouis(GetTickCount64()), n);
+        n = vivre(q, 300, 1 / 3000.0f);
+        voir("quelqu'un qui apparaît à ce moment-là se pose quand même", n == POSER, n);
+        g_arret = false, n = vivre(p, 30, NORMAL);
+        voir("la lecture repart avant la fin : ils revivent aussitôt", n == 30 && !eblouis(GetTickCount64()), n);
+        g_arret = true, g_oeilJusque = 0, n = vivre(p, 300, 1 / 3000.0f);
+        voir("sans ça, ils bougeraient", n == 300, n);
+        g_arret = false, g_editeur = false;
+    }
+    {
         // Ceux qui apparaissent alors que le temps est arrêté, et un saut dans le clip.
         static uint8_t p[6][0x400];
         g_vraie = faux, g_editeur = true, g_arret = true, squelette::g_image = 100;
