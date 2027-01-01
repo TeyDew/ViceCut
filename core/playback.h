@@ -3880,6 +3880,7 @@ struct Acteur {
     ULONGLONG brise = 0;            // depuis quand il est cassé exprès
     int saut = 0, raz = 0;          // le dernier saut dans le clip qu'il a vu ; images où ses cheveux sont encore remis à zéro
     uint32_t razA = 0;
+    float poseA = -1;               // l'instant du clip où on l'a replacé pour la dernière fois
     int tetu = 0;                   // images de suite où il n'est pas resté là où on l'a mis
     long regeler = 0;               // sansGel : quand réessayer de le figer
     float derive = 0; int derives = 0;  // labo : de combien le jeu l'a déplacé entre deux passages, au pire, et combien de fois
@@ -5772,7 +5773,9 @@ struct Lecteur {
         }
         const bool raz = a.raz && a.raz--;
         const bool tourne = raz || !a.pose || dr > (objet ? 5e-3f : 2e-4f);
-        const bool seul = !raz && tourne && a.pose && a.genre == prise::Ped && dr < 1.5f && dp < SAUT * SAUT && !(g_essai & 4194304) && place::tourner(a.e, r);  // sans secouer ses cheveux
+        // À la fin d'une chute, son repère se retourne mais son corps ne bouge pas. Remis à zéro, ses cheveux partent vers le haut dans une vidéo avec flou ; ailleurs, c'est les laisser qui fait ça.
+        const bool debout = film::g_ouvert && film::g_r.sous && dr >= 1.5f && a.genre == prise::Ped && a.piste >= 0 && a.poseA >= 0 && redresse(P->pistes[size_t(a.piste)], a.poseA, tv);
+        const bool seul = !raz && tourne && a.pose && a.genre == prise::Ped && (dr < 1.5f || debout) && dp < SAUT * SAUT && !(g_essai & 4194304) && place::tourner(a.e, r);  // sans secouer ses cheveux
         if (seul) n.rotations++;
         const bool place_ = raz || !a.pose || seul || dp > (objet ? 1e-4f : 1e-8f);
         if (place_) direct::poserPlace(a.e, p, false, false, raz || (a.genre == prise::Ped && dp > SAUT * SAUT), 0.0f), a.bouge = true, remises++, n.places++;
@@ -5783,7 +5786,7 @@ struct Lecteur {
         if (mesure) QueryPerformanceCounter(&x1), n.msP += double(x1.QuadPart - x0.QuadPart) * 1000 / double(freq.QuadPart);
         if (tourne && !seul) direct::poserRotation(a.e, r, 2, true), a.bouge = true, remises++, n.rotations++;
         if (mesure) QueryPerformanceCounter(&x0), n.msR += double(x0.QuadPart - x1.QuadPart) * 1000 / double(freq.QuadPart);
-        a.p = p, a.r = r, a.pose = true;
+        a.p = p, a.r = r, a.pose = true, a.poseA = tv;
         if (a.taille) tailler(a, a.taille);  // replacé, le jeu peut lui rendre celle de son modèle
     }
     void lever(Acteur& a) {

@@ -418,9 +418,28 @@ int main() {
         const auto est = [](const auto& x, float de, float a) { return std::fabs(x.first - de) < 0.001f && std::fabs(x.second - a) < 0.001f; };
         verifier(v.size() == 2 && est(v[0], 10.4f, 11) && est(v[1], 20.5f, 21.3f), "une arme n'a plus de chargeur pendant la recharge");
     }
-    // La sangle d'une arme : la prise en note la mise, son corps seul dit qu'elle s'en va.
-    {
-        const auto personne = [](bool joueur) {
+    // Un fusil à pompe : des cartouches vont à l'arme une par une, aucune n'est un chargeur.
+    for (const uint64_t modele : {CARTOUCHE, uint64_t(3)}) {
+        Prise Q;
+        Q.duree = 60;
+        const auto objet = [&](uint64_t m, float x, float debut, float fin) {
+            Piste p;
+            p.genre = prise::Objet, p.modele = m, p.debut = p.vue = debut, p.fin = fin;
+            p.cles.push_back(Cle{debut, {x, 0, 0}, {0, 0, 0}});
+            Q.pistes.push_back(p);
+        };
+        Piste q;
+        q.genre = prise::Ped, q.fin = 60, q.cles.push_back(Cle{0, {0, 0, 0}, {0, 0, 0}});
+        Q.pistes.push_back(q);
+        objet(1, 0, 0, 60);
+        Q.pistes[1].arme = 0x5DD5E66D, Q.pistes[1].porteurArme = 0, Q.pistes[1].nomsArme.push_back({0, 0x5DD5E66D});
+        objet(modele, 0.05f, 10, 11), objet(modele, 0.05f, 12, 12.6f), objet(modele, 0.05f, 12.5f, 13.2f);
+        manier(Q), chargeurs(Q);
+        verifier(Q.pistes[1].vides.empty() && !Q.pistes[2].chargeurDe && !Q.pistes[3].chargeurDe && !Q.pistes[4].chargeurDe, "une cartouche n'est pas un chargeur");
+    }
+    // La sangle d'une arme : la prise en note la mise, son corps seul dit qu'elle s'en va. Celle de Jason, puis celle de Lucia.
+    for (const auto& [SANGLE, OS_SANGLE] : SANGLES) {
+        const auto personne = [SANGLE = SANGLE, OS_SANGLE = OS_SANGLE](bool joueur) {
             Piste q;
             q.genre = prise::Ped, q.joueur = true, q.copie = !joueur, q.fin = 60;
             std::vector<squelette::Partie> sans(4), avec(5);
