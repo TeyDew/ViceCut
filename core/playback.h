@@ -5730,6 +5730,7 @@ struct Lecteur {
     static constexpr float SAUT = 3;  // au-delà, un personnage ne s'est pas déplacé, il a sauté : on le dit au jeu, sinon ses cheveux et ses vêtements partent d'un coup de vent
     float tvPosee = -1;
     int sauts = 1;                      // dans le clip
+    long sautImage = 0;                 // l'image du dernier
     void poser(Acteur& a, Vec p, const Vec& r, bool fin = false) {
         if (a.cuite == 1 || a.cuite == 2) p.z += EN_LAIR;
         Vec c = a.p, u = a.r;
@@ -11723,7 +11724,7 @@ struct Lecteur {
         chrono(1, et);
         viserChamp();
         const bool exact = film::g_ouvert || P->tournage || (g_essai & 4096);
-        sauts += tv < tvPosee - 0.05f || (avance() || film::g_ouvert ? bond(tv - tvPosee) : tv > tvPosee + 0.05f);
+        if (tv < tvPosee - 0.05f || (avance() || film::g_ouvert ? bond(tv - tvPosee) : tv > tvPosee + 0.05f)) sauts++, sautImage = images;
         tvPosee = tv;
         for (size_t i = 0; i < acteurs.size(); i++) {
             Acteur& a = acteurs[i];
@@ -11731,6 +11732,7 @@ struct Lecteur {
             const Piste& p = P->pistes[size_t(a.piste)];
             if (!vivante(p, tv)) continue;
             if (a.auto_ != -1) {
+                if (images - sautImage > 30) a.saut = sauts, a.raz = 0;  // s'il descend bien après le saut, ses cheveux n'ont plus à être remis à zéro
                 Vec o, r, c, u;
                 if (place::g_etat != 1 || (images + long(i)) % 4 || !place::lire(a.e, c, u)) continue;
                 if (p.invente) { a.p = c; continue; }  // sa place exacte, seul le jeu la connaît
