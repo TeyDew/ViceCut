@@ -165,6 +165,7 @@ int main() {
         P.racines[0].t = 0, P.pistes[0].debut = 4, P.racines[0].ajoutee = true, P.pistes[0].ajoutees = 1, P.pistes[0].cles.insert(P.pistes[0].cles.begin(), lecture::Cle{3, {10, 10, 2}, {0, 0, 3.14f}}), lecture::laisserEnPlace(P); V(P.racines[0].t == lecture::JAMAIS);  // on arrive de loin
         P.racines[0].t = 0, P.pistes[0].fin = 12, lecture::laisserEnPlace(P); V(P.racines[0].t == 0);  // disparu sous nos yeux
         P.cams.push_back({0, {10, 10, 2}, {}, 50}), P.cams.push_back({11, {400, 10, 2}, {}, 50}), lecture::laisserEnPlace(P); V(P.racines[0].t == lecture::JAMAIS);  // perdu de vue
+        for (const float x : {20.f, 110.f, 400.f}) { P.racines[0].t = 0, P.cams[1].p[0] = x, lecture::laisserEnPlace(P); V(P.racines[0].t == (x > 200 || (avecBris && x > 100) ? lecture::JAMAIS : 0)); }  // l'intérieur d'un magasin, déchargé à 100 m
         P.racines[0].t = 0, P.bris.clear(), P.tirs.clear(), lecture::laisserEnPlace(P); V(P.racines[0].t == 0); lecture::laisserEnPlace(P, true); V(P.racines[0].t == lecture::JAMAIS);
         P.racines[0].t = 0, P.pistes[0].cles.push_back({3, {12, 10, 2}, {0, 0, 0}}), lecture::laisserEnPlace(P, true); V(P.racines[0].t == 0);
     }
