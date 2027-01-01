@@ -655,8 +655,9 @@ inline void lacher(Prise& P) {
 }
 /// Les chargeurs : nés contre l'arme de celui qui recharge. Le modèle d'un vrai ne va qu'avec une arme, et l'un d'eux au moins naît là où elle le porte. Faits
 /// d'après leur seul modèle, ils sont noirs.
+constexpr uint64_t CARTOUCHE = 0xAB51288FCABF6BF8;  // de calibre 12
 inline int chargeurs(Prise& P) {
-    struct Vu { uint32_t arme = 0; bool ailleurs = false; float pres = 1; };
+    struct Vu { uint32_t arme = 0; bool ailleurs = false; float pres = 1; std::vector<float> nes; bool traine = false; };
     std::map<uint64_t, Vu> vus;
     std::vector<int> armes;
     for (size_t k = 0; k < P.pistes.size(); k++) if (const Piste& a = P.pistes[k]; a.genre == prise::Objet && a.arme && a.porteurArme >= 0 && !a.cles.empty()) armes.push_back(int(k));
@@ -680,10 +681,16 @@ inline int chargeurs(Prise& P) {
         const uint32_t arme = P.pistes[size_t(la)].arme;
         Vu& v = vus[p.modele];
         v.ailleurs |= v.arme && v.arme != arme, v.arme = arme, v.pres = std::min(v.pres, mieux);
+        v.nes.push_back(p.debut), v.traine |= p.fin - p.debut > 4;
     }
+    // Un fusil à pompe se charge cartouche par cartouche : aucune ne traîne par terre, et la première naît seule. Pris pour un chargeur, chacune montrait son garde-main.
+    const auto cartouche = [&](uint64_t modele, const Vu& v) {
+        if (modele == CARTOUCHE) return true;
+        return !v.traine && v.nes.size() >= 3 && std::any_of(v.nes.begin(), v.nes.end(), [&](float t) { return std::count_if(v.nes.begin(), v.nes.end(), [&](float x) { return std::fabs(x - t) < 1; }) < 2; });
+    };
     int n = 0;
     for (Piste& p : P.pistes)
-        if (const auto v = candidat(p) ? vus.find(p.modele) : vus.end(); v != vus.end() && !v->second.ailleurs && v->second.pres < 0.15f * 0.15f) p.chargeurDe = v->second.arme, n++;
+        if (const auto v = candidat(p) ? vus.find(p.modele) : vus.end(); v != vus.end() && !v->second.ailleurs && v->second.pres < 0.15f * 0.15f && !cartouche(p.modele, v->second)) p.chargeurDe = v->second.arme, n++;
     // Une recharge en fait naître deux à moins d'une seconde : l'ancien quitte l'arme, le neuf y rentre et disparaît. Entre les deux l'arme est vide. L'ancien est
     // celui qui traîne par terre ; rangé dans une poche, il ne dure pas plus que l'autre, et c'est le plus près de l'arme à sa naissance.
     struct Ne { const Piste* p; int arme; float d; };
@@ -847,7 +854,7 @@ inline void chapeaux(Prise& P) {
 }
 /// La sangle d'une arme est une pièce de la tenue : le jeu la met un tiers de seconde après l'arme dans le dos, et l'ôte quand il la reprend en main. Jusqu'à la 0.6.0,
 /// la prise n'en voyait que la mise ; les os du corps, notés à chaque image, disent les deux.
-constexpr uint32_t SANGLE = 0xC23382AA, OS_SANGLE = 0x11D35478;
+constexpr struct { uint32_t piece, os; } SANGLES[]{{0xC23382AA, 0x11D35478}, {0xB991AF9E, 0x228CC603}};  // Jason, Lucia
 inline void sangler(Prise& P) {
     using Tenue = std::vector<allure::Piece>;
     const auto moins = [](const Tenue& a, const Tenue& b) { return allure::Habilleur::manquent(a, b); };
@@ -869,7 +876,7 @@ inline void sangler(Prise& P) {
                 if (a(corps[c - 1].second, marque) && !a(corps[c].second, marque) && std::none_of(p.tenues.begin(), p.tenues.end(), [&](const auto& x) { return std::fabs(x.first - corps[c].first) < 0.3f; })) return true;
             return false;
         };
-        for (const auto& [t, v] : p.tenues) for (const allure::Piece& q : v) if (q.objet == SANGLE && portee(OS_SANGLE)) lier(OS_SANGLE, q);
+        for (const auto& [t, v] : p.tenues) for (const allure::Piece& q : v) for (const auto& [piece, os] : SANGLES) if (q.objet == piece && portee(os)) lier(os, q);
         for (size_t k = 1; k < p.tenues.size(); k++) {
             const Tenue neuves = moins(p.tenues[k].second, p.tenues[k - 1].second);
             if (neuves.size() != 1 || !moins(p.tenues[k - 1].second, p.tenues[k].second).empty()) continue;
