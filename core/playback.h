@@ -238,6 +238,7 @@ struct Piste {
     std::vector<uint32_t> pieces;
     uint32_t version = 0;       // taxi ou berline ordinaire (vehicle_version.h) ; 0 : la prise ne le dit pas
     char plaque[16]{};
+    int graine = -1;            // d'où le jeu tire sa plaque et ses autocollants (plate_seed.h) ; -1 : la prise ne le dit pas
     bool plaqueInventee = false, piecesPretees = false;
     std::vector<aspect::Etape> aspects;  // les suivantes, quand elle change en route
     const aspect::Pieces& piecesA(float x) const { const int k = aspect::etape(aspects, x); return k < 0 ? pieces : aspects[size_t(k)].pieces; }
@@ -1631,6 +1632,11 @@ inline void parfaire(Prise& P) {
             aspect::inventer(p.plaque, p.modele, p.id), p.plaqueInventee = true;
             for (aspect::Etape& e : p.aspects) if (!aspect::lisible(e.plaque)) memcpy(e.plaque, p.plaque, sizeof p.plaque);
         }
+        // Changer de plaque ne change pas la graine : la première plaque que le jeu a tirée la dit, pour tout le clip.
+        auto deviner = [&](const char* q) { if (p.graine < 0) p.graine = graine::deService(q) ? graine::de(q) : graine::ordinaire(q); };
+        if (!p.plaqueInventee) deviner(p.plaque);
+        for (const aspect::Etape& e : p.aspects) if (memcmp(e.plaque, p.plaque, 8)) deviner(e.plaque);
+        if (p.graine < 0) p.graine = graine::de(p.plaque);
         const auto it = p.pieces.empty() ? connues.find(p.modele) : connues.end();
         if (it == connues.end()) continue;
         std::vector<const Piste*> v;
@@ -1835,6 +1841,10 @@ inline std::unique_ptr<Prise> charger(const std::wstring& dossier, const std::st
         case prise::Version:
             if (uint32_t v = 0; prendre(d, n, k, id) && prendre(d, n, k, v))
                 if (Piste* p = piste(id)) p->version = v;
+            break;
+        case prise::Graine:
+            if (uint16_t v = 0; prendre(d, n, k, id) && prendre(d, n, k, v))
+                if (Piste* p = piste(id)) p->graine = v;
             break;
         case prise::Arme:
             if (uint32_t qui = 0, arme = 0; prendre(d, n, k, id) && prendre(d, n, k, qui) && prendre(d, n, k, arme))
@@ -2608,8 +2618,29 @@ struct Ordres {
     bool fermer = false;
     bool sortir = false;              // l'éditeur se ferme : ramener le joueur dans sa partie, puis le dire
     ULONGLONG demandee = 0;           // quand la page a demandé une prise ; 0 : elle l'a refermée
+    bool attendre = false;            // le clip affiché s'en va
+    std::vector<std::function<void()>> reglages;  // ceux du morceau suivant, pour quand il sera parti
 };
 inline Ordres ordres;
+/// Un réglage du montage. Tant que le clip d'avant est à l'écran, il garde les siens : oubliés dès la demande, ses lampes s'éteignaient, son heure, sa
+/// caméra et ses couleurs revenaient à celles de la prise pendant que l'on chargeait le suivant, et sur la dernière image gardée.
+template <class F> void regler(F f) {
+    {
+        std::lock_guard<std::mutex> g(ordres.verrou);
+        if (ordres.attendre) return void(ordres.reglages.push_back(std::move(f)));
+    }
+    f();
+}
+inline void reglerEnfin() {
+    for (std::vector<std::function<void()>> l;; l.clear()) {
+        {
+            std::lock_guard<std::mutex> g(ordres.verrou);
+            l.swap(ordres.reglages);
+            if (l.empty()) return void(ordres.attendre = false);
+        }
+        for (const auto& f : l) f();
+    }
+}
 inline std::thread chargeur;
 inline std::atomic<int> tour{0};
 inline std::atomic<bool> enPanne{false}, enChargement{false};
@@ -2763,7 +2794,8 @@ inline void ordre(const std::string& l) {
     const bool tournage = o == "couche";
     if (tournage && a.empty()) return void(couche::phase ? couche::maintenu = true : false);
     if (tournage && a == "appui") return void(couche::frappe = true);  // le bouton, pour les essais
-    if (o == "cachees") return void(g_cachees = uint32_t(strtoul(a.c_str(), nullptr, 10)));
+    if (o == "cachees") return regler([n = uint32_t(strtoul(a.c_str(), nullptr, 10))] { g_cachees = n; });
+    const auto oublier = [] { g_cachees = 0, ambiance::oublier(), cameras::oublier(), lumieres::oublier(), artifices::oublier(), lireVitesse(""), lireFeux(""); };
     if (o == "ouvrir" || tournage) {
         double depart = 0, fin = 0;
         int jouer = 0, voiture = -1, numero = 0;
@@ -2776,13 +2808,13 @@ inline void ordre(const std::string& l) {
         }
         if (a.empty() || a.find_first_not_of("0123456789-_") != std::string::npos) return;  // un nom de prise, rien d'autre
         if (tournage) couche::oublier(), couche::phase = couche::Installe;
-        g_cachees = 0;
-        g_montrer = -1, ambiance::oublier(), cameras::oublier(), lumieres::oublier(), artifices::oublier(), lireVitesse(""), lireFeux("");  // la page redit aussitôt ce que veut le morceau
+        g_montrer = -1;
         const int n = ++tour;
         if (chargeur.joinable()) chargeur.join();
         {
             std::lock_guard<std::mutex> g(ordres.verrou);
             ordres.neuve.reset(), ordres.aller = depart, ordres.jouer = jouer, ordres.fermer = false, ordres.demandee = GetTickCount64();
+            ordres.attendre = true, ordres.reglages.push_back(oublier);  // la page redit aussitôt ce que veut le morceau
             enChargement = true;
         }
         chargeur = std::thread([=] {
@@ -2818,16 +2850,23 @@ inline void ordre(const std::string& l) {
         return void(g_visees[v.clic] = v);
     }
     if (o == "traces") return void(pneus::g_force = std::clamp(float(atof(a.c_str())), 0.f, 1.f));
-    if (o == "monde") return ambiance::lireMonde(a);
-    if (o == "effets") return ambiance::lireEffets(a);
-    if (o == "vitesse") return lireVitesse(a);
-    if (o == "feux") return lireFeux(a);
+    if (o == "monde") return regler([a] { ambiance::lireMonde(a); });
+    if (o == "effets") return regler([a] { ambiance::lireEffets(a); });
+    if (o == "vitesse") return regler([a] { lireVitesse(a); });
+    if (o == "feux") return regler([a] { lireFeux(a); });
     if (o == "nue") return void(g_sansRepere = a == "1");
     if (o == "etiquettes") return lireNoms(a);
-    if (cameras::ordre(o, a) || lumieres::ordre(o, a) || artifices::ordre(o, a) || gizmo::ordre(o, a)) return;
+    if (o == "cameras" || o == "voirCameras" || o == "guide" || o == "libre" || o == "pencher" || o == "champ" || o == "piloter") return regler([o, a] { cameras::ordre(o, a); });
+    if (o == "lumieres" || o == "voirLumieres") return regler([o, a] { lumieres::ordre(o, a); });
+    if (o == "artifices" || o == "voirArtifices") return regler([o, a] { artifices::ordre(o, a); });
+    if (cameras::ordre(o, a) || artifices::ordre(o, a) || gizmo::ordre(o, a)) return;
     std::lock_guard<std::mutex> g(ordres.verrou);
     if (o == "sortir") ordres.sortir = true;
-    if (o == "fermer" || o == "sortir") ambiance::oublier(), cameras::oublier(), lumieres::oublier(), lumieres::g_montrer = false, artifices::oublier(), artifices::g_montrer = false, cameras::g_guide = false, lireVitesse(""), g_montrer = -1, ++tour, ordres.demandee = 0, ordres.fermer = true, ordres.neuve.reset(), enChargement = false;
+    if (o == "fermer" || o == "sortir") {
+        const auto cacher = [] { lumieres::g_montrer = artifices::g_montrer = cameras::g_guide = false; };
+        g_montrer = -1, cacher(), ordres.attendre = true, ordres.reglages.push_back([=] { oublier(), cacher(); });
+        ++tour, ordres.demandee = 0, ordres.fermer = true, ordres.neuve.reset(), enChargement = false;
+    }
     else if (o == "jouer") ordres.jouer = 1;
     else if (o == "pause") ordres.jouer = 0;
     else if (o == "aller") ordres.aller = std::max(0.0, atof(a.c_str()));
@@ -2838,7 +2877,7 @@ struct Demande { int session, piste; uint64_t modele; uint8_t genre; Vec p; floa
                  Entite deja{}; bool neuf = false; uint32_t version = 0, arme = 0; bool chargeur = false; bool rangee = false, enScene = false; std::vector<allure::Piece> porte{};
                  std::vector<VhCorps> corps{}; bool mienne = false; uint64_t tete = 0; uint32_t nom = 0; bool sansTete = false;
                  uint64_t chez = 0; float canon = 0; std::vector<monture::Piece> monture{};  // une arme : le modèle à qui la donner, le canon et les pièces voulus (voir Piste)
-                 std::vector<allure::Piece> aPart{}; bool plaqueInventee = false; float quand = 0; };  // quand : l'instant de la prise dont il prend l'aspect ; sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
+                 std::vector<allure::Piece> aPart{}; bool plaqueInventee = false; float quand = 0; int graine = -1; };  // quand : l'instant de la prise dont il prend l'aspect ; sansTete : faute de tête à décoiffer, refait d'après son modèle ; mienne : le véhicule que l'on donne au joueur pour une piste ajoutée
                  // deja : il est là, à habiller ; neuf : le lecteur ne le connaît pas encore
 struct Livree { int session, piste; Entite e; bool ok; uint64_t modele; uint8_t genre; bool doublure, modeleLa, neuf, complet = false; int manque = 0; bool epave = false; std::vector<allure::Piece> aPart{}; float quand = 0; };  // complet : refusé tout de suite, le script tient déjà trop d'acteurs
 /// Une création demandée à ViceHook. Il attend que le jeu dise « fini », 300 images au plus ; parfois le jeu ne le dit jamais
@@ -3129,8 +3168,8 @@ inline bool monter(const Demande& d, const Entite& q) {
     for (int i = 0; i < 60 && vh::appel<Entite>(jeu::GET_CURRENT_PED_WEAPON_ENTITY_INDEX, q, 0); i++) if (!passer()) return false;
     return fait;
 }
-inline void plaquer(const Entite& e, const char* texte) {
-    graine::poser(e, texte);
+inline void plaquer(const Entite& e, const char* texte, int gardee) {
+    graine::poser(e, texte, gardee);
     if (!listes::replaquer(e, texte) && vh::vehiclePlateSet) vh::vehiclePlateSet(e, texte);
 }
 inline void habiller(Entite e, const Demande& d) {
@@ -3143,7 +3182,8 @@ inline void habiller(Entite e, const Demande& d) {
         if (d.plaque.empty() || d.plaqueInventee) listes::plaque(d.comme, plaque);
     }
     const std::string texte = aspect::lisible(plaque) ? plaque : d.plaque;
-    if (aspect::lisible(texte.c_str())) plaquer(e, texte.c_str());
+    if (aspect::lisible(texte.c_str())) plaquer(e, texte.c_str(), d.graine);
+    else graine::poser(e, "", d.graine);
     std::erase_if(veut, suspectes::est);
     if (veut.empty() || !vh::getVehicleParts || !vh::addVehiclePart || !vh::removeVehiclePart) return;
     auto a = [&](uint32_t x) { return std::find(veut.begin(), veut.end(), x) != veut.end(); };
@@ -4843,19 +4883,29 @@ struct Lecteur {
         const auto l = std::exchange(suivies, {});
         for (auto i = l.rbegin(); i != l.rend(); ++i) {  // la dernière d'abord
             const Entite v = *i;
-            if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v) || vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) || vh::appel<Entite>(jeu::GET_PED_IN_VEHICLE_SEAT, v, -1) || squelette::sansCorps(v)) continue;
+            const auto convient = [&] { return vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v) && !vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) && !vh::appel<Entite>(jeu::GET_PED_IN_VEHICLE_SEAT, v, -1) && !squelette::sansCorps(v); };
+            const auto passer = [&](float temps) {
+                laisserTireurs();
+                for (uint64_t f : {jeu::SET_PED_DENSITY, jeu::SET_SCENARIO_PED_DENSITY, jeu::SET_AMBIENT_PED_DENSITY, jeu::SET_PARKED_VEHICLE_DENSITY, jeu::SET_RANDOM_VEHICLE_DENSITY, jeu::SET_VEHICLE_DENSITY}) vh::appel(f, 0.0f);
+                vh::appel(jeu::SET_TIME_SCALE, temps), vh::scriptWait(0);
+            };
+            if (!convient()) continue;
+            cadence::mener(-1);
+            const bool figee_ = trace::g_abonne > 0 && GetTickCount64() - trace::g_vuA < 500 && figee::garder([&] {
+                for (const auto& x : allumees) lampe::poser(x);  // le jeu les oublie à chaque image : celle que l'on garde doit les avoir
+                passer(0.001f);
+            });
+            if (!convient()) continue;  // le temps que l'image soit prise
             vh::appel(jeu::FREEZE_ENTITY_POSITION, v, true), vh::appel(jeu::SET_PED_INTO_VEHICLE, moi, v, -1);  // lâchée, le jeu l'a dégelée
             if (const auto x = parEntite.find(cle(v)); x != parEntite.end()) acteurs[size_t(x->second)].gele = true;  // pour que la fermeture la dégèle
-            squelette::oublier(), tole::oublier(), cadence::mener(-1);
+            squelette::oublier(), tole::oublier();
             const ULONGLONG t = GetTickCount64();
             bool tenue = false, vu = false;
             while (!(tenue = vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v)) && GetTickCount64() - t < (g_arret && *g_arret ? 300u : 1500u) && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v)) {
-                laisserTireurs();
-                for (uint64_t f : {jeu::SET_PED_DENSITY, jeu::SET_SCENARIO_PED_DENSITY, jeu::SET_AMBIENT_PED_DENSITY, jeu::SET_PARKED_VEHICLE_DENSITY, jeu::SET_RANDOM_VEHICLE_DENSITY, jeu::SET_VEHICLE_DENSITY}) vh::appel(f, 0.0f);
-                vh::appel(jeu::SET_TIME_SCALE, 1.0f), vh::scriptWait(0);  // le temps arrêté, ce script peut dormir
+                passer(1);  // le temps arrêté, ce script peut dormir
                 vu |= vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, moi);
             }
-            if (journal) journal(std::wstring(L"voiture du joueur lâchée par le jeu pendant le clip : ") + (tenue ? L"retenue de nouveau en " : L"pas reprise en ") + std::to_wstring(GetTickCount64() - t) + L" ms, joueur " + (vu ? L"visible" : L"caché") + L", sa voiture " + (vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, v) ? L"visible" : L"cachée"));
+            if (journal) journal(std::wstring(L"voiture du joueur lâchée par le jeu pendant le clip : ") + (tenue ? L"retenue de nouveau en " : L"pas reprise en ") + std::to_wstring(GetTickCount64() - t) + L" ms, joueur " + (vu ? L"visible" : L"caché") + L", sa voiture " + (vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, v) ? L"visible" : L"cachée") + (figee_ ? L", dernière image gardée à l'écran" : L", écran pas gardé"));
             return moi;
         }
         return {};
@@ -6210,7 +6260,7 @@ struct Lecteur {
                 placeEn(p, p.mort, o, r);
                 if (d2(o, regard) < 200 * 200) {
                     Demande d{session, int(i), acteurs[size_t(qui)].modele, p.genre, loinDuRegard(), r.z, 0};
-                    d.doublure = d.epave = true, d.pieces = p.piecesA(p.mort), d.plaque = p.plaqueA(p.mort), d.plaqueInventee = p.plaqueInventee, d.quand = p.mort, d.version = p.version;
+                    d.doublure = d.epave = true, d.pieces = p.piecesA(p.mort), d.plaque = p.plaqueA(p.mort), d.plaqueInventee = p.plaqueInventee, d.quand = p.mort, d.version = p.version, d.graine = p.graine;
                     if (!acteurs[size_t(qui)].cree) d.comme = p.e;
                     crees[p.genre]++, n++, p.demandeeE = true, p.epaveDe = 0;
                     aFaire.push_back(std::move(d));
@@ -6317,7 +6367,7 @@ struct Lecteur {
             if (!p.veutDoublure || p.doublure >= 0 || p.demandeeD || p.essaisD >= 2 || p.acteur < 0 || acteurs[size_t(p.acteur)].cree) continue;
             Demande d{session, int(i), acteurs[size_t(p.acteur)].modele, p.genre, vec(p.cles.front().p), p.cles.front().r[2], 0};
             d.p.z += 25;  // à l'écart du vrai, le temps de perdre ses chocs
-            d.doublure = true, d.comme = p.e, d.pieces = p.piecesA(t), d.plaque = p.plaqueA(t), d.plaqueInventee = p.plaqueInventee, d.quand = t, d.version = p.version;
+            d.doublure = true, d.comme = p.e, d.pieces = p.piecesA(t), d.plaque = p.plaqueA(t), d.plaqueInventee = p.plaqueInventee, d.quand = t, d.version = p.version, d.graine = p.graine;
             crees[p.genre]++, p.demandeeD = true;
             aFaire.push_back(std::move(d));
         }
@@ -6424,10 +6474,10 @@ struct Lecteur {
                 occupes[size_t(libre)] = 1;
                 if (!habille && q.habits != i) p.nu = habillable(p);
                 if (q.entiere) posesA = -1;
-                if (!habille && p.genre == prise::Voiture && q.habits != i) plaquer(q.e, p.plaqueA(t)), q.habits = i;
+                if (!habille && p.genre == prise::Voiture && q.habits != i) plaquer(q.e, p.plaqueA(t), p.graine), q.habits = i;
                 if (!habille || q.habits == i) { p.acteur = libre; continue; }
                 Demande x{session, i, modele, p.genre, q.p, 0, tenue};
-                x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.deja = q.e, x.arme = arme, x.monture = p.monture, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+                x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.graine = p.graine, x.deja = q.e, x.arme = arme, x.monture = p.monture, x.rangee = p.armeRangee, x.porte = porte(p, d), x.nom = p.nomTenue, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
                 reemplois += p.genre == prise::Voiture;
                 q.loge = true, q.habits = i, p.demandee = true, p.enScene = false, p.nu = !tenue && x.porte.empty() && habillable(p), attendus++, attendusPres += d < PRES * PRES, attendusVus += vu_;
                 aFaire.push_back(std::move(x));
@@ -6454,7 +6504,7 @@ struct Lecteur {
                 x.tete = q.modele, x.tenue = P->memeJeu ? q.tenue : 0, x.sansTete = p.chapeauDe < 0 || p.decoiffes > 2;
                 if (habillable(q)) x.porte = q.tenues.front().second, x.nom = q.nomTenue;
             } else x.porte = porte(p, d), x.nom = p.nomTenue;
-            x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.version = p.version, x.arme = arme, x.chez = p.chez, x.canon = p.canon, x.monture = p.monture, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
+            x.pieces = p.piecesA(t), x.plaque = p.plaqueA(t), x.quand = t, x.version = p.version, x.graine = p.graine, x.arme = arme, x.chez = p.chez, x.canon = p.canon, x.monture = p.monture, x.chargeur = p.genre == prise::Objet && p.chargeurDe && !p.arme && !p.lancee, x.rangee = p.armeRangee, x.corps = p.copie ? p.corps : std::vector<VhCorps>{};
             aFaire.push_back(std::move(x));
         }
         chronoTic(45, ed);
@@ -6481,7 +6531,7 @@ struct Lecteur {
         const int joueur_ = proprietaires[size_t(p.acteur)];
         const bool autre = joueur_ >= 0 && joueur_ != i;  // à venir, et un autre rôle la joue en ce moment : elle garde son nom
         if (p.genre == prise::Voiture) {
-            if (p.pieces.empty()) return !autre && (plaquer(a.e, p.plaqueA(t)), a.habits = i, false);  // la prise ne dit rien d'autre de lui
+            if (p.pieces.empty()) return !autre && (plaquer(a.e, p.plaqueA(t), p.graine), a.habits = i, false);  // la prise ne dit rien d'autre de lui
             const bool change = a.aspect >= 0 && size_t(a.aspect) < q.aspects.size();
             if (p.piecesA(t) != (change ? q.aspects[size_t(a.aspect)].pieces : q.pieces) || memcmp(p.plaqueA(t), change ? q.aspects[size_t(a.aspect)].plaque : q.plaque, 8)) return true;
             if (!autre) a.habits = i, a.vetir(aspect::etape(p.aspects, t));  // le double d'un morceau et sa voiture : la même
@@ -6867,7 +6917,7 @@ struct Lecteur {
             if (a.aspect != x) {
                 if (a.aspectMuet && m < a.aspectA) continue;
                 const float de = a.aspect < 0 ? -1e9f : p.aspects[size_t(a.aspect)].t;
-                if (const char* q = p.plaqueA(quand); memcmp(q, p.plaqueA(de), 8)) plaquer(a.e, q);
+                if (const char* q = p.plaqueA(quand); memcmp(q, p.plaqueA(de), 8)) plaquer(a.e, q, p.graine);
                 lus++;
                 if (ajuster(a.e, p.piecesA(quand), &p.piecesA(de)) < 0) { a.aspectMuet++, a.aspectA = m + 300; continue; }
                 a.vetir(x), aspectsChanges++;
@@ -6876,7 +6926,7 @@ struct Lecteur {
             if (m < a.aspectA || a.aspectTotal >= 12) continue;
             lus++;
             // Celle d'une voiture de police ou d'un taxi, le jeu la réécrit d'après sa graine : la reposer ne sert à rien.
-            if (char lue[16]; a.plaqueFois < 3 && !graine::deService(p.plaqueA(quand)) && listes::plaque(a.e, lue) && aspect::lisible(lue) && memcmp(lue, p.plaqueA(quand), 8)) a.plaqueFois++, plaquer(a.e, p.plaqueA(quand));
+            if (char lue[16]; a.plaqueFois < 3 && !graine::deService(p.plaqueA(quand)) && listes::plaque(a.e, lue) && aspect::lisible(lue) && memcmp(lue, p.plaqueA(quand), 8)) a.plaqueFois++, plaquer(a.e, p.plaqueA(quand), p.graine);
             if (!epave && entamee(p)) { a.aspectBon = true, a.aspectA = m + 2000; continue; }
             const int reste = ajuster(a.e, p.piecesA(quand), nullptr, a.aspectFois >= 2);
             if (!reste) { a.aspectBon = true, a.aspectFois = a.aspectMuet = 0, a.aspectA = m + 8000; continue; }
@@ -7359,7 +7409,7 @@ struct Lecteur {
             if (P->voiture >= 0 && size_t(P->voiture) < P->pistes.size() && !g_donnee && !g_donneeRefusee && !redresseA) {  // le même que dans le clip
                 const Piste& p = P->pistes[size_t(P->voiture)];
                 Demande x{session, P->voiture, p.modele, prise::Voiture, {ou.x, ou.y, ou.z + dessous(p.modele) + 0.1f, 0}, departR.z, 0};
-                x.pieces = p.piecesA(P->de), x.version = p.version, x.mienne = true;
+                x.pieces = p.piecesA(P->de), x.plaque = p.plaqueA(P->de), x.version = p.version, x.graine = p.graine, x.mienne = true;
                 aFaire.push_front(std::move(x));
                 if (v) vh::appel(jeu::FREEZE_ENTITY_POSITION, v, false);  // le sien reste où il est
             } else {
@@ -9077,7 +9127,7 @@ struct Lecteur {
             sol = ambiance::g_monde.neige, neigeAir = ambiance::g_monde.flocons;
         }
         ::neige::poser(sol > 0 && !P->tournage ? sol : -1);
-        if (P->tournage || enChargement) neigeAir = 0;
+        if (P->tournage) neigeAir = 0;
         const bool machines = chute::vouloir(neigeAir);  // les machines du jeu, si l'on ne peut pas la dessiner
         chutePrete = true;
         if (neigeAir > 0) mesurer();
@@ -9861,7 +9911,10 @@ struct Lecteur {
         }
     }
     void eclairer() {
-        if (enChargement) return;
+        if (enChargement) {  // il reste éclairé, sans plus rien en dire à la page
+            for (const auto& l : allumees) lampe::poser(l);
+            return;
+        }
         if (const int n = lumieres::g_version, c = plansVus; n != eclairageVu || c != plansEclaires) {
             {
                 std::lock_guard<std::mutex> g(lumieres::g_verrou);
@@ -11709,7 +11762,7 @@ struct Lecteur {
                                    : std::wstring()));
         if (journal && serreAuPlus < 1 << 20)
             journal(L"places de script : " + std::to_wstring(std::min(serreAuPlus, g_auPlusJuste)) + L" libres au plus juste ; " + quiEnPrend + L" ; " + std::to_wstring(g_prises) + L" prises au jeu, " + std::to_wstring(g_freinees.size()) + L" remises à plus tard");
-        g_places.fermer();
+        g_places.fermer(), figee::rendre();
         if (annoncer && !P->tournage) annoncer("lecture 0 " + std::to_string(P->numero));
     }
 };
@@ -11981,6 +12034,7 @@ inline void tenirSansGarde(bool ouvert) {
         g_apparition = {GetTickCount64() + 15000};
         delete l;
     }
+    if (fermer || neuve) reglerEnfin();
     if (sortir && ouvert && !g_l && !neuve) g_retour.dit = false, g_retour.partir();
     if (neuve) {
         g_attendu = g_rassis.fin && !neuve->tournage ? g_rassis : Rassis{};
@@ -12056,8 +12110,10 @@ inline void rendre() {
         rendreSansGarde();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+    figee::rendre();
 }
 inline void tenir(bool ouvert) {
+    figee::tic();
     if (enPanne) {
         if (g_l) rendre();  // la faute était dans une image : c'est au script de tout remettre
         laisserTireursEnPanne();

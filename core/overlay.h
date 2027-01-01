@@ -13,6 +13,7 @@
 #include "axes.h"
 #include "labels.h"
 #include "export_frames.h"
+#include "frozen_image.h"
 #include "mask.h"
 #include "vicehook.h"
 
@@ -407,8 +408,9 @@ inline void rendre(const Presente* i, void*) {
     if (g_studio) g_studio(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12Device*>(i->carte), i->l, i->h, i->format, montre);
     if (film::g_ouvert) {  // l'export prend l'image telle que le jeu l'a faite, et la neige : rien d'autre n'y est tracé
         film::ramasser(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12CommandQueue*>(i->file), static_cast<ID3D12Device*>(i->carte), i->l, i->h, i->format, std::lround(montre));
-        return;
+        return void(figee::montrer(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12Device*>(i->carte)));  // après : le film, lui, garde les vraies
     }
+    if (figee::montrer(l, static_cast<ID3D12Resource*>(i->image), static_cast<ID3D12Device*>(i->carte))) return;
     {
         std::lock_guard<std::mutex> g(g_verrou);
         if (!su) r = double(g_rang);
@@ -458,7 +460,7 @@ inline void arreter() {
     }
     g_abonne = 0;
     std::lock_guard<std::mutex> tenir(g_rendu);
-    lacher();
+    lacher(), figee::lacher();
 }
 
 // ---------------------------------------------------------------- les formes du mode photo
