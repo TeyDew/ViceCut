@@ -484,7 +484,7 @@ extern "C" __declspec(dllexport) bool vicecut_demarrer(Contexte* c) {
     lecture::lireFragiles(std::wstring(c->dossier) + L"\\fragiles.txt");
     version::charger(std::wstring(c->dossier) + L"\\versions.txt");
     prise::annoncer = [](const std::string& m) { g_annonces.mettre(m), SetEvent(g_reveil); };
-    lecture::journal = foyer::journal = journal;
+    lecture::journal = foyer::journal = hud::journal = journal;
     son::journal = journal;
     voix::journal = ecoute::journal = journal;
     bruitage::dossier = std::wstring(c->dossier) + L"\\sons", etiquette::charger(std::wstring(c->dossier) + L"\\ui\\Outfit-Regular.ttf");
