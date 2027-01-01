@@ -3870,6 +3870,8 @@ struct Acteur {
     int osPour = -1;                // pour quelle piste
     float taille = 0;               // celle qu'on lui a donnée, moins un
     ULONGLONG brise = 0;            // depuis quand il est cassé exprès
+    int saut = 0, raz = 0;          // le dernier saut dans le clip qu'il a vu ; images où ses cheveux sont encore remis à zéro
+    uint32_t razA = 0;
     int tetu = 0;                   // images de suite où il n'est pas resté là où on l'a mis
     long regeler = 0;               // sansGel : quand réessayer de le figer
     float derive = 0; int derives = 0;  // labo : de combien le jeu l'a déplacé entre deux passages, au pire, et combien de fois
@@ -5726,6 +5728,8 @@ struct Lecteur {
     /// Pour le labo (« etapes », avec « essai 2048 ») : par genre, à l'image ou non, places et rotations redonnées, et leur coût en ms.
     struct Redonnes { long places = 0, rotations = 0; double msP = 0, msR = 0; } redonnes[3][2];
     static constexpr float SAUT = 3;  // au-delà, un personnage ne s'est pas déplacé, il a sauté : on le dit au jeu, sinon ses cheveux et ses vêtements partent d'un coup de vent
+    float tvPosee = -1;
+    int sauts = 1;                      // dans le clip
     void poser(Acteur& a, Vec p, const Vec& r, bool fin = false) {
         if (a.cuite == 1 || a.cuite == 2) p.z += EN_LAIR;
         Vec c = a.p, u = a.r;
@@ -5742,11 +5746,19 @@ struct Lecteur {
         Redonnes& n = redonnes[std::clamp(int(a.genre), 0, 2)][mesure && horsChamp(p)];
         LARGE_INTEGER x0{}, x1{};
         if (mesure) QueryPerformanceCounter(&x0);
-        const bool tourne = !a.pose || dr > (objet ? 5e-3f : 2e-4f);
-        const bool seul = tourne && a.pose && a.genre == prise::Ped && dr < 1.5f && dp < SAUT * SAUT && !(g_essai & 4194304) && place::tourner(a.e, r);  // sans secouer ses cheveux
+        // Après un saut dans le clip, le corps passe d'une pose à une autre sans bouger de place : ses cheveux et sa chaîne en prenaient un coup de fouet.
+        // Il peut ne recevoir sa nouvelle pose que six images plus tard : on recommence jusque-là.
+        if (a.saut != sauts) a.saut = sauts, a.raz = a.genre == prise::Ped && !(g_essai & 8388608) ? 12 : 0, a.razA = squelette::g_image;
+        else if (a.raz > 1) {
+            const squelette::Tissu* x = squelette::tissuDe(squelette::deGarde(a.e));
+            if (x && x->tenue >= a.razA) a.raz = 1;
+        }
+        const bool raz = a.raz && a.raz--;
+        const bool tourne = raz || !a.pose || dr > (objet ? 5e-3f : 2e-4f);
+        const bool seul = !raz && tourne && a.pose && a.genre == prise::Ped && dr < 1.5f && dp < SAUT * SAUT && !(g_essai & 4194304) && place::tourner(a.e, r);  // sans secouer ses cheveux
         if (seul) n.rotations++;
-        const bool place_ = !a.pose || seul || dp > (objet ? 1e-4f : 1e-8f);
-        if (place_) direct::poserPlace(a.e, p, false, false, a.genre == prise::Ped && dp > SAUT * SAUT, 0.0f), a.bouge = true, remises++, n.places++;
+        const bool place_ = raz || !a.pose || seul || dp > (objet ? 1e-4f : 1e-8f);
+        if (place_) direct::poserPlace(a.e, p, false, false, raz || (a.genre == prise::Ped && dp > SAUT * SAUT), 0.0f), a.bouge = true, remises++, n.places++;
         // Donner sa place à quelqu'un de penché, même d'un degré, le remet debout, le cap à zéro : renversée par une voiture, Lucia restait droite, et un policier
         // à terre se retournait une image sur trois. On relit donc son orientation, et on la redit si elle a changé.
         if (Vec c2{}, u2{}; place_ && a.genre == prise::Ped && (seul || !tourne) && place::lire(a.e, c2, u2) &&
@@ -11711,6 +11723,8 @@ struct Lecteur {
         chrono(1, et);
         viserChamp();
         const bool exact = film::g_ouvert || P->tournage || (g_essai & 4096);
+        sauts += tv < tvPosee - 0.05f || (avance() || film::g_ouvert ? bond(tv - tvPosee) : tv > tvPosee + 0.05f);
+        tvPosee = tv;
         for (size_t i = 0; i < acteurs.size(); i++) {
             Acteur& a = acteurs[i];
             if (!a.e || a.piste < 0 || !a.pris) continue;
@@ -11728,9 +11742,9 @@ struct Lecteur {
             }
             const int avec = p.porteur >= 0 ? P->pistes[size_t(p.porteur)].joue : -1;  // au même rythme que son véhicule
             // Au loin, un passant une image sur trois. Pas un véhicule : à 60 km/h il avançait par bonds d'un mètre, et sa remorque à un autre rythme.
-            if (a.genre != prise::Voiture && avec < 0 && !a.tetu && !a.sansGel && a.pose && d2(a.p, regard) > 120 * 120 && !film::g_ouvert && (images + long(avec >= 0 ? size_t(avec) : i)) % 3) continue;  // au loin, une image sur trois
+            if (a.genre != prise::Voiture && avec < 0 && !a.tetu && !a.sansGel && a.pose && a.saut == sauts && !a.raz && d2(a.p, regard) > 120 * 120 && !film::g_ouvert && (images + long(avec >= 0 ? size_t(avec) : i)) % 3) continue;  // au loin, une image sur trois
             // Loin et hors du champ, une image sur quatre : en ville, replacer tout le monde prenait jusqu'à 3,8 ms par image. L'export, lui, replace tout.
-            if (!exact && !a.tetu && a.pose && (images + long(avec >= 0 ? size_t(avec) : i)) % 4 && horsChamp(a.p)) continue;
+            if (!exact && !a.tetu && a.pose && a.saut == sauts && !a.raz && (images + long(avec >= 0 ? size_t(avec) : i)) % 4 && horsChamp(a.p)) continue;
             Vec o, r;
             placeA(p, o, r);
             if (!p.liens.empty() && images - a.enMain < 3 && lienA(p, tv)) continue;  // dans une main : posé d'après elle, une fois le geste donné
