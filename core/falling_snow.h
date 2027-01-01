@@ -198,6 +198,7 @@ inline void rendre(const trace::Presente* i, double rang, long image) {
         const long b = long(std::ceil(rang - 1e-4));
         const auto un = [](long r) -> const Image* { return r > 0 && g_images[size_t(r) % NB].rang == r ? &g_images[size_t(r) % NB] : nullptr; };
         const Image *B = un(b), *A = un(b - 1);
+        for (long r = b - 2; film::g_ouvert && B && !A && r > b - 12; r--) A = un(r);  // le script a manqué des images du jeu
         if (!B && !(B = A)) return;
         float u = A && A != B ? float(rang - double(b - 1)) : 1.f;
         const bool suite = A && A != B && trace::memePlan(A->oeil, B->oeil) && std::fabs(B->t - A->t) < 0.25f;

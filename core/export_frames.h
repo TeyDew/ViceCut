@@ -384,7 +384,7 @@ inline void retenir(long rang) {
 
 // ---------------------------------------------------------------- la carte graphique
 struct Constantes { uint32_t sl, sh, pas, neuf, fl, fh; float cx, cy, parPixel, loin; uint32_t bleu; float net; float a[4], b[4], c[4]; };
-struct Place { std::atomic<int> etat{0}; long image = -1; uint64_t barriere = 0; };  // 0 libre, 1 sur la carte, 2 à lire
+struct Place { std::atomic<int> etat{0}; long image = -1; uint64_t barriere = 0; };  // 0 libre, 1 sur la carte, 2 relue, 3 réservée
 /// Une image du film en construction, dans sa part de `somme`.
 struct Chantier { long image = -1, plan = 0; int gardees = 0; float viseur = 0, voile = 0; };
 struct Atelier {
@@ -478,7 +478,7 @@ inline void rendreImage(ID3D12GraphicsCommandList* l, Constantes k) {
     if (c.image != image || !c.gardees) return;
     Place* p = nullptr;
     for (int i = 0; !p && i < 5000 && g_ouvert; i++) {  // la vidéo prend du retard (disque occupé) : le jeu l'attend un peu
-        for (Place& x : g_a.places) if (x.etat == 0) { p = &x; break; }
+        for (Place& x : g_a.places) if (int libre = 0; x.etat.compare_exchange_strong(libre, 3)) { p = &x; break; }
         if (!p) Sleep(1);
     }
     if (!p) return void(g_ouvert ? rater("la vidéo ne s’écrit pas assez vite : le disque est peut-être occupé") : void());
@@ -579,6 +579,7 @@ inline void porter() {
                 continue;
             }
         }
+        if (g_tourne) depuis = GetTickCount64();  // la dernière peut être longue à faire : on ne compte qu'une fois le passage fini
         // Le passage est fini et rien n'a été vu des dernières : pas de suivante pour les remplacer, l'export attendait pour toujours. Celle d'avant sert.
         if (!p && ecrite && !g_tourne && g_decidees > voulue && GetTickCount64() - depuis > SANS_SUITE) {
             int libre = 0;

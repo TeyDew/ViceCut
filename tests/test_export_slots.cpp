@@ -26,7 +26,7 @@ static uint64_t valeur;
 static float lumiere(long rang) { return float(20 + rang * 37 % 200) / 255; }
 
 /// N images du film, SOUS images du jeu chacune, GARDEES à la fin de chacune (sans flou) ou EXPO instants (avec). ORDRE : les rangs affichés.
-static void essai(const char* nom, int n, int sous, int gardees, int expo, bool flou, int lent, const std::vector<long>& ordre, int perdues = 0) {
+static void essai(const char* nom, int n, int sous, int gardees, int expo, bool flou, int lent, const std::vector<long>& ordre, int perdues = 0, bool tard = false) {
     printf("-- %s\n", nom);
     film::g_r = {}, film::g_r.l = L, film::g_r.h = H, film::g_r.sous = flou ? sous : 0, film::g_r.expo = flou ? expo : 1;
     film::g_rate = false, film::g_erreur.clear(), film::g_stop = false, film::g_ecrites = film::g_ramassees = film::g_trous = film::g_videes = film::g_doubles = 0, film::g_rangVu = -1, film::g_tourne = true, film::g_decidees = 0;
@@ -47,6 +47,8 @@ static void essai(const char* nom, int n, int sous, int gardees, int expo, bool 
         }
         // comme `avancer` : jamais plus de PLACES images d'avance sur la vidéo
         for (int i = 0; i < 4000 && rang / sous - film::g_ecrites >= film::PLACES - 1 && !film::g_rate; i++) Sleep(1);
+        if (tard && rang == long(n - 1) * sous + 1) Sleep(3300);  // la dernière est longue à faire, et le passage finit avant qu'elle soit affichée
+        if (tard && rang == long(n) * sous - 1) film::g_decidees = n, film::g_tourne = false, Sleep(40);
         alloc->Reset(), liste->Reset(alloc, nullptr);
         const auto rtv = tas->GetCPUDescriptorHandleForHeapStart();
         const float v = lumiere(rang), c[4]{v, v, v, 1};
@@ -69,6 +71,7 @@ static void essai(const char* nom, int n, int sous, int gardees, int expo, bool 
     film::ramasser(liste, image, file, carte, L, H, DXGI_FORMAT_R8G8B8A8_UNORM, haut + 1);
     film::g_decidees = n, film::g_tourne = false;
     for (int i = 0; i < 8000 && film::g_ecrites < n && !film::g_rate; i++) Sleep(1);
+    if (ordre.size() == size_t(n) * size_t(sous) + 2) voir("aucune remplacée", !film::g_videes, double(film::g_videes));
     if (perdues) voir("les dernières, jamais vues, sont remplacées", film::g_videes == perdues && recues.size() > size_t(perdues) && recues.back() == recues[recues.size() - 1 - size_t(perdues)], double(film::g_videes), perdues);
     film::g_ouvert = false, film::g_stop = true, film::g_fil.join(), film::lacher();
     voir("l'export ne s'arrête pas", !film::g_rate);
@@ -121,6 +124,8 @@ int main() {
     essai("flou, un peu plus d'une image", 40, 16, 0, 20, true, 0, suite(40, 16, 0, 0));
     essai("flou, trois images, il recule et il saute", 40, 12, 0, 36, true, 0, suite(40, 12, 12, 23));
     essai("flou, six images à la fois", 30, 8, 0, 48, true, 5, suite(30, 8, 7, 0));
+    essai("la dernière met plus de trois secondes", 12, 4, 2, 1, false, 0, suite(12, 4, 0, 0), 0, true);
+    essai("pareil avec le flou", 12, 8, 0, 8, true, 0, suite(12, 8, 0, 0), 0, true);
     for (int manque : {1, 3}) {
         std::vector<long> o = suite(30, 4, 0, 0);
         o.erase(std::remove_if(o.begin(), o.end(), [&](long r) { return r / 4 >= 30 - manque; }), o.end());

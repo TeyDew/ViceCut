@@ -59,6 +59,7 @@ inline double g_reste, g_borne;                // demandé et pas encore vécu ;
 inline double g_rythme = 1;                    // images du jeu d'un passage à l'autre, en moyenne
 inline int g_vues;                             // depuis le dernier passage
 inline std::atomic<long> g_passees{0}, g_auPassage{0};  // images du jeu, menées ou non ; et combien au dernier passage
+inline std::atomic<int64_t> g_depart{0}, g_delai{0};    // quand celle-ci a commencé ; le script passe d'habitude tant après
 constexpr float DOUCEUR = 1.25f;               // d'une image du jeu à la suivante
 constexpr double LARGE = 10;                   // en pas
 /// À chaque image du jeu : elle vit le pas réglé, on prépare la suivante.
@@ -77,11 +78,24 @@ inline void demander(float pas) {
 /// En mode de secours, pendant un export : combien d'images du jeu depuis le dernier passage du script.
 inline long depuisPassage() {
     const long d = g_passees - g_auPassage;
-    return g_secours && g_case && d > 0 && d < 200 ? d : 0;
+    return g_secours && g_case && d > 0 ? d : 0;
 }
-/// À un passage : combien il en a manqué.
+inline int64_t depuisDepart() {
+    LARGE_INTEGER t;
+    return g_vraie(&t) ? t.QuadPart - g_depart : 0;
+}
+/// Combien de rangs le script aurait donnés depuis son dernier passage s'il n'en manquait aucun : celui de l'image en cours vient à l'heure où il passe d'habitude.
+inline long enAttente() {
+    const long d = depuisPassage();
+    return d ? d - 1 + (depuisDepart() >= g_delai) : 0;
+}
+/// À un passage : combien d'images il a manquées.
 inline long manquees() {
     const long d = depuisPassage();
+    if (d) {
+        const int64_t x = depuisDepart(), y = g_delai;
+        g_delai = y ? y + (x - y) / 16 : x;
+    }
     g_auPassage = long(g_passees);
     return std::max(0L, d - 1);
 }
@@ -90,7 +104,7 @@ inline BOOL WINAPI heure(LARGE_INTEGER* t) {
     if (_ReturnAddress() != g_retour) return g_vraie(t);
     g_dedans++;
     const BOOL r = g_vraie(t);
-    if (g_secours) g_passees++;
+    if (r && g_secours) g_depart = t->QuadPart, g_passees++;
     if (r && g_pas > 0) {
         t->QuadPart = *g_heure + int64_t(std::ceil(double(g_passe) * g_frequence)), g_images++;
         if (g_secours && g_verrou.try_lock()) {  // sans attendre : `rendre` le garde tant que quelqu'un est ici
@@ -197,6 +211,7 @@ inline bool prendre() {
     std::lock_guard<std::mutex> g(g_verrou);
     if (g_case) return true;
     if (!trouver() || !memoire::ecrire(g_laCase, reinterpret_cast<void*>(&heure), *g_laCase)) return false;
+    g_auPassage = long(g_passees), g_delai = 0;
     return g_case = g_laCase, true;
 }
 /// À la fin. Vrai quand plus personne n'est dans notre code.
