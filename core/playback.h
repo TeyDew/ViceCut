@@ -4782,13 +4782,14 @@ struct Lecteur {
             if (const auto x = parEntite.find(cle(v)); x != parEntite.end()) acteurs[size_t(x->second)].gele = true;  // pour que la fermeture la dégèle
             squelette::oublier(), tole::oublier(), cadence::mener(-1);
             const ULONGLONG t = GetTickCount64();
-            bool tenue = false;
+            bool tenue = false, vu = false;
             while (!(tenue = vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v)) && GetTickCount64() - t < (g_arret && *g_arret ? 300u : 1500u) && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v)) {
                 laisserTireurs();
                 for (uint64_t f : {jeu::SET_PED_DENSITY, jeu::SET_SCENARIO_PED_DENSITY, jeu::SET_AMBIENT_PED_DENSITY, jeu::SET_PARKED_VEHICLE_DENSITY, jeu::SET_RANDOM_VEHICLE_DENSITY, jeu::SET_VEHICLE_DENSITY}) vh::appel(f, 0.0f);
                 vh::appel(jeu::SET_TIME_SCALE, 1.0f), vh::scriptWait(0);  // le temps arrêté, ce script peut dormir
+                vu |= vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, moi);
             }
-            if (journal) journal(std::wstring(L"voiture du joueur lâchée par le jeu pendant le clip : ") + (tenue ? L"retenue de nouveau en " : L"pas reprise en ") + std::to_wstring(GetTickCount64() - t) + L" ms");
+            if (journal) journal(std::wstring(L"voiture du joueur lâchée par le jeu pendant le clip : ") + (tenue ? L"retenue de nouveau en " : L"pas reprise en ") + std::to_wstring(GetTickCount64() - t) + L" ms, joueur " + (vu ? L"visible" : L"caché") + L", sa voiture " + (vh::appel<bool>(jeu::IS_ENTITY_VISIBLE, v) ? L"visible" : L"cachée"));
             return moi;
         }
         return {};
