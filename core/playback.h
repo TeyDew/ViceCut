@@ -4747,10 +4747,13 @@ struct Lecteur {
     /// Les véhicules du joueur (celui où il est assis, les derniers qu'il a pris) attendent la fin à leur place, figés et gardés. Seulement cachés, ils perdaient
     /// leur sol dès que la caméra s'en allait : ils tombaient, ou le jeu les laissait endormis en l'air.
     std::vector<Entite> empruntes;
+    std::vector<Entite> suivies;  // celles qu'un script du jeu retenait à l'ouverture
     void garer(const Entite& moi) {
+        suivies.clear();
         std::vector<Entite> siennes = g_nettoyage.conduites;  // celles d'avant aussi : loin de la caméra, le jeu les retirait
         siennes.push_back(vh::appel<Entite>(jeu::GET_VEHICLE_PED_IS_USING, moi, false)), siennes.push_back(vh::appel<Entite>(jeu::GET_PLAYERS_LAST_VEHICLE));
         for (Entite v : siennes) {
+            if (v && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v) && !g_passees.count(cle(v)) && vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v)) suivies.push_back(v);
             if (!v || !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v) || parEntite.count(cle(v))) continue;  // il joue déjà un rôle : remis à sa place comme les autres
             Acteur& a = acteurs[size_t(acteurDe(v, 1, vh::appel<uint64_t>(jeu::GET_ENTITY_MODEL, v)))];
             prendreEnMain(a);
@@ -4758,6 +4761,32 @@ struct Lecteur {
             vh::appel(jeu::FREEZE_ENTITY_POSITION, v, true);
             if (!vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) && prendre(v, L"emprunt", true)) empruntes.push_back(v);
         }
+    }
+
+    /// Un script du jeu retient la voiture que le joueur conduit. Le joueur assis dans une copie, il lâche la vraie pour elle ; sans doute la refait-il ensuite,
+    /// la copie supprimée. Avant que la copie parte, le joueur repasse donc par la sienne, le temps que ce script la retienne de nouveau. Rend celui qu'il faudra
+    /// en faire descendre.
+    Entite rattacher() {
+        const Entite moi = vh::appel<Entite>(jeu::PLAYER_PED_ID);
+        if (suivies.empty() || std::none_of(acteurs.begin(), acteurs.end(), [&](const Acteur& a) { return a.e == moi && a.bouge; })) return {};  // rien ne le remettrait à sa place
+        const auto l = std::exchange(suivies, {});
+        for (auto i = l.rbegin(); i != l.rend(); ++i) {  // la dernière d'abord
+            const Entite v = *i;
+            if (!vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v) || vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v) || vh::appel<Entite>(jeu::GET_PED_IN_VEHICLE_SEAT, v, -1) || squelette::sansCorps(v)) continue;
+            vh::appel(jeu::FREEZE_ENTITY_POSITION, v, true), vh::appel(jeu::SET_PED_INTO_VEHICLE, moi, v, -1);  // lâchée, le jeu l'a dégelée
+            if (const auto x = parEntite.find(cle(v)); x != parEntite.end()) acteurs[size_t(x->second)].gele = true;  // pour que la fermeture la dégèle
+            squelette::oublier(), tole::oublier(), cadence::mener(-1);
+            const ULONGLONG t = GetTickCount64();
+            bool tenue = false;
+            while (!(tenue = vh::appel<bool>(jeu::IS_ENTITY_A_MISSION_ENTITY, v)) && GetTickCount64() - t < (g_arret && *g_arret ? 300u : 1500u) && vh::appel<bool>(jeu::DOES_ENTITY_EXIST, v)) {
+                laisserTireurs();
+                for (uint64_t f : {jeu::SET_PED_DENSITY, jeu::SET_SCENARIO_PED_DENSITY, jeu::SET_AMBIENT_PED_DENSITY, jeu::SET_PARKED_VEHICLE_DENSITY, jeu::SET_RANDOM_VEHICLE_DENSITY, jeu::SET_VEHICLE_DENSITY}) vh::appel(f, 0.0f);
+                vh::appel(jeu::SET_TIME_SCALE, 1.0f), vh::scriptWait(0);  // le temps arrêté, ce script peut dormir
+            }
+            if (journal) journal(std::wstring(L"voiture du joueur lâchée par le jeu pendant le clip : ") + (tenue ? L"retenue de nouveau en " : L"pas reprise en ") + std::to_wstring(GetTickCount64() - t) + L" ms");
+            return moi;
+        }
+        return {};
     }
 
     void commencer() {
@@ -11418,6 +11447,7 @@ struct Lecteur {
         enMarche = affiner = false;
         ecoute::fermer();
         finirTirs();
+        const Entite dedans = rattacher();  // le clip tient encore la rue, la police et l'image
         tirs::g_barrage = ::vitres::g_barrage = false, ::vitres::oublier(::vitres::PERSONNE);
         if (P->tournage) {
             finirTournage();
@@ -11499,7 +11529,7 @@ struct Lecteur {
             for (Acteur& a : acteurs) {
                 if (a.genre != g || !a.e || !vh::appel<bool>(jeu::DOES_ENTITY_EXIST, a.e)) continue;
                 if (a.bouge && !a.estArme) {  // une arme suit la main
-                    if (g == 0 && a.auto_ != -1) vh::appel(jeu::CLEAR_PED_TASKS_IMMEDIATELY, a.e, false, false);
+                    if (g == 0 && (a.auto_ != -1 || a.e == dedans)) vh::appel(jeu::CLEAR_PED_TASKS_IMMEDIATELY, a.e, false, false);
                     vh::appel(jeu::SET_ENTITY_COORDS_NO_OFFSET, a.e, a.p0, false, false, false, 0.0f);
                     vh::appel(jeu::SET_ENTITY_ROTATION, a.e, a.r0, 2, true);
                     remis++;
