@@ -106,16 +106,17 @@ inline std::vector<int16_t> retournees(const Modele& m) {
     std::vector<int16_t> r;
     for (size_t j = 0; j < m.os.size(); j++) {
         const Garde& g = m.os[j];
-        if (g.q[0] * g.q[0] + g.q[3] * g.q[3] < 0.02f && std::fabs(g.p[1]) < 0.002f && std::fabs(g.p[2]) < 0.002f) r.push_back(int16_t(j));
+        const float cote = std::fabs(g.p[0]), ecart = std::max(std::fabs(g.p[1]), std::fabs(g.p[2]));
+        if (g.q[0] * g.q[0] + g.q[3] * g.q[3] < 0.02f && ecart < (cote < 0.01f ? 0.01f : 0.002f)) r.push_back(int16_t(j));
     }
     return r;
 }
 /// SURES : connues d'après d'autres clips. Sinon le jeu les a données par leur nom, et seul un os sans décalage compte : ce qui porte la roue en a un.
-inline void redresser(const std::vector<int16_t>& jantes, bool sures, std::vector<Os>& v) {
+inline void redresser(const std::vector<int16_t>& jantes, bool sures, Os* v, int n) {
     for (const int16_t j : jantes) {
-        if (size_t(j) >= v.size() || !v[size_t(j)].la) continue;
-        Os& o = v[size_t(j)];
-        if (std::max({std::fabs(o.q[0]), std::fabs(o.q[1]), std::fabs(o.q[2])}) > 0.002f || (!sures && std::fabs(o.p[0]) + std::fabs(o.p[1]) + std::fabs(o.p[2]) > 0.002f)) continue;
+        if (j >= n || !v[j].la || v[j].libre || v[j].parti) continue;
+        Os& o = v[j];
+        if (std::max({std::fabs(o.q[0]), std::fabs(o.q[1]), std::fabs(o.q[2])}) > 0.002f || (!sures && std::fabs(o.p[0]) + std::fabs(o.p[1]) + std::fabs(o.p[2]) > 0.01f)) continue;
         o.q[0] = o.q[2] = o.q[3] = 0, o.q[1] = 1;
     }
 }

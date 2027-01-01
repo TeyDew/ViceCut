@@ -256,8 +256,9 @@ struct Piste {
     const aspect::Pieces& piecesA(float x) const { const int k = aspect::etape(aspects, x); return k < 0 ? pieces : aspects[size_t(k)].pieces; }
     const char* plaqueA(float x) const { const int k = aspect::etape(aspects, x); return k < 0 ? plaque : aspects[size_t(k)].plaque; }
     std::vector<Roue> roues;    // ses os qui roulent, et leurs tours entre deux poses
-    std::vector<int16_t> jantes;  // celles de droite, que le jeu retourne (ride_height.h)
-    bool jantesVues = false, jantesSures = false;
+    std::vector<int16_t> jantes, jantesNommees;  // celles de droite, que le jeu retourne (ride_height.h) : apprises, et données par leur nom
+    int jantesDe = 0;  // combien d'os avait le corps où elles ont été apprises
+    bool jantesVues = false;
     int lue = -1;               // la dernière pose déballée dans `avant`, la suivante dans `apres`
     int16_t premiersAvant = 0;  // les os du corps dans `avant` ; ceux d'`apres` sont dans `premiers`
     std::vector<Os> avant, apres;
@@ -8434,6 +8435,7 @@ struct Lecteur {
             if (!g.la || O[j].la || O[j].parti || O[j].libre || std::find(a.battants, a.battants + 6, j) != a.battants + 6) continue;
             memcpy(O[j].p, g.p, 12), memcpy(O[j].q, g.q, 16), O[j].la = true, O[j].libre = false;
         }
+        redresserJantes(p, O, int(m->os.size()));
         return true;
     }
     /// De loin, un passant n'a qu'une pièce : un mannequin sans visage. Le jeu ne l'affine qu'à son horloge, au bout d'un dixième de seconde ; en pause, elle va mille
@@ -8465,13 +8467,18 @@ struct Lecteur {
         }
         affiner = oui;
     }
+    /// Depuis le script : ailleurs, le jeu refuse l'appel et répond 0. L'os 0 est la caisse, jamais une roue.
     void chercherJantes(const Acteur& a, Piste& p) {
-        if (std::exchange(p.jantesVues, true)) return;
-        if (const assise::Modele* m = assise::de(p.modele); m && int(m->os.size()) == int(p.premiers)) p.jantes = assise::retournees(*m);
-        p.jantesSures = !p.jantes.empty();
-        if (p.jantesSures) return;
+        if (p.jantesVues || !squelette::deGarde(a.e)) return;
+        p.jantesVues = true;
+        if (const assise::Modele* m = assise::de(p.modele)) p.jantes = assise::retournees(*m), p.jantesDe = int(m->os.size());
         for (const char* nom : {"wheel_rf", "wheel_rm1", "wheel_rm2", "wheel_rm3", "wheel_rr"})
-            if (const int os = vh::appel<int>(jeu::GET_ENTITY_BONE_INDEX_BY_NAME, p.original ? p.original : a.e, vfx::joaat(nom)); os >= 0 && os < p.premiers) p.jantes.push_back(int16_t(os));
+            if (const int os = vh::appel<int>(jeu::GET_ENTITY_BONE_INDEX_BY_NAME, a.e, vfx::joaat(nom)); os > 0 && os < 0x7FFF) p.jantesNommees.push_back(int16_t(os));
+    }
+    /// Dans les N os du corps V.
+    static void redresserJantes(const Piste& p, Os* v, int n) {
+        if (n == p.jantesDe) assise::redresser(p.jantes, true, v, n);
+        assise::redresser(p.jantesNommees, false, v, n);
     }
     /// Celle dont la prise n'a aucune pose à cet instant.
     void poserRoues(Acteur& a, const Piste& p, int piste, squelette::Banque& b, squelette::Banque& ancienne) {
@@ -8591,10 +8598,11 @@ struct Lecteur {
                 if (p.lue >= k && p.lue < i) k = p.lue + 1;  // la suite de ce qui est déjà déballé
                 for (; k <= i; k++) deballer(*P, p, k, p.avant);
                 p.lue = i, p.premiersAvant = p.premiers;
-                if (p.genre == prise::Voiture) chercherJantes(a, p), assise::redresser(p.jantes, p.jantesSures, p.avant);
                 p.apres = p.avant;
-                if (size_t(i) + 1 < p.poses.size()) deballer(*P, p, i + 1, p.apres), assise::redresser(p.jantes, p.jantesSures, p.apres);
+                if (size_t(i) + 1 < p.poses.size()) deballer(*P, p, i + 1, p.apres);
             }
+            redresserJantes(p, p.avant.data(), std::min(int(p.premiersAvant), int(p.avant.size())));  // à chaque fois : elles ne sont parfois connues qu'après
+            redresserJantes(p, p.apres.data(), std::min(int(p.premiers), int(p.apres.size())));
             uint8_t* s = squelette::deGarde(p.original ? p.original : a.e);
             if (!s || p.avant.empty()) continue;
             const bool combler = completer(a, p, i, loinDe2);
@@ -11111,6 +11119,7 @@ struct Lecteur {
                 QueryPerformanceCounter(&ev);
                 if (g == 0) maculer(a, p, int(i)), bruler(a, p, int(i)), chronoTic(40, ev);
                 if (g == 1) {
+                    chercherJantes(a, p);
                     abimer(a, p, int(i)), chronoTic(29, ev);
                     if (epave) { Vec o, r; placeA(p, o, r); if (d2(o, a.p) > 30 * 30) poser(a, o, r); }  // le relais se voit dans la même image
                     if (epave || !p.epaveVient) cuire(a, p);

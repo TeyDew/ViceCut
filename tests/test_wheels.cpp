@@ -147,16 +147,24 @@ int main(int n, char** a) {
             return v;
         };
         std::vector<Os> v = prise({{{0, 0, 0, 1}, {0, 0, 0}, true}, {{0, -0.00017f, 0, 1}, {0, 0, 0.0005f}, true}, {{0, 0, 0, 1}, {0.46f, 0, 0}, true}, {{0, 0, 0, 1}, {0.8f, 0, 0}, true}, {{0, 0, 0, 1}, {0, 0.45f, 0.38f}, true}, {{0, 0, 1, 0}, {0, 0, 0}, true}});
-        assise::redresser(j, true, v);
+        assise::redresser(j, true, v.data(), int(v.size()));
         const auto tournee = [](const Os& o) { return o.q[1] == 1 && o.q[0] == 0 && o.q[2] == 0 && o.q[3] == 0; };
         verifier(tournee(v[1]) && tournee(v[2]) && std::fabs(v[2].p[0] - 0.46f) < 0.001f, "elles sont remises à l'endroit, à leur place");
         verifier(!tournee(v[0]) && !tournee(v[3]) && !tournee(v[4]) && std::fabs(v[5].q[2]) > 0.999f, "le reste ne bouge pas");
         v = prise({{{0, 0, 0, 1}, {0, 0, 0}, true}, {{0, c, d, 0}, {0, 0, 0}, true}, {{0, 0, 0, 1}, {0.46f, 0, 0}, false}});
-        assise::redresser(j, true, v);
+        assise::redresser(j, true, v.data(), int(v.size()));
         verifier(std::fabs(v[1].q[1] - c) < 0.001f && std::fabs(v[1].q[2] - d) < 0.001f && !tournee(v[2]), "celle qui roule déjà à l'endroit et celle que la prise n'a pas restent comme elles sont");
         v = prise({{{0, 0, 0, 1}, {0.8f, 0, 0}, true}, {{0, 0, 0, 1}, {0, 0, 0}, true}});
-        assise::redresser({0, 1}, false, v);
+        assise::redresser({0, 1}, false, v.data(), int(v.size()));
         verifier(!tournee(v[0]) && tournee(v[1]), "d'après son nom : la jante, jamais ce qui la porte");
+        m.os[1].p[1] = 0.006f;
+        verifier(assise::retournees(m) == j, "une jante décalée de quelques millimètres reste une jante");
+        m.os[1].q[1] = m.os[2].q[1] = 0, m.os[1].q[2] = 0, m.os[1].q[3] = m.os[2].q[3] = 1;
+        const std::vector<int16_t> peu = assise::retournees(m);
+        v = prise({{{0, 0, 0, 1}, {0, 0, 0}, true}, {{0, 0, 0, 1}, {0, 0.006f, 0}, true}, {{0, 0, 0, 1}, {0, 0, 0}, true}, {{0, 0, 0, 1}, {0.8f, 0, 0}, true}, {{0, 0, 0, 1}, {0, 0.45f, 0.38f}, true}, {{0, 0, 1, 0}, {0, 0, 0}, true}});
+        v[2].libre = true;
+        assise::redresser(peu, true, v.data(), int(v.size())), assise::redresser({1, 2}, false, v.data(), int(v.size()));
+        verifier(peu == std::vector<int16_t>{5} && tournee(v[1]) && !tournee(v[2]) && !tournee(v[0]), "apprises à l'envers, leur nom suffit ; une roue tombée reste comme elle est");
     }
     printf("%d raté(s)\n", rates);
     return rates;
