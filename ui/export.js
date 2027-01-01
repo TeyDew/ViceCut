@@ -97,7 +97,7 @@ const Export = {
   angle() { return Math.round(this.pose() * 360); },
   /** Le plus d'échantillons utiles, sous C décalages. Le jeu n'avance pas de moins d'un soixante-millième de seconde (ARRET, core/export_clock.h). */
   plafond(c) {
-    const p = this.pose(), e = p / +FILM.ips, utile = Math.min(this.INSTANTS, Math.ceil(Math.max(16, this.DENSE * e) / c - 1e-6) * c);
+    const p = this.pose(), e = p / +FILM.ips, u = Math.max(4, c), utile = Math.min(this.INSTANTS, Math.ceil(Math.max(16, this.DENSE * e) / u - 1e-6) * u);
     return p >= 1 ? Math.max(utile, Math.round(p) * c) : Math.min(utile, Math.max(8, c, Math.floor((e * 60000) / c) * c));
   },
   /** VOULUS : combien d'instants fondre dans une image ; null, autant qu'en demande la qualité. */
@@ -120,9 +120,9 @@ const Export = {
     return { sous: mieux.sous, expo: mieux.expo, ouvert };
   },
   /** Images du jeu pour une image de la vidéo. */
-  parImage(p = this.poses()) { const k = +FILM.ips; return p.sous ? p.sous + (p.ouvert < 1 ? this.sauts((1 - p.ouvert) / k) : 0) : p.pose + p.cote ** 2 * p.repos + 4; },
-  /** L'obturateur fermé dure tant de secondes : en combien d'images du jeu on le passe (FERME, core/export_frames.h). */
-  sauts: (s) => Math.max(2, Math.ceil(s * 100 - 0.01)),
+  parImage(p = this.poses()) { const k = +FILM.ips; return p.sous ? p.sous + (p.ouvert < 1 ? this.sauts((1 - p.ouvert) / k, p.ouvert / k / p.sous) : 0) : p.pose + p.cote ** 2 * p.repos + 4; },
+  /** L'obturateur reste fermé FERME secondes, un instant en dure OUVERT : en combien d'images du jeu on le passe (sautsVite, core/export_frames.h). */
+  sauts: (ferme, ouvert) => Math.max(ferme > 2 * ouvert ? 2 : 1, Math.ceil(ferme / Math.max(0.01, ouvert) - 0.01)),
   /** Les réglages, comme core/export.h les lit. */
   ordrePoses: (p) => [`${p.pose} ${p.cote} ${p.repos} ${p.gardees} ${p.net}`, `${p.sous} ${p.expo} ${p.ouvert}`],
   bornes() { return this.passage || [0, duree()]; },

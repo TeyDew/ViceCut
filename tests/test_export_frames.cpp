@@ -107,7 +107,8 @@ int main() {
     struct Flou { const char* nom; double ips; int cote, sous, expo; float ouvert; int retard, coupe; };
     const Flou flous[] = {{"flou, 60, un peu plus d'une image", 60, 2, 16, 20, 1, 40, -1}, {"flou, 24, la moitié du temps", 24, 2, 20, 20, 0.5f, 60, -1}, {"flou, 144, trois images", 144, 2, 8, 24, 1, 30, -1},
                           {"flou, 60, la vidéo en retard", 60, 1, 8, 10, 1, 200, -1},     {"flou, 60, un changement de plan", 60, 2, 16, 20, 1, 40, 20}, {"flou, 24, changement de plan", 24, 1, 10, 10, 0.5f, 40, 20},
-                          {"flou, 144, 180° en 64 instants", 144, 2, 64, 64, 0.5f, 100, -1},  {"flou, 144, 45° en 48 instants", 144, 2, 48, 48, 0.125f, 100, -1}, {"flou, 60, 5° en 12 instants", 60, 2, 12, 12, 0.0139f, 60, -1}};
+                          {"flou, 144, 180° en 64 instants", 144, 2, 64, 64, 0.5f, 100, -1},  {"flou, 144, 45° en 48 instants", 144, 2, 48, 48, 0.125f, 100, -1}, {"flou, 60, 5° en 12 instants", 60, 2, 12, 12, 0.0139f, 60, -1},
+                          {"flou, 60, 350° en 24 instants", 60, 2, 24, 24, 0.9722f, 60, -1}, {"flou, un clip dix fois plus vite, 24, 180°", 2.4, 2, 8, 8, 0.5f, 40, -1}, {"flou, un clip quatre fois plus vite, 24, 180°", 6, 2, 16, 16, 0.5f, 40, -1}};
     for (const bool tenus : {false, true}) for (const Flou& c : flous) {
         cadence::g_tenable = tenus;
         printf("-- %s%s\n", c.nom, tenus ? ", les cheveux à part" : "");
@@ -171,7 +172,7 @@ int main() {
         const double vecu = cadence::g_corpsVecu - vecu0;
         if (tenus && c.coupe < 0) {
             voir("les cheveux vivent le temps du film", std::fabs(vecu - 79 * pas) < 3 * pas + 0.02, "%.4f s pour %.4f", vecu, 79 * pas);
-            if (c.ouvert < 0.999f && c.retard <= 100) voir("l'obturateur fermé passe en quelques images", double(utiles) / 41 < c.sous + std::max(2.0, std::ceil((1 - c.ouvert) * pas * 100)) + 6, "%.1f images du jeu par image", double(utiles) / 41);
+            if (c.ouvert < 0.999f && c.retard <= 100) voir("l'obturateur fermé passe en quelques images", double(utiles) / 41 < c.sous + film::sautsVite((1 - double(c.ouvert)) * pas, double(c.ouvert) * pas / c.sous) + 0.9, "%.1f images du jeu par image", double(utiles) / 41);
         }
     }
     cadence::g_tenable = false;

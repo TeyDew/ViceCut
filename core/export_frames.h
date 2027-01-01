@@ -150,7 +150,7 @@ inline void decalageSuivant(long n) {
 /// Avec le flou. Une image du film : le temps où l'obturateur est fermé (SAUTS images du jeu), ou la vue qui se pose après un changement de plan (g_coupe),
 /// puis ses instants, tous gardés.
 struct Suite { double de, a; int sauts, n; };
-constexpr double FERME = 1.0 / 100;            // les cheveux ont leur propre horloge : l'obturateur fermé se passe en pas de cette longueur, deux au moins
+constexpr double FERME = 1.0 / 100;            // les cheveux ont leur propre horloge : l'obturateur fermé se passe en pas égaux, pas plus longs que ça
 constexpr float RAMPE = 1.25f;                 // le pas du jeu : au plus tant de fois plus long, ou plus court, que celui d'avant
 /// L'obturateur fermé, sans image à garder, on va plus vite, mais peu à peu : les N premiers de ces M pas, en longueurs d'instant. Pas plus vite que
 /// RAMPE : le temps du jeu ne suivait pas, et avec un petit angle la fumée et les cheveux vivaient au ralenti.
@@ -164,18 +164,20 @@ inline int sautsPour(double instants) {
     while (m < 90 && monte(m, m) < instants) m++;
     return m;
 }
+/// FERME : combien de temps il reste fermé, et OUVERT le temps d'un instant, en secondes. Jamais plus fin que les instants : un clip accéléré y passerait sa vie.
+inline int sautsVite(double ferme, double ouvert) { return std::clamp(int(std::ceil(ferme / std::max(FERME, ouvert) - 0.01)), ferme > 2 * ouvert ? 2 : 1, 90); }
 inline Suite suiteDe(size_t i) {
     const auto& t = g_passage->t;
     Suite s{g_depuis >= 0 ? g_depuis : i ? t[i - 1] : t[0], t[i], 0, 0};
     if (int(i) < g_passage->chauffe) return s.sauts = s.n = morceaux(i), s;
-    if (!g_coupe && g_r.ouvert < 0.999f) s.sauts = g_marches ? std::clamp(int(std::ceil((s.a - s.de) * (1 - g_r.ouvert) / FERME - 0.01)), 2, 90) : sautsPour(double(1 - g_r.ouvert) / g_r.ouvert * g_r.sous);
+    if (!g_coupe && g_r.ouvert < 0.999f) s.sauts = g_marches ? sautsVite((s.a - s.de) * (1 - g_r.ouvert), (s.a - s.de) * g_r.ouvert / g_r.sous) : sautsPour(double(1 - g_r.ouvert) / g_r.ouvert * g_r.sous);
     return s.n = s.sauts + g_coupe + g_r.sous, s;
 }
 inline double instantDe(size_t i, const Suite& s, int k) {
     const double d = s.a - s.de;
     if (int(i) < g_passage->chauffe) return s.de + d * (k + 1) / s.n;
     const double ferme = std::max(s.de, s.a - (i ? s.a - g_passage->t[i - 1] : d) * g_r.ouvert);  // quand l'obturateur s'ouvre
-    if (k < s.sauts) return s.de + (ferme - s.de) * monte(k + 1, s.sauts) / monte(s.sauts, s.sauts);
+    if (k < s.sauts) return s.de + (ferme - s.de) * (g_marches ? double(k + 1) / s.sauts : monte(k + 1, s.sauts) / monte(s.sauts, s.sauts));
     if (k < s.sauts + g_coupe) return s.de;
     return s.a - (s.a - ferme) * (s.n - 1 - k) / g_r.sous;
 }
@@ -361,7 +363,7 @@ inline bool avancer(float& t, bool pret, long tics, bool notre = true) {
     // Après une attente, le temps reprend son pas avant que le film reparte.
     if (plein() && g_i < p.t.size() && int(g_i) >= p.chauffe && g_s < chemin(g_i))
         if (const float a = g_pasDit; suivre(), g_pasDit > a * 1.01f) return t = float(g_i || g_s ? g_ici : p.t[0]), true;
-    if (g_i && g_i < p.t.size() && int(g_i) >= p.chauffe && g_pasDit * RAMPE < cible(finesse()) * 0.99f) return souffler(), t = float(g_ici), true;
+    if (!g_marches && g_i && g_i < p.t.size() && int(g_i) >= p.chauffe && g_pasDit * RAMPE < cible(finesse()) * 0.99f) return souffler(), t = float(g_ici), true;
     if (g_i >= p.t.size()) {  // fini : il reste arrêté sur la dernière
         g_tourne = false, g_vif = false, g_i = p.t.size() - 1, versLe(finesse()), g_passage.reset();
         return true;
