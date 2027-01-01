@@ -481,10 +481,10 @@ inline int recollerMontreSansGarde(uint8_t* s, Os* o, int n) {
         b += m;
         if (!i || m < 2 || m > 8 || de < v.premiers) continue;
         const int w = v.parent(de);
-        int h = -1;
-        for (int j = de + 1; j < b && h < 0; j++)
-            if (const int pa = v.parent(j); pa > w && pa < v.premiers && v.parent(pa) == 0) h = pa;
-        if (w <= 0 || h < 0 || !o[h].la) continue;
+        int h = -1, pendus = 0;
+        for (int j = de + 1; j < b; j++)
+            if (const int pa = v.parent(j); pa > w && pa < v.premiers && v.parent(pa) == 0 && (h < 0 || pa == h)) h = pa, pendus++;
+        if (w <= 0 || pendus < 2 || !o[h].la) continue;
         auto a = std::find_if(g_attaches.begin(), g_attaches.end(), [&](const Attache& x) { return x.poignet == w && x.os == h; });
         if (o[de].la) {
             if (a == g_attaches.end()) a = g_attaches.insert(a, {w, h, {}});
@@ -492,7 +492,7 @@ inline int recollerMontreSansGarde(uint8_t* s, Os* o, int n) {
         } else if (a == g_attaches.end()) continue;
         Os r = a->la;
         int k = w;
-        for (; k > 0 && o[k].la; k = v.parent(k)) {
+        for (; k > 0 && o[k].la && v.parent(k) < k; k = v.parent(k)) {
             float q[4], p[3];
             multiplier(o[k].q, r.q, q), tourner(o[k].q, r.p, p);
             memcpy(r.q, q, 16);
